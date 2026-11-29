@@ -908,6 +908,9 @@ export interface ISessionStore<
    * - A commit carrying a different answer for the same turn and thread, or
    *   the same answer event id with different content, is rejected with
    *   TurnAnswerConflictError and leaves the accepted answer intact.
+   * - A single commit whose events carry more than one final model message
+   *   for the thread is rejected with SessionStoreInvariantError and writes
+   *   nothing: one commit accepts exactly one answer, never a batch of them.
    * - A first commit for a missing turn is rejected as not found, and for a
    *   turn that is no longer running as not running, under the same
    *   concurrency control as the write itself, never as a racy read-then-write

@@ -1,4 +1,13 @@
 import { EventType, type PersistedTurnEvent } from '../schemas/events';
+import { SessionStoreInvariantError } from './SessionStoreErrors';
+
+function isFinalAnswerEvent(event: PersistedTurnEvent, threadId: string): boolean {
+  return (
+    event.type === EventType.MODEL_MESSAGE &&
+    event.thread_id === threadId &&
+    (event.tool_calls === undefined || event.tool_calls.length === 0)
+  );
+}
 
 /**
  * The final answer for `threadId` among `events`, or undefined when the batch
@@ -11,12 +20,33 @@ export function findFinalAnswerEvent(
   events: readonly PersistedTurnEvent[],
   threadId: string,
 ): PersistedTurnEvent | undefined {
-  return events.find(
-    event =>
-      event.type === EventType.MODEL_MESSAGE &&
-      event.thread_id === threadId &&
-      (event.tool_calls === undefined || event.tool_calls.length === 0),
-  );
+  return events.find(event => isFinalAnswerEvent(event, threadId));
+}
+
+/**
+ * The one final answer a commitThreadAnswer batch carries for the thread.
+ * A commit accepts exactly one answer, so a batch carrying none, or more
+ * than one, is an invariant violation and the store writes nothing for it.
+ * Selecting the first final and writing the whole batch would persist every
+ * final in it. Shared by every store backend so the rule cannot drift.
+ */
+export function requireSingleFinalAnswerEvent(
+  events: readonly PersistedTurnEvent[],
+  keys: { turn_id: string; thread_id: string },
+): PersistedTurnEvent {
+  const finals = events.filter(event => isFinalAnswerEvent(event, keys.thread_id));
+  const [first, second] = finals;
+  if (first === undefined) {
+    throw new SessionStoreInvariantError(
+      `commitThreadAnswer for turn ${keys.turn_id} carries no final answer for thread ${keys.thread_id}`,
+    );
+  }
+  if (second !== undefined) {
+    throw new SessionStoreInvariantError(
+      `commitThreadAnswer for turn ${keys.turn_id} carries more than one final answer for thread ${keys.thread_id}`,
+    );
+  }
+  return first;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

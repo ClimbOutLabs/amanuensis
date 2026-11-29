@@ -4338,6 +4338,44 @@ export function runStoreContractSuite<
       expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
     });
 
+    it('rejects a first commit whose events carry two finals and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const first = finalAnswer('the first answer in the batch');
+      const second = finalAnswer('the second answer in the batch');
+
+      // One commit must carry exactly one accepted answer. A batch holding
+      // two finals for the thread is rejected whole: selecting the first
+      // final and writing the entire batch would persist both answers.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [
+            { role: 'assistant', content: 'the first answer in the batch' },
+            { role: 'assistant', content: 'the second answer in the batch' },
+          ],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [first, second],
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+
+      // The rejected batch left nothing behind, so a well-formed commit for
+      // the same turn still lands as the one accepted answer.
+      const answer = finalAnswer('the accepted answer');
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
     it('rejects a competing final and leaves the accepted answer intact', async () => {
       const store = createStore();
       await seedSession(store);

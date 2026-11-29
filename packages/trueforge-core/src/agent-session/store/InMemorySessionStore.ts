@@ -105,7 +105,7 @@ import {
   TurnNotFoundError,
   TurnNotRunningError,
 } from './SessionStoreErrors';
-import { findFinalAnswerEvent, turnEventsEqual } from './threadAnswerCommit';
+import { findFinalAnswerEvent, requireSingleFinalAnswerEvent, turnEventsEqual } from './threadAnswerCommit';
 
 /* eslint-disable @typescript-eslint/require-await -- in-memory store is synchronous; methods stay async so thrown SessionStore*Error reject as Promises for ISessionStore callers */
 
@@ -1374,12 +1374,10 @@ export class InMemorySessionStore<
   }
 
   async commitThreadAnswer(input: CommitThreadAnswerInput): Promise<void> {
-    const incoming = findFinalAnswerEvent(input.events, input.thread_id);
-    if (incoming === undefined) {
-      throw new SessionStoreInvariantError(
-        `commitThreadAnswer for turn ${input.turn_id} carries no final answer for thread ${input.thread_id}`,
-      );
-    }
+    const incoming = requireSingleFinalAnswerEvent(input.events, {
+      turn_id: input.turn_id,
+      thread_id: input.thread_id,
+    });
     const list = this.events.get(turnKey(input));
     const committed = list === undefined ? undefined : findFinalAnswerEvent(list, input.thread_id);
     if (committed !== undefined) {

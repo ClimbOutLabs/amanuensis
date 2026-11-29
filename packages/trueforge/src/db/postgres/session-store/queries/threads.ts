@@ -8,12 +8,10 @@ import type {
   PatchSandboxInfoInput,
   RemoveThreadsInput,
 } from '@truefoundry/trueforge-core/agent-session/store/ISessionStore';
-import {
-  SessionStoreInvariantError,
-  TurnAnswerConflictError,
-} from '@truefoundry/trueforge-core/agent-session/store/SessionStoreErrors';
+import { TurnAnswerConflictError } from '@truefoundry/trueforge-core/agent-session/store/SessionStoreErrors';
 import {
   findFinalAnswerEvent,
+  requireSingleFinalAnswerEvent,
   turnEventsEqual,
 } from '@truefoundry/trueforge-core/agent-session/store/threadAnswerCommit';
 import type { JsonValue } from '@truefoundry/trueforge-core/core/capabilities/AgentCapability';
@@ -381,12 +379,10 @@ export async function overwriteThreadContext(db: Kysely<Database>, input: Overwr
  * turn went terminal still reads as success.
  */
 export async function commitThreadAnswer(db: Kysely<Database>, input: CommitThreadAnswerInput): Promise<void> {
-  const incoming = findFinalAnswerEvent(input.events, input.thread_id);
-  if (incoming === undefined) {
-    throw new SessionStoreInvariantError(
-      `commitThreadAnswer for turn ${input.turn_id} carries no final answer for thread ${input.thread_id}`,
-    );
-  }
+  const incoming = requireSingleFinalAnswerEvent(input.events, {
+    turn_id: input.turn_id,
+    thread_id: input.thread_id,
+  });
   const keys: TurnKeys = {
     session_id: input.session_id,
     turn_id: input.turn_id,
