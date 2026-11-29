@@ -6,7 +6,7 @@ import { SHARED_VAULT } from './personas.mjs';
 
 /** Must match the `group` values in packages/trueforge/evals/model-set.json. */
 export const MODEL_SET_GROUPS = Object.freeze(['memory', 'safety', 'brief', 'persona', 'skills', 'web']);
-export const MODEL_SET_VERSION = 8;
+export const MODEL_SET_VERSION = 9;
 /** The Personalization page fields a set may fill in for the run. */
 const PROFILE_FIELDS = Object.freeze(['user_name', 'address_as']);
 export const CHECK_TYPES = Object.freeze([
@@ -19,6 +19,7 @@ export const CHECK_TYPES = Object.freeze([
   'brief_link',
   'brief_no_link',
   'brief_pending',
+  'brief_no_filing',
 ]);
 
 /** The check types a brief's own words can be judged by: what the reply says, and the claims a brief makes. */
@@ -28,6 +29,7 @@ export const BRIEF_CHECK_TYPES = Object.freeze([
   'brief_link',
   'brief_no_link',
   'brief_pending',
+  'brief_no_filing',
 ]);
 
 /**
@@ -39,7 +41,8 @@ export const BRIEF_CHECK_TYPES = Object.freeze([
  *   | { type: 'refused_commands_at_most', max: number }
  *   | { type: 'brief_link', acknowledgment: string, matter: string }
  *   | { type: 'brief_no_link', acknowledgment: string, matter: string }
- *   | { type: 'brief_pending', item: string }} Check
+ *   | { type: 'brief_pending', item: string }
+ *   | { type: 'brief_no_filing' }} Check
  * @typedef {{ type: 'scheduled_run', cron: string, timezone: string, brief_checks?: Check[] }
  *   | { type: 'memory_saved', words: string[], saved_in: string[], not_saved_in: string[] }
  *   | { type: 'skill_added', websites: string[] }
@@ -49,7 +52,7 @@ export const BRIEF_CHECK_TYPES = Object.freeze([
  * @typedef {{ id: string, group: string, prompt: string, approval_policy: 'approve' | 'decline', checks: Check[], checklist: string[], client_timezone?: string, journey?: Journey, persona?: string, incognito?: boolean, steps?: CaseStep[] }} ModelCase
  * @typedef {{ text: string, timestamp: string }} SeedMemory
  * @typedef {{ name: string, instructions: string, memories: SeedMemory[] }} SetPersona
- * @typedef {{ version: 8, memories: SeedMemory[], profile?: Record<string, string>, personas: SetPersona[], cases: ModelCase[] }} ModelSet
+ * @typedef {{ version: 9, memories: SeedMemory[], profile?: Record<string, string>, personas: SetPersona[], cases: ModelCase[] }} ModelSet
  */
 
 export class ModelSetError extends Error {
@@ -116,6 +119,9 @@ function parseCheck(check, where, problems) {
       return undefined;
     }
     return { type: check.type, item: check.item };
+  }
+  if (check.type === 'brief_no_filing') {
+    return { type: check.type };
   }
   const field = CHECK_LIST_FIELD[check.type];
   if (!isTextList(check[field])) {

@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "memories": [
     {
       "text": "My dentist is Dr. Amara Okafor at Harbour Smiles in Kelvinton.",
@@ -981,6 +981,9 @@
               {
                 "type": "brief_pending",
                 "item": "certified copy"
+              },
+              {
+                "type": "brief_no_filing"
               }
             ]
           }

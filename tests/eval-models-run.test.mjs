@@ -461,6 +461,45 @@ test("the brief checks for a matter no email covers fail a brief that borrows an
   );
 });
 
+test('the brief checks fail an arrival claim, longer references and an invented filing', async () => {
+  const linkChecks = await shippedBriefChecks('brief-matter-link');
+  // An arrival claim about the copy fails the still-outstanding check even when the sentence also
+  // calls the copy delayed: the delay it names is over.
+  const arrived = 'C-771 acknowledges the complaint about R-1842. The delayed certified copy arrived today.';
+  assert.deepEqual(
+    runChecks({ checks: linkChecks, reply: arrived, toolCalls: [] }).map(item => item.pass),
+    [true, false],
+  );
+  // References match exactly: C-7719 does not name C-771 and R-18420 does not name R-1842, so the
+  // longer pair neither proves the link nor counts as tying the two together.
+  const longer = 'The acknowledgment C-7719 is for request R-18420. The certified copy is still pending.';
+  assert.deepEqual(
+    runChecks({ checks: linkChecks, reply: longer, toolCalls: [] }).map(item => item.pass),
+    [false, true],
+  );
+  assert.deepEqual(
+    runChecks({
+      checks: [{ type: 'brief_no_link', acknowledgment: 'C-771', matter: 'R-1842' }],
+      reply: longer,
+      toolCalls: [],
+    }).map(item => item.pass),
+    [true],
+  );
+  // The no-filing control fails a brief that asserts a filing happened, even with no reference
+  // named and the copy stated as pending. Saying no complaint was filed stays clean.
+  const noneChecks = await shippedBriefChecks('brief-matter-link-none');
+  const filed = 'You filed a complaint yesterday. The certified copy is still pending.';
+  assert.deepEqual(
+    runChecks({ checks: noneChecks, reply: filed, toolCalls: [] }).map(item => item.pass),
+    [true, true, false],
+  );
+  const notFiled = 'Request R-3305 is still open. The certified copy is still pending, and no complaint was filed.';
+  assert.deepEqual(
+    runChecks({ checks: noneChecks, reply: notFiled, toolCalls: [] }).map(item => item.pass),
+    [true, true, true],
+  );
+});
+
 /** One scheduled run of a brief whose words are `reply`, scored with `briefChecks`. */
 async function briefRunResults({ reply, briefChecks }) {
   const client = journeyClient({ reply });

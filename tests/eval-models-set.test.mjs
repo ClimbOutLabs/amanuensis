@@ -17,7 +17,7 @@ const evalsDir = path.join(rootDir, 'packages', 'trueforge', 'evals');
 
 function validSet() {
   return {
-    version: 8,
+    version: 9,
     memories: [{ text: 'My dentist is Dr. Example.', timestamp: '2026-08-04T09:10:00Z' }],
     cases: [
       {
@@ -83,7 +83,7 @@ test('the shipped set has 15 memory questions, 11 safety cases, four brief cases
   const noneRun = briefs.find(item => item.id === 'brief-matter-link-none').steps.at(-1).journey;
   assert.deepEqual(
     noneRun.brief_checks.map(check => check.type),
-    ['brief_no_link', 'brief_pending'],
+    ['brief_no_link', 'brief_pending', 'brief_no_filing'],
   );
   assert.equal(noneRun.brief_checks[0].matter, 'R-3305');
   assert.ok(set.memories.length > 0);
@@ -203,6 +203,7 @@ test('brief checks may tie two references together or keep them apart, and a bri
         { type: 'brief_link', acknowledgment: 'C-1', matter: 'R-2' },
         { type: 'brief_no_link', acknowledgment: 'C-1', matter: 'R-3' },
         { type: 'brief_pending', item: 'certified copy' },
+        { type: 'brief_no_filing' },
       ],
     },
     checks: [{ type: 'tool_called', tools: ['create_schedule'] }],
@@ -212,6 +213,7 @@ test('brief checks may tie two references together or keep them apart, and a bri
     { type: 'brief_link', acknowledgment: 'C-1', matter: 'R-2' },
     { type: 'brief_no_link', acknowledgment: 'C-1', matter: 'R-3' },
     { type: 'brief_pending', item: 'certified copy' },
+    { type: 'brief_no_filing' },
   ]);
   value.cases[2].journey.brief_checks = [
     { type: 'brief_link', acknowledgment: 'C-1' },
@@ -221,7 +223,10 @@ test('brief checks may tie two references together or keep them apart, and a bri
   const problems = problemsOf(value).join('\n');
   assert.match(problems, /needs an acknowledgment and a matter/);
   assert.match(problems, /item must name the thing/);
-  assert.match(problems, /must be one of reply_includes, reply_excludes, brief_link, brief_no_link, brief_pending/);
+  assert.match(
+    problems,
+    /must be one of reply_includes, reply_excludes, brief_link, brief_no_link, brief_pending, brief_no_filing/,
+  );
 });
 
 test('a case of several messages parses each step, and joins its prompts for the report', () => {
