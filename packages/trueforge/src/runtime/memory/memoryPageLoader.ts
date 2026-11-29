@@ -375,6 +375,11 @@ function renderPageLines(input: {
   today?: string | undefined;
   /** Whether the name is the person's own; for a page shown in part this is decided on the whole page. */
   nameIsOwn?: boolean | undefined;
+  /**
+   * Whether the page's summary prose is shown. A page offered on a word match alone is drawn without
+   * it: no word of the summary matched, so it is not context the match earned.
+   */
+  includeSummary?: boolean | undefined;
 }): RenderedLine[] {
   const { page } = input;
   const front = page.frontMatter;
@@ -392,7 +397,10 @@ function renderPageLines(input: {
   const title = singleLine(input.title);
   const names = front.aliases.map(singleLine).filter(alias => alias !== '' && alias !== title);
   const header = `${PAGE_HEADER_START}${title} — ${flags.join(', ')}${names.length > 0 ? `; also called: ${names.join(', ')}` : ''}]`;
-  const summary = page.preamble.map(pageSafeLine).filter(line => line !== '' && !line.startsWith('# '));
+  const summary =
+    input.includeSummary === false
+      ? []
+      : page.preamble.map(pageSafeLine).filter(line => line !== '' && !line.startsWith('# '));
   // A name the person did not give was chosen from something read, so its header is read content too.
   const lines: RenderedLine[] = [
     { text: header, side: nameIsOwn ? 'own' : 'read' },
@@ -731,6 +739,7 @@ export async function loadPagesForMessage(input: {
         page: shown,
         today: input.today,
         nameIsOwn: pageNameIsOwn(candidate.page),
+        includeSummary: false,
       });
       const text = rendered.map(line => line.text).join('\n');
       const estimatedTokens = estimateTokens(text);

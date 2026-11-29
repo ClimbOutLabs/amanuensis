@@ -439,7 +439,9 @@ same rule for statements that have ended, and leaves out the lines the chat has 
   one.
 - **What is shown.** The best 4 statements by weight, grouped by page and drawn by the same code as
   statements found by meaning, inside the same page token limit. A statement on a person page is shown
-  under that person page; it does not become a matter.
+  under that person page; it does not become a matter. One difference from the meaning route: the page
+  is drawn without its summary prose. No word of the summary matched, so only the matched statements
+  and the page's heading reach the model.
 - **What a match means.** A shared word is a weak signal. It can offer the page as a candidate, or
   support asking the person which page they mean. It never by itself authorizes writing to that page.
   The search is exported as `statementWordCandidates`, so a caller that needs to ask a clarifying

@@ -48,6 +48,54 @@ describe('pages found by words when no name or meaning route finds one', () => {
     expect(stats).toMatchObject({ loaded: 1, candidates: 1 });
   });
 
+  it('shows a page found by words with its matched statement but without its summary prose', async () => {
+    const vaultDir = await makeVault();
+    await writeStatementPage({
+      vaultDir,
+      slug: 'workshop-repair',
+      title: 'Workshop repair',
+      kind: 'matter',
+      summary:
+        'The workshop roof leaks every winter and the blue toolbox by the door holds the spare fuses for the kiln.',
+      sections: {
+        Now: [ownBullet({ text: 'The package was delayed and the sender used an old label.', id: 'f_01' })],
+      },
+    });
+
+    const { pages } = await load({ vaultDir, message: 'The package is moving' });
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.reason).toBe('words');
+    expect(pages[0]?.text).toContain('[page: Workshop repair');
+    expect(pages[0]?.text).toContain(
+      '- The package was delayed and the sender used an old label. (you said, since 2026-01-01)',
+    );
+    expect(pages[0]?.text).not.toContain('roof leaks');
+    expect(pages[0]?.text).not.toContain('kiln');
+    expect(pages[0]?.ownLines.join('\n')).not.toContain('roof leaks');
+  });
+
+  it('still shows the summary prose when the same page is named', async () => {
+    const vaultDir = await makeVault();
+    await writeStatementPage({
+      vaultDir,
+      slug: 'workshop-repair',
+      title: 'Workshop repair',
+      kind: 'matter',
+      summary:
+        'The workshop roof leaks every winter and the blue toolbox by the door holds the spare fuses for the kiln.',
+      sections: {
+        Now: [ownBullet({ text: 'The package was delayed and the sender used an old label.', id: 'f_01' })],
+      },
+    });
+
+    const { pages } = await load({ vaultDir, message: 'Tell me about Workshop repair' });
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.reason).toBe('direct');
+    expect(pages[0]?.text).toContain('The workshop roof leaks every winter');
+  });
+
   it('finds a statement that lives only on a person page, under that person page', async () => {
     const vaultDir = await makeVault();
     await writeStatementPage({
