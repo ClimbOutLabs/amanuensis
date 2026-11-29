@@ -172,6 +172,13 @@ describe('coverage matching', () => {
     { criterion: 'Keep the balance at $50', step: 'Keep the balance at $-50' },
     { criterion: 'Pay 50', step: 'Pay (-50)' },
     { criterion: 'Pay 50', step: 'Pay - 50' },
+    // The marker between the sign and the digits does not matter: a yen or
+    // rupee symbol, or a letter code, leaves the sign binding the amount
+    // exactly as a dollar sign does. Each step below states the negative of
+    // its criterion, so the criterion is appended.
+    { criterion: 'Keep the balance at ¥50', step: 'Keep the balance at -¥50' },
+    { criterion: 'Pay ₹50', step: 'Pay -₹50' },
+    { criterion: 'Pay CHF 50', step: 'Pay -CHF 50' },
   ];
   for (const { criterion, step } of REVERSED) {
     it(`appends "${criterion}" when the only step is "${step}"`, async () => {
@@ -186,6 +193,11 @@ describe('coverage matching', () => {
   const NOT_A_SIGN: readonly { criterion: string; step: string }[] = [
     { criterion: 'Pay -60', step: 'Pay 50-60' },
     { criterion: 'Pay -60', step: 'Pay 50 - 60' },
+    // A range keeps its reading however many spaces surround its hyphen,
+    // and a currency code on the range's end does not turn the hyphen into
+    // a sign either.
+    { criterion: 'Pay -60', step: 'Pay 50    -60' },
+    { criterion: 'Pay -60', step: 'Pay 50 - CHF 60' },
   ];
   for (const { criterion, step } of NOT_A_SIGN) {
     it(`appends "${criterion}" when the only step is "${step}"`, async () => {
@@ -199,6 +211,11 @@ describe('coverage matching', () => {
   const SAME_AMOUNT: readonly { criterion: string; step: string }[] = [
     { criterion: 'Keep the balance at -$50', step: 'Keep the balance at $-50' },
     { criterion: 'Pay -50', step: 'Pay - 50' },
+    // The marker is part of the spelling, not of the amount: a negative
+    // amount written with a letter code or a yen symbol is the same amount
+    // as the plainly signed one, so the step carries the criterion.
+    { criterion: 'Pay -50', step: 'Pay -CHF 50' },
+    { criterion: 'Keep the balance at -¥50', step: 'Keep the balance at ¥-50' },
   ];
   for (const { criterion, step } of SAME_AMOUNT) {
     it(`keeps "${step}" as the carrier of "${criterion}"`, async () => {

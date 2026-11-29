@@ -236,17 +236,20 @@ const COVERAGE_NEGATION_WORDS = new Set([
  * punctuation removed, stop words dropped, the rest stemmed. An amount keeps
  * its sign, so "50" and "-50" are different words. A hyphen counts as the
  * amount's sign when it stands in front of the amount rather than joining
- * two things: before the digits, before or after a currency symbol, inside
+ * two things: before the digits, before or after a currency marker, inside
  * brackets, or with a space after it ("-50", "-$50", "$-50", "(-50)",
- * "- 50"). A hyphen right after a letter or a digit joins a compound word
- * or a range, so it is left alone, and so is a spaced hyphen right after a
- * number, which reads as a range or a subtraction ("50 - 60").
+ * "- 50"). A currency marker is any currency symbol or letter code, as in
+ * "-¥50" or "-CHF 50": whichever marker a spelling uses, the sign binds the
+ * amount the same way. A hyphen right after a letter or a digit joins a
+ * compound word or a range, so it is left alone, and so is a spaced hyphen
+ * after a number, however many spaces intervene, which reads as a range or
+ * a subtraction ("50 - 60").
  */
 function coverageWords(text: string): string[] {
   const words: string[] = [];
   for (const raw of text
     .toLowerCase()
-    .replace(/(?<![a-z0-9])(?<!\d\s{0,3})-\s*[$€£]?\s*(\d)/g, 'neg$1')
+    .replace(/(?<![a-z0-9])(?<!\d\s*)-\s*(?:(?:\p{Sc}|[a-z]{2,4})\s*){0,2}(\d)/gu, 'neg$1')
     .replace(/[^a-z0-9]+/g, ' ')
     .split(' ')) {
     if (raw === '' || COVERAGE_STOP_WORDS.has(raw)) {
