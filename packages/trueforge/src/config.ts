@@ -2703,7 +2703,9 @@ const shared: SharedServerConfiguration = {
     raw: getEnv('AMAN_EVAL_SKILLS'),
     defaultValue: false,
   }),
-  EVAL_FIXTURE_DIR: path.join(PACKAGE_ROOT, 'evals', 'fixtures'),
+  EVAL_FIXTURE_DIR:
+    (getEnv('AMAN_EVAL_MODE') === 'true' && getEnv('AMAN_EVAL_FIXTURE_DIR')) ||
+    path.join(PACKAGE_ROOT, 'evals', 'fixtures'),
   NODE_ENV: getEnv('NODE_ENV'),
   BUILD_REF: parseBuildRef(getEnv('BUILD_REF')),
   BUG_REPORT_HANDOFF_URL: parseHandoffUrl(getEnv('BUG_REPORT_HANDOFF_URL')),

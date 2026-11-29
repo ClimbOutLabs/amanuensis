@@ -341,6 +341,11 @@ export function createInstanceClient({ baseUrl, token, fetchImpl = fetch }) {
       }
       throw new Error('The chat has more events than the eval can read. Run a shorter prompt.');
     },
+    async listReminders() {
+      const body = await request('GET', '/api/v1/user/reminders');
+      if (!isRecord(body) || !Array.isArray(body.data)) throw new Error('The instance did not return its reminders.');
+      return body.data;
+    },
     async createGoalDraft({ title, outcome }) {
       const body = await request('POST', '/api/v1/goals', { title, outcome });
       const goal = body?.data?.goal;

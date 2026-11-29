@@ -148,8 +148,19 @@ export function parseModelArgs(argv) {
 }
 
 /** A completed strict run must have a passing result for every evaluated model and case. */
-export function allCasesPassed(scores) {
-  return scores.length > 0 && scores.every(score => score.total > 0 && score.passed === score.total);
+export function allCasesPassed({ models, caseIds, runs, rows }) {
+  const expected = new Set();
+  for (const model of models) {
+    for (const id of caseIds) {
+      for (let run = 1; run <= runs; run += 1) {
+        const key = JSON.stringify([model, id, run]);
+        if (expected.has(key)) return false;
+        expected.add(key);
+      }
+    }
+  }
+  if (expected.size === 0 || rows.length !== expected.size) return false;
+  return rows.every(row => row.pass === true && expected.delete(JSON.stringify([row.model, row.case_id, row.run])));
 }
 
 /** Reads the optional prices file. Each entry needs both prices as numbers of zero or more. */
@@ -262,7 +273,19 @@ export async function main({
       stdout(`${score.model}: ${String(score.passed)}/${String(score.total)} passed\n`);
     }
     let code = 0;
-    if (args.requirePass && !allCasesPassed(result.report.json.scores)) {
+    if (
+      args.requirePass &&
+      !allCasesPassed({
+        models: args.models,
+        caseIds: [
+          ...modelSet.cases.filter(item => args.skills || item.group !== 'skills'),
+          ...tokenSet.prompts,
+          ...productCases,
+        ].map(item => item.id),
+        runs: args.runs,
+        rows: result.rows,
+      })
+    ) {
       stderr('Some cases failed or did not run. See the per-case results in summary.md.\n');
       code = 1;
     }

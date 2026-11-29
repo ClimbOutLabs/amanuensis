@@ -8,6 +8,10 @@ The weekly run includes live model evaluations, the built product and its signed
 
 The first two product cases seed a draft goal and a Space in a disposable instance. Each question asks for a fresh value held in the stored record. A pass requires the corresponding read tool and that value in the answer. Activation, step confirmation and Space editing still need their own journeys.
 
+Three separate morning briefs exercise a records request, a reminder and an update from a disposable mailbox. Each attempt starts its own Aman with a fresh database and fresh reference numbers. Two chats establish the background and the callback extension. The scheduler produces the answer that gets graded. The linked case requires the email acknowledgment to name the right request. The ambiguous case leaves two possible requests open. The no-filing case gives the assistant only general instructions from the office. The runner checks the reminder and its due time, a mailbox read during the scheduled run, exact references in the displayed text, and the judge's reading of that text. A setup or judge chat that opens the mailbox fails the case.
+
+The strict model gate checks the planned model, case and repetition individually. A missing or duplicate result fails even if the rows that did arrive all passed.
+
 ## Coverage still to establish
 
 The nightly inventory at e7fce31c6 names 181 surfaces and leaves 88 without a mapped test. Mapped files also include component and layout checks. This is an inventory, not an executed weekly coverage percentage. Audit new tools and routes outside the inventory too.

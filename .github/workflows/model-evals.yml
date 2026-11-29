@@ -213,6 +213,50 @@ jobs:
         if: always()
         run: pnpm sandbox:slots --down --purge --instance eval
 
+  matter-brief:
+    name: Scheduled morning brief (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: model-evals
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [linked, ambiguous, unfiled]
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Exercise a fresh assistant with a disposable mailbox
+        env:
+          META_API_KEY: ${{ secrets.MODEL_EVAL_META_API_KEY }}
+          NEBIUS_API_KEY: ${{ secrets.MODEL_EVAL_NEBIUS_API_KEY }}
+          TOKEN_FACTORY_MODEL: ${{ inputs.extra_token_factory_model }}
+          SCENARIO: ${{ matrix.scenario }}
+          MODELS: ${{ inputs.models || env.WEEKLY_MODELS }}
+          RUNS: ${{ inputs.runs || '1' }}
+        run: pnpm weekly:brief
+
+      - name: Keep the checks for each completed attempt
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: weekly-brief-${{ matrix.scenario }}
+          path: weekly-brief.json
+          if-no-files-found: error
+          retention-days: 30
+
   sandbox-coding:
     name: Coding in the sandbox
     runs-on: ubuntu-latest

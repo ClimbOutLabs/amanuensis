@@ -856,17 +856,22 @@ test('skill cases run only when the instance has a sandbox for them', async () =
 });
 
 test('strict weekly scores reject an empty set and a partial pass without needing a previous run', () => {
-  assert.equal(allCasesPassed([]), false);
-  assert.equal(allCasesPassed([{ passed: 0, total: 0 }]), false);
-  assert.equal(allCasesPassed([{ passed: 39, total: 58 }]), false);
-  assert.equal(
-    allCasesPassed([
-      { passed: 2, total: 2 },
-      { passed: 0, total: 1 },
-    ]),
-    false,
+  const plan = { models: ['a/b', 'c/d'], caseIds: ['read', 'write'], runs: 2 };
+  const rows = plan.models.flatMap(model =>
+    plan.caseIds.flatMap(case_id => [1, 2].map(run => ({ model, case_id, run, pass: true }))),
   );
-  assert.equal(allCasesPassed([{ passed: 58, total: 58 }]), true);
+  assert.equal(allCasesPassed({ ...plan, rows }), true);
+  for (const incomplete of [
+    [],
+    rows.slice(1),
+    rows.filter(row => row.model !== 'c/d'),
+    [rows[1], ...rows.slice(1)],
+    [{ ...rows[0], run: 3 }, ...rows.slice(1)],
+    [{ ...rows[0], pass: false }, ...rows.slice(1)],
+  ]) {
+    assert.equal(allCasesPassed({ ...plan, rows: incomplete }), false);
+  }
+  assert.equal(allCasesPassed({ models: [], caseIds: [], runs: 1, rows: [] }), false);
   const args = ['--instance', 'http://localhost:8800', '--models', 'a/b', '--label', 'test'];
   assert.equal(parseModelArgs(args).requirePass, false);
   assert.equal(parseModelArgs([...args, '--require-pass']).requirePass, true);
