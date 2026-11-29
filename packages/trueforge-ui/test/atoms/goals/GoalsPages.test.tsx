@@ -877,4 +877,146 @@ describe('Goal target, set in the create and edit forms', () => {
     expect(fieldValue('Target date')).toBe('2027-03-15');
     expect(fieldValue('Target time')).toBe('');
   });
+
+  // A fake API whose update applies the patch the way the server does: a
+  // field the form did not send keeps its stored value, so a test can reopen
+  // the goal exactly as the save left it.
+  function makeApplyingApi(goal: GoalItem, updates: UpdateGoalInput[], savedGoals: GoalItem[]): GoalsApi {
+    return makeApi({
+      updateGoal: (_goalId, input) => {
+        updates.push(input);
+        const saved: GoalItem = {
+          ...goal,
+          ...(input.targetAt !== undefined ? { targetAt: input.targetAt } : {}),
+          ...(input.targetHasTime !== undefined ? { targetHasTime: input.targetHasTime } : {}),
+          ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+        };
+        savedGoals.push(saved);
+        return Promise.resolve({ goal: saved, steps: [], nextStepId: null });
+      },
+    });
+  }
+
+  function showEdited(goal: GoalItem) {
+    cleanup();
+    const detail: GoalDetail = { goal, steps: [], nextStepId: null };
+    const api = makeApi({
+      getGoal: () => Promise.resolve(detail),
+      getActivationPreview: () => Promise.resolve({ goal, steps: [], setup: { ...SETUP } }),
+    });
+    renderWithApi(api, <GoalDetailPage goalId="goal-1" />);
+  }
+
+  it('keeps the entered date when only the time zone changes', async () => {
+    // December 20 in Tokyo with no time: stored as the start of that date in
+    // Tokyo, which is 3 PM UTC on December 19.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2026-12-19T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2026-12-20');
+    expect(fieldValue('Target time')).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // The zone change re-sends the target as the start of December 20 in the
+    // new zone, 8 AM UTC, instead of carrying the Tokyo instant into the new
+    // zone, where it would read as December 19.
+    expect(updates[0]?.timezone).toBe('America/Los_Angeles');
+    expect(updates[0]?.targetAt).toBe('2026-12-20T08:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 \(America\/Los_Angeles\)/)).toBeDefined();
+    expect(screen.queryByText(/December 19, 2026/)).toBeNull();
+  });
+
+  it('keeps the entered time when only the time zone changes', async () => {
+    // December 20 at 5 PM in Tokyo is 8 AM UTC that day.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2026-12-20T08:00:00.000Z',
+      targetHasTime: true,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2026-12-20');
+    expect(fieldValue('Target time')).toBe('17:00');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // The target is re-sent as 5 PM on December 20 in the new zone, 1 AM UTC
+    // on December 21, so the wall time the person picked survives the move.
+    expect(updates[0]?.timezone).toBe('America/Los_Angeles');
+    expect(updates[0]?.targetAt).toBe('2026-12-21T01:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(true);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 at 5:00 PM (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 at 5:00 PM \(America\/Los_Angeles\)/)).toBeDefined();
+  });
+
+  it('reads a date entered alongside a new time zone in that zone', async () => {
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2026-12-19T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.change(screen.getByLabelText('Target date'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // The entered date governs, read in the new zone: the start of
+    // December 22 in Los Angeles, 8 AM UTC.
+    expect(updates[0]?.targetAt).toBe('2026-12-22T08:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+  });
 });

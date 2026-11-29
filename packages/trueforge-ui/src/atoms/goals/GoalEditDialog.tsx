@@ -84,6 +84,7 @@ export function GoalEditDialog({
   // untouched field is never sent. On a started goal the fields that say what
   // the goal is working toward are not offered for editing at all.
   const nextTimezone = timezone.trim() === '' ? goal.timezone : timezone.trim();
+  const zoneChanged = nextTimezone !== goal.timezone;
   const patch: Omit<UpdateGoalInput, 'expectedRevision'> = {};
   if (title.trim() !== goal.title) patch.title = title.trim();
   if (!started) {
@@ -93,7 +94,17 @@ export function GoalEditDialog({
       .map(line => line.trim())
       .filter(line => line !== '');
     if (JSON.stringify(criteria) !== JSON.stringify(goal.successCriteria)) patch.successCriteria = criteria;
-    if (targetDate !== initialTargetDate || targetTime !== initialTargetTime) {
+    // A stored target is the entered wall date and time read in the goal's
+    // zone, so a zone-only edit re-sends the target recomputed in the new
+    // zone. Sending the new zone alone would carry the old instant into it,
+    // and the date the person entered would shift by the difference between
+    // the zones. When the date or time also changed, the entered values
+    // govern, read in the new zone as they are below.
+    if (
+      targetDate !== initialTargetDate ||
+      targetTime !== initialTargetTime ||
+      (zoneChanged && goal.targetAt !== null)
+    ) {
       patch.targetAt =
         targetDate === ''
           ? null
@@ -106,7 +117,7 @@ export function GoalEditDialog({
     }
     if ((agentId === '' ? null : agentId) !== goal.agentId) patch.agentId = agentId === '' ? null : agentId;
   }
-  if (nextTimezone !== goal.timezone) patch.timezone = nextTimezone;
+  if (zoneChanged) patch.timezone = nextTimezone;
   if (
     parsedChecks !== null &&
     parsedAllowance !== null &&
