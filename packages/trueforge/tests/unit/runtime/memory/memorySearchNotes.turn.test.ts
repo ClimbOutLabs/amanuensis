@@ -169,9 +169,7 @@ async function runScriptedTurn(input: {
       summarize: undefined,
       keepsNothing: false,
       ...(screenClient !== undefined ? { screenClient } : {}),
-      ...(input.loadRecallExclusions !== undefined
-        ? { loadRecallExclusions: input.loadRecallExclusions }
-        : {}),
+      ...(input.loadRecallExclusions !== undefined ? { loadRecallExclusions: input.loadRecallExclusions } : {}),
     },
     { enabled: false, url: '', authToken: '', threshold: 0.5, timeoutMs: 1500 },
   );
