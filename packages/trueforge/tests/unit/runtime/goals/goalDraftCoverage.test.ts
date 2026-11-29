@@ -163,11 +163,47 @@ describe('coverage matching', () => {
     { criterion: 'Nora pays Sam 50', step: 'Sam pays Nora 50' },
     { criterion: 'Pay 50', step: 'Pay -50' },
     { criterion: 'The fee is charged', step: 'Do not charge the fee' },
+    // The minus sign of an amount survives in every spelling a person or a
+    // model writes, not only the spaced one above: before the currency
+    // symbol, after it, in brackets, and with a space after the sign. Each
+    // step below states the negative of its criterion, so the criterion is
+    // appended.
+    { criterion: 'Keep the balance at $50', step: 'Keep the balance at -$50' },
+    { criterion: 'Keep the balance at $50', step: 'Keep the balance at $-50' },
+    { criterion: 'Pay 50', step: 'Pay (-50)' },
+    { criterion: 'Pay 50', step: 'Pay - 50' },
   ];
   for (const { criterion, step } of REVERSED) {
     it(`appends "${criterion}" when the only step is "${step}"`, async () => {
       const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
       expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // A hyphen inside a range joins two amounts; it is not the sign of the
+  // second one, attached or spaced. A step naming a range does not carry a
+  // criterion naming the negative of the range's end.
+  const NOT_A_SIGN: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay -60', step: 'Pay 50-60' },
+    { criterion: 'Pay -60', step: 'Pay 50 - 60' },
+  ];
+  for (const { criterion, step } of NOT_A_SIGN) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // The same negative amount in two different spellings is the same amount:
+  // the step restates the criterion, so nothing is appended.
+  const SAME_AMOUNT: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Keep the balance at -$50', step: 'Keep the balance at $-50' },
+    { criterion: 'Pay -50', step: 'Pay - 50' },
+  ];
+  for (const { criterion, step } of SAME_AMOUNT) {
+    it(`keeps "${step}" as the carrier of "${criterion}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step]);
     });
   }
 

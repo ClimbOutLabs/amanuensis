@@ -234,13 +234,19 @@ const COVERAGE_NEGATION_WORDS = new Set([
 /**
  * The fact-carrying words of a text, in the order they appear: lowercased,
  * punctuation removed, stop words dropped, the rest stemmed. An amount keeps
- * its sign, so "50" and "-50" are different words.
+ * its sign, so "50" and "-50" are different words. A hyphen counts as the
+ * amount's sign when it stands in front of the amount rather than joining
+ * two things: before the digits, before or after a currency symbol, inside
+ * brackets, or with a space after it ("-50", "-$50", "$-50", "(-50)",
+ * "- 50"). A hyphen right after a letter or a digit joins a compound word
+ * or a range, so it is left alone, and so is a spaced hyphen right after a
+ * number, which reads as a range or a subtraction ("50 - 60").
  */
 function coverageWords(text: string): string[] {
   const words: string[] = [];
   for (const raw of text
     .toLowerCase()
-    .replace(/(^|\s)-(\d)/g, '$1neg$2')
+    .replace(/(?<![a-z0-9])(?<!\d\s{0,3})-\s*[$€£]?\s*(\d)/g, 'neg$1')
     .replace(/[^a-z0-9]+/g, ' ')
     .split(' ')) {
     if (raw === '' || COVERAGE_STOP_WORDS.has(raw)) {
