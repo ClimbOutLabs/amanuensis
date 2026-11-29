@@ -113,6 +113,8 @@ export interface MemoryClient {
     timeoutMs: number;
     /** The chat being answered: notes retained from it are never returned. */
     currentSessionId?: string | undefined;
+    /** The words of the facts this chat left out of its recall; a note with those words is not shown. */
+    exclusions?: ReadonlySet<string> | undefined;
   }): Promise<SearchNotesOutcome>;
 
   retain(params: { items: RetainItem[]; operationId: string; timeoutMs: number }): Promise<RetainOutcome>;

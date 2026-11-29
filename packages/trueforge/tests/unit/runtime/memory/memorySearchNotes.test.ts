@@ -55,7 +55,13 @@ async function retainNote(
 
 async function search(
   client: MarkdownMemoryClient,
-  params: { query: string; maxTokens?: number; maxItems?: number; currentSessionId?: string },
+  params: {
+    query: string;
+    maxTokens?: number;
+    maxItems?: number;
+    currentSessionId?: string;
+    exclusions?: ReadonlySet<string>;
+  },
 ): Promise<SearchNotesOutcome> {
   const outcome = await client.searchNotes?.({
     query: params.query,
@@ -64,6 +70,7 @@ async function search(
     maxItems: params.maxItems ?? 100,
     timeoutMs: 5000,
     currentSessionId: params.currentSessionId,
+    exclusions: params.exclusions,
   });
   if (outcome === undefined) {
     throw new Error('the markdown client does not offer a note search');
@@ -282,6 +289,47 @@ describe('searching the daily notes through the markdown client', () => {
 
     expect(resultsOf(await search(client, { query: 'Juniper-47', currentSessionId: 'chat-b' }))).toEqual([]);
     expect(resultsOf(await search(client, { query: 'Juniper-47', currentSessionId: 'chat-c' }))).toHaveLength(1);
+  });
+
+  it('leaves out a note the chat pulled out of its recall, and shows it to a chat that did not', async () => {
+    const client = new MarkdownMemoryClient({ baseDir, namespace: 'tenant-1', vaultScope: undefined });
+    await retainNote(client, {
+      content: 'Shipment Juniper-47 needs the short mounting bracket.',
+      day: dayBefore(1),
+      sessionId: 'chat-a',
+    });
+
+    // The pull is recorded in the words the rail showed for the note: its own sentence.
+    const pulledOut = new Set(['Shipment Juniper-47 needs the short mounting bracket.']);
+    expect(resultsOf(await search(client, { query: 'Juniper-47', exclusions: pulledOut }))).toEqual([]);
+    expect(resultsOf(await search(client, { query: 'Juniper-47', exclusions: new Set() }))).toHaveLength(1);
+    expect(resultsOf(await search(client, { query: 'Juniper-47' }))).toHaveLength(1);
+  });
+
+  it('does not charge the budget for a pulled-out note, so the note behind it still shows', async () => {
+    const client = new MarkdownMemoryClient({ baseDir, namespace: 'tenant-1', vaultScope: undefined });
+    const filler =
+      'The crate sits on the third shelf of the north store room beside the paint tins, the rope and the folded tarpaulins, and nobody has moved it since the spring clean.';
+    await retainNote(client, {
+      content: `Juniper-47 needs the long bracket. ${filler} ${filler} ${filler}`,
+      day: dayBefore(1),
+      sessionId: 'chat-a',
+    });
+    await retainNote(client, {
+      content: 'Juniper-47 needs the short bracket.',
+      day: dayBefore(1),
+      sessionId: 'chat-a',
+    });
+
+    // The long note stands first and is the one this chat pulled out. A budget that could
+    // never hold it still shows the short note, and the pulled-out note is not counted as a
+    // match left unshown: it is not this chat's to show at all.
+    const pulledOut = new Set([`Juniper-47 needs the long bracket. ${filler} ${filler} ${filler}`]);
+    const outcome = await search(client, { query: 'Juniper-47', maxTokens: 100, exclusions: pulledOut });
+    const results = resultsOf(outcome);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.text).toContain('short bracket');
+    expect(unshownOf(outcome)).toBe(0);
   });
 });
 

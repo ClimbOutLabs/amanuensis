@@ -21,7 +21,13 @@ import type { PersonaKnowledgeHit } from '../personaKnowledge/knowledgeRetrieval
 import type { PersonalizationProfile } from '../personalization/profile';
 import type { PersonaContext } from '../personas/persona';
 import type { InternalSourceState } from './internalSourceGuard';
-import { memoryCapability, RecallScreener, resolveScreenClient, type MemoryConfig } from './memory/memoryCapability';
+import {
+  memoryCapability,
+  readRecallExclusions,
+  RecallScreener,
+  resolveScreenClient,
+  type MemoryConfig,
+} from './memory/memoryCapability';
 import type { MemoryClient } from './memory/memoryClient';
 import { memoryPagesCapability } from './memory/memoryPagesTools';
 import type { SummarizeTurnContext } from './memory/memoryRetain';
@@ -274,6 +280,12 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
               maxItems: this.#memory.config.recallMaxItems,
               timeoutMs: this.#memory.config.recallTimeoutMs,
               currentSessionId: this.#memory.sessionId,
+              // The facts this chat left out of its recall stay out of its search too: read
+              // the way opening recall reads them, and handed to the search beside the screen.
+              exclusions: await readRecallExclusions({
+                loadRecallExclusions: this.#memory.loadRecallExclusions,
+                logger: this.logger,
+              }),
             });
             if (!outcome.ok) {
               return outcome;

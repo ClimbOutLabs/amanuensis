@@ -385,6 +385,9 @@ export class MarkdownMemoryClient implements MemoryClient {
    * answer can tell a search that found nothing from one that found more than it could show.
    * A daily file inside the window that cannot be read fails the search, because it may hold
    * the very note being searched for; it is never reported as a file with no match in it.
+   * A note whose words are among the facts the chat left out of its recall is left out too,
+   * before the budget is charged, so a fact the person pulled out of the chat cannot come
+   * back through the search and cannot crowd out a note the search may show.
    */
   async searchNotes(params: {
     query: string;
@@ -393,6 +396,7 @@ export class MarkdownMemoryClient implements MemoryClient {
     maxItems: number;
     timeoutMs: number;
     currentSessionId?: string | undefined;
+    exclusions?: ReadonlySet<string> | undefined;
   }): Promise<SearchNotesOutcome> {
     try {
       const budget = Math.max(params.maxTokens, 0);
@@ -478,10 +482,20 @@ export class MarkdownMemoryClient implements MemoryClient {
           continue;
         }
         shown.add(body);
+        const text = entryRecallText(item.text);
+        // Matched on the words the answer would show for the note, the way opening recall
+        // matches the facts this chat left out (see recallFactExcluded).
+        if (
+          params.exclusions !== undefined &&
+          params.exclusions.size > 0 &&
+          recallFactExcluded({ exclusions: params.exclusions, shownText: shownFactText(text) })
+        ) {
+          continue;
+        }
         const occurredAt = entryOccurredAt(item);
         const taken = take({
           id: item.id,
-          text: entryRecallText(item.text),
+          text,
           ...(occurredAt !== undefined && { occurred_start: occurredAt }),
           metadata: entryMetadata(item.text),
         });

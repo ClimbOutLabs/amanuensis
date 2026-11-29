@@ -85,6 +85,29 @@ import { TurnReadWatch } from './turnReadWatch';
 const MEMORY_STATE_KEY = 'aman.memory';
 /** Shared empty set for turns with no stored recall exclusions. */
 const EMPTY_RECALL_EXCLUSIONS: ReadonlySet<string> = new Set();
+
+/**
+ * One chat's stored recall exclusions, read from where they are stored with the chat. A read
+ * that fails leaves the chat unfiltered rather than failing the turn (design invariant 1);
+ * the failure is logged, never hidden. Opening recall and the mid-turn note search read them
+ * through this one function, so a fact the person pulled out of a chat stays out of both.
+ */
+export async function readRecallExclusions(input: {
+  loadRecallExclusions: (() => Promise<readonly string[]>) | undefined;
+  logger: Logger;
+}): Promise<ReadonlySet<string>> {
+  if (input.loadRecallExclusions === undefined) {
+    return EMPTY_RECALL_EXCLUSIONS;
+  }
+  try {
+    return new Set(await input.loadRecallExclusions());
+  } catch (error) {
+    input.logger.warn('Recall exclusions could not be read; continuing with recall unfiltered', {
+      reason: error instanceof Error ? error.message : String(error),
+    });
+    return EMPTY_RECALL_EXCLUSIONS;
+  }
+}
 const MAX_QUERY_CHARS = 2000;
 const RECALL_QUERY_SEPARATOR = '\n';
 const MAX_PENDING_ENTRIES = 50;
@@ -1642,7 +1665,10 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       // and other chats still recall it. Matched on the words the block would show for the
       // item, so the rail's row and the recalled item meet on the same text, including when
       // one side was shortened to fit a token budget (see recallFactExcluded).
-      const exclusions = await this.readRecallExclusions();
+      const exclusions = await readRecallExclusions({
+        loadRecallExclusions: this.loadRecallExclusions,
+        logger: this.logger,
+      });
       if (exclusions.size > 0) {
         items = items.filter(item => !recallFactExcluded({ exclusions, shownText: shownFactText(item.text) }));
       }
@@ -1770,7 +1796,10 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
         maxPages: this.config.pages.maxCount,
         maxTokens: this.config.pages.maxTokens,
         gate: await gate,
-        exclusions: await this.readRecallExclusions(),
+        exclusions: await readRecallExclusions({
+          loadRecallExclusions: this.loadRecallExclusions,
+          logger: this.logger,
+        }),
       });
       if (loaded.skippedFiles.length > 0) {
         this.logger.warn(
@@ -1795,24 +1824,6 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
         reason: error instanceof Error ? error.message : String(error),
       });
       return { entries: [], stats: undefined };
-    }
-  }
-
-  /**
-   * This chat's stored recall exclusions. A read that fails leaves recall unfiltered rather
-   * than failing the turn (design invariant 1); the failure is logged, never hidden.
-   */
-  private async readRecallExclusions(): Promise<ReadonlySet<string>> {
-    if (this.loadRecallExclusions === undefined) {
-      return EMPTY_RECALL_EXCLUSIONS;
-    }
-    try {
-      return new Set(await this.loadRecallExclusions());
-    } catch (error) {
-      this.logger.warn('Recall exclusions could not be read; continuing with recall unfiltered', {
-        reason: error instanceof Error ? error.message : String(error),
-      });
-      return EMPTY_RECALL_EXCLUSIONS;
     }
   }
 

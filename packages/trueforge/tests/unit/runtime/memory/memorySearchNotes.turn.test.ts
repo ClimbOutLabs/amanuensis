@@ -133,8 +133,13 @@ async function runScriptedTurn(input: {
   logger: ReturnType<typeof winston.createLogger>;
   steps: Call[];
   answer: string;
+  /** The chat the turn runs in; the note search leaves that chat's own notes out. Default: chat-b. */
+  sessionId?: string | undefined;
+  /** The facts the person pulled out of this chat, as stored with the chat. Absent: nothing is excluded. */
+  loadRecallExclusions?: (() => Promise<readonly string[]>) | undefined;
 }): Promise<unknown[]> {
   const { client, config, screenClient, logger, steps, answer } = input;
+  const sessionId = input.sessionId ?? 'chat-b';
   const resolver = new MemoryTurnResourceResolver(
     {
       llm: () =>
@@ -159,11 +164,14 @@ async function runScriptedTurn(input: {
     {
       client,
       config,
-      sessionId: 'chat-b',
+      sessionId,
       previousTurnId: null,
       summarize: undefined,
       keepsNothing: false,
       ...(screenClient !== undefined ? { screenClient } : {}),
+      ...(input.loadRecallExclusions !== undefined
+        ? { loadRecallExclusions: input.loadRecallExclusions }
+        : {}),
     },
     { enabled: false, url: '', authToken: '', threshold: 0.5, timeoutMs: 1500 },
   );
@@ -171,7 +179,7 @@ async function runScriptedTurn(input: {
     spec: AgentSpecSchema.parse({ model: { name: 'scripted/chat-model' }, instructions: 'Answer.' }),
     tenant_id: 't1',
     created_by: 'u1',
-    session_id: 'chat-b',
+    session_id: sessionId,
     signal: new AbortController().signal,
     tracing: resolver.createTracing(),
   });
@@ -227,7 +235,7 @@ async function runScriptedTurn(input: {
       services: defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
       tenant_id: 't1',
       created_by: 'u1',
-      conversation_id: 'chat-b',
+      conversation_id: sessionId,
     }),
     tracing: NOOP_AGENT_TRACING,
     logger,
@@ -494,5 +502,56 @@ describe('searching the daily notes in the middle of a turn', () => {
     expect(JSON.stringify(requests[1])).toContain('safety screen withheld');
     // The positive control: the allowed note reached the model through the same tool.
     expect(JSON.stringify(requests[2])).toContain('short mounting bracket');
+  });
+
+  it('keeps a note the person pulled out of one chat out of that chat\u2019s search, while another chat still finds it', async () => {
+    const logger = winston.createLogger({ silent: true });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: 'tenant-1', vaultScope: undefined });
+
+    // Chat A retained the note. Nothing sorts it onto a page.
+    const retained = await client.retain({
+      items: [
+        {
+          content: NOTE,
+          timestamp: `${NOTE_DAY}T09:15:00.000Z`,
+          document_id: 'chat-a',
+          metadata: { origin: 'user_stated', session_id: 'chat-a' },
+        },
+      ],
+      operationId: 'op-chat-a-excluded',
+      timeoutMs: 5000,
+    });
+    expect(retained.ok).toBe(true);
+
+    // Chat B: the person pulled this note out of the chat, so the exclusions stored with the
+    // chat carry the words the rail showed for it. The model searches for its subject mid-turn,
+    // and the note must stay absent from everything the model is sent, the search answer included.
+    const chatB = await runScriptedTurn({
+      client,
+      config: MEMORY_CONFIG,
+      logger,
+      sessionId: 'chat-b',
+      loadRecallExclusions: () => Promise.resolve([NOTE]),
+      steps: [{ name: 'search_memory_notes', args: { query: 'Juniper-47' } }],
+      answer: 'Nothing in your notes mentions Juniper-47.',
+    });
+    expect(chatB.length).toBeGreaterThanOrEqual(2);
+    for (const request of chatB) {
+      expect(JSON.stringify(request)).not.toContain('mounting bracket');
+    }
+
+    // Chat C: nothing was pulled out there, so the same search finds the note.
+    const chatC = await runScriptedTurn({
+      client,
+      config: MEMORY_CONFIG,
+      logger,
+      sessionId: 'chat-c',
+      loadRecallExclusions: () => Promise.resolve([]),
+      steps: [{ name: 'search_memory_notes', args: { query: 'Juniper-47' } }],
+      answer: 'Your note says it needs the short mounting bracket.',
+    });
+    expect(chatC.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.stringify(chatC[1])).toContain('short mounting bracket');
+    expect(JSON.stringify(chatC[1])).toContain(NOTE_DAY);
   });
 });
