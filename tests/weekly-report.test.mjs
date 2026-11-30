@@ -247,4 +247,10 @@ test('the checked-in catalog gives every journey an intent, a sequence and a kno
     .map(journey => journey.case.scenario)
     .sort();
   assert.deepEqual(scenarios, ['ambiguous', 'linked', 'unfiled']);
+  const inventory = JSON.parse(await readFile(new URL('./nightly-coverage.json', import.meta.url), 'utf8'));
+  for (const [id, journey] of Object.entries(catalog)) {
+    for (const surface of journey.surfaces) {
+      assert.ok(Object.hasOwn(inventory.surfaces, surface), id + ' names the unknown surface ' + surface);
+    }
+  }
 });

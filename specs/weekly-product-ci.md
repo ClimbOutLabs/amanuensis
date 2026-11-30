@@ -12,9 +12,15 @@ Three separate morning briefs exercise a records request, a reminder and an upda
 
 The strict model gate checks the planned model, case and repetition individually. A missing or duplicate result fails even if the rows that did arrive all passed.
 
+## The catalog and the report
+
+The journey catalog lives at tests/weekly-journeys.json. Each entry names a stable journey, the person's intent, the supported starting point, the expected sequence, the evidence that proves it, the surfaces it covers, and its executable case or the named reason it has none yet. The coverage job in the weekly run reads every job's artifacts, including the model evaluations, the three morning briefs and both LongMemEval scorings, and writes one row per surface and one row per catalog journey into weekly-coverage.json. A journey whose evidence is missing, stale or failed keeps the whole run red and names the journey. A catalog entry with no executable case yet is a named gap and also keeps the run red until it is wired or the entry is removed on purpose.
+
+The catalog holds 22 journeys: 12 with executable evidence and 10 named gaps. Its journeys claim 46 of the 181 inventory surfaces; the rest rest on the component, browser or installer evidence the surface plan names, which the same report checks row by row.
+
 ## Coverage still to establish
 
-The nightly inventory at e7fce31c6 names 181 surfaces and leaves 88 without a mapped test. Mapped files also include component and layout checks. This is an inventory, not an executed weekly coverage percentage. Audit new tools and routes outside the inventory too.
+The nightly inventory names 181 surfaces, and every one now has a mapped case in the surface plan at tests/weekly-behaviors.json. Mapped files include component and layout checks, so a mapped surface is not yet a journey-grade pass. This is an inventory, not an executed weekly coverage percentage. Audit new tools and routes outside the inventory too.
 
 | Area                                        | Weekly acceptance evidence                                                                                                                                                                                                                       |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

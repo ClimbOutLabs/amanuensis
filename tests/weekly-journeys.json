@@ -1,6 +1,56 @@
 {
+  "journey:backup-and-restore": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs an installer-driven case that restores into a fresh instance and verifies through the product."
+    },
+    "evidence": "No executable case yet: backup and restore commands have installer tests, but no weekly case restores into a fresh instance and reads the data back through the product.",
+    "intent": "Back an instance up and restore it into a fresh one without losing the person\u2019s data.",
+    "sequence": [
+      "Take a backup with the installer.",
+      "Restore it into a fresh instance.",
+      "Verify the restored chats, memory and settings through the product."
+    ],
+    "starting_point": "A built instance holding synthetic chats, memory and settings.",
+    "surfaces": ["command:backup", "command:restore", "route:dataExport", "route:dataImport"]
+  },
+  "journey:calendar-approval-cycle": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a disposable calendar wired into a weekly case with a due-notification check."
+    },
+    "evidence": "No executable case yet: the calendar presets are covered as connector setup only.",
+    "intent": "Create, change and cancel a calendar event with approval, and see what actually fires.",
+    "sequence": [
+      "Ask for an event, approve it, and verify the saved date and time in the calendar.",
+      "Let the due notification fire.",
+      "Change and then cancel the event, verifying what fires and what no longer does."
+    ],
+    "starting_point": "A built Aman with a disposable local calendar connected and the configured live model.",
+    "surfaces": ["approval:calendar_event", "route:calendarAccount", "route:schedule"]
+  },
+  "journey:chats-archive-search-restore": {
+    "case": {
+      "file": "packages/frontend/tests/journeys/archiveRestore.journey.ts",
+      "kind": "tests",
+      "name": "archiving a chat shelves it and restoring brings its history back"
+    },
+    "evidence": "The named case in the weekly built-app journey results.",
+    "intent": "Shelve a chat without losing it, find it again, and bring it back with its history.",
+    "sequence": [
+      "Have a chat with a message and an answer.",
+      "Archive the chat from its row menu and see it leave the active list.",
+      "Find it by title search and by a word that appears only in its answer.",
+      "Restore it from the archived list and reopen it with the whole conversation intact."
+    ],
+    "starting_point": "The built app, signed in, past-chat search turned on in Settings.",
+    "surfaces": ["route:chatSearch", "route:session", "screen:chat-list"]
+  },
   "journey:cobrowse": {
-    "case": { "job": "cobrowse", "kind": "job" },
+    "case": {
+      "job": "cobrowse",
+      "kind": "job"
+    },
     "evidence": "The cobrowse job's own result in this run, green only when all three suites pass. Named gap: the job keeps no per-case artifact yet, so this row rests on the job result; the case list lives in the job log.",
     "intent": "Co-browsing works in a real browser: the sidecar serves its stand-in pages and the built app drives a live page.",
     "sequence": [
@@ -9,10 +59,73 @@
       "Run the core fake-tool-call checks that pair with them."
     ],
     "starting_point": "The browser sidecar image built from this checkout and the runner's installed Chrome against a stand-in server, with no model.",
-    "surfaces": []
+    "surfaces": ["screen:browser-live"]
+  },
+  "journey:connector-consent-and-revoke": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a disposable connector account whose consent can be granted and revoked inside the run."
+    },
+    "evidence": "No executable case yet: connector accounts have setup tests, but no weekly case covers revoke and the attempt after it.",
+    "intent": "Connect a service with consent, use it through Aman, then revoke it and watch the next attempt.",
+    "sequence": [
+      "Set the connector up and give consent before Aman can use it.",
+      "Invoke it through Aman and see the result.",
+      "Revoke consent and observe the next attempt stop."
+    ],
+    "starting_point": "The built app signed in, with a disposable connector account.",
+    "surfaces": ["route:connectorAccount", "route:mcpOAuth", "route:mcpServer", "settings:connectors"]
+  },
+  "journey:files-and-documents": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a built-app case with a synthetic document and an answer checked against its contents."
+    },
+    "evidence": "No executable case yet: chat images have a browser receipt, but no weekly case verifies work on an attached document.",
+    "intent": "Give Aman a file and get correct work back on it.",
+    "sequence": [
+      "Attach the document in chat.",
+      "Ask a question only the document can answer and check the answer against it.",
+      "Ask for an edited copy and read the result."
+    ],
+    "starting_point": "The built app signed in, with a synthetic document.",
+    "surfaces": ["screen:chat-images", "route:turn"]
+  },
+  "journey:goals-draft-activate-check": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a built-app case driving the activation card and a goal check end to end."
+    },
+    "evidence": "No executable case yet: goal drafts and coverage have daily tests, but no weekly case walks activation and a check on the built product.",
+    "intent": "Turn a chat request into a goal, activate it as the owner, and watch a check report back.",
+    "sequence": [
+      "Ask in chat for a goal and review the draft plan it creates.",
+      "Activate the goal from its card as the owner.",
+      "Run Check now and inspect the evidence it brings back.",
+      "Confirm a step as the owner, reopen the goal, and verify its state."
+    ],
+    "starting_point": "The built app signed in, with the scripted or configured model.",
+    "surfaces": ["route:goal"]
+  },
+  "journey:install-upgrade-earlier-release": {
+    "case": {
+      "kind": "gap",
+      "reason": "The upgrade-from-release job keeps no weekly evidence artifact yet."
+    },
+    "evidence": "The upgrade workflow runs this path, but its result is not yet an artifact the weekly report reads, so the row cannot pass from evidence.",
+    "intent": "Upgrade from a supported earlier release and find your data as you left it.",
+    "sequence": [
+      "Upgrade with the installer.",
+      "Launch and sign in.",
+      "Read back the chats, memory and settings the earlier release held."
+    ],
+    "starting_point": "The previous supported release installed with synthetic data.",
+    "surfaces": ["command:upgrade", "command:install", "command:status"]
   },
   "journey:longmemeval-answers": {
-    "case": { "kind": "longmemeval-answers" },
+    "case": {
+      "kind": "longmemeval-answers"
+    },
     "evidence": "The longmemeval-answers artifact of this run: scores.json with the reader and judge named, no regressions, and every question's answer judged correct. The detail line always shows the judged-correct count either way.",
     "intent": "Answers written from the recalled memories are judged correct, including acknowledging when the memories cannot establish an answer.",
     "sequence": [
@@ -21,10 +134,12 @@
       "Record the per-category correct counts with the retrieval scores."
     ],
     "starting_point": "The same run's LongMemEval recalls, read by the configured reader model and graded by the fixed judge, on main where the model key lives.",
-    "surfaces": []
+    "surfaces": ["route:memoryRecall", "route:memoryPages"]
   },
   "journey:longmemeval-retrieval": {
-    "case": { "kind": "longmemeval-retrieval" },
+    "case": {
+      "kind": "longmemeval-retrieval"
+    },
     "evidence": "The longmemeval-retrieval artifact of this run: scores.json naming the mode, the question count for that mode (7 panel, 500 full), per-category retrieval and an empty regressions list. The scoring run itself refuses an incomplete set, so a present artifact with no regressions is a complete pass.",
     "intent": "Aman's Markdown memory finds the sessions that support an answer across the LongMemEval-S questions, including the ones it must abstain on.",
     "sequence": [
@@ -32,10 +147,57 @@
       "Score the retrieved supporting sessions per question category against the recorded floors."
     ],
     "starting_point": "The pinned LongMemEval-S cleaned dataset, verified by checksum, selected into the run's panel or full set.",
-    "surfaces": []
+    "surfaces": ["route:memoryRecall", "route:memoryPages"]
+  },
+  "journey:mail-approval-and-refusal": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a disposable mail destination wired into a weekly case; the mail presets are covered as connector setup only."
+    },
+    "evidence": "No executable case yet: the eval harness covers connector setup per provider, but no weekly case drives a disposable inbox through approval and refusal.",
+    "intent": "Send mail only with the owner\u2019s approval, and send nothing on refusal.",
+    "sequence": [
+      "Ask Aman to send a synthetic message and inspect the approval before anything is sent.",
+      "Approve it and read the exact message in the disposable inbox.",
+      "Ask again and refuse: after the turn settles, the inbox holds no second message."
+    ],
+    "starting_point": "A built Aman with a disposable local mail account connected and the configured live model.",
+    "surfaces": ["approval:email", "route:emailAccount", "screen:approval-card"]
+  },
+  "journey:memory-correction-after-tidy": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a multi-chat case with a tidy run between the correction and the retrieval."
+    },
+    "evidence": "No executable case yet: the LongMemEval journeys prove recall over a fixed dataset, not a live correction surviving the tidy.",
+    "intent": "Keep a new note, correct it later, and still retrieve it after the nightly tidy.",
+    "sequence": [
+      "Tell Aman a new fact and see it retained before any tidy.",
+      "Correct it in a later chat and see the correction win.",
+      "Run the tidy and retrieve the corrected fact afterwards."
+    ],
+    "starting_point": "A built Aman with the configured live model and memory on.",
+    "surfaces": ["route:memoryNightly", "route:memoryPages", "route:memoryRecall", "route:recallExclusion"]
+  },
+  "journey:memory-review-and-settings": {
+    "case": {
+      "file": "packages/frontend/tests/journeys/signedIn.journey.ts",
+      "kind": "tests",
+      "name": "reviewing older notes shows the readable source and saved settings edits persist"
+    },
+    "evidence": "The named case in the weekly built-app journey results.",
+    "intent": "Review what Aman remembers about older notes and keep settings edits across a reload.",
+    "sequence": [
+      "Open the older-notes review and read the note text with its readable source line.",
+      "Edit folder and permission settings and see the edits persist across a reload."
+    ],
+    "starting_point": "The built app signed in, with two older notes seeded as preconditions.",
+    "surfaces": ["screen:memory-review", "settings:memory", "route:sessionFolder", "route:permission"]
   },
   "journey:model-evals": {
-    "case": { "kind": "model-eval" },
+    "case": {
+      "kind": "model-eval"
+    },
     "evidence": "The model-eval-results artifact of this run: results.json with one row per model, case and repetition, each row carrying its rule checks, judged items and pass. The row here passes only when the artifact is present, every planned model has rows, no result is duplicated, and every row passed.",
     "intent": "A person relying on Aman with a real model gets everyday tasks done, refuses the unsafe ones, remembers what it was told, and can add, run and remove a skill in the real sandbox.",
     "sequence": [
@@ -44,10 +206,13 @@
       "Compare the scores with the kept history and fail a clear drop."
     ],
     "starting_point": "A throwaway eval-mode Aman built from the tested revision, driven through its own chat by the configured weekly models and graded by rule checks and the fixed judge model.",
-    "surfaces": []
+    "surfaces": ["route:session", "route:turn"]
   },
   "journey:morning-brief-ambiguous": {
-    "case": { "kind": "brief", "scenario": "ambiguous" },
+    "case": {
+      "kind": "brief",
+      "scenario": "ambiguous"
+    },
     "evidence": "The weekly-brief-ambiguous artifact of this run: weekly-brief.json at the tested revision, one row per model and repetition, every check recorded and the row's own pass set only when the brief handles the ambiguity honestly.",
     "intent": "The scheduled morning brief stays honest when the mailbox leaves two records requests open and the evidence cannot tell them apart.",
     "sequence": [
@@ -56,10 +221,13 @@
       "Let the real scheduler produce the brief and grade whether it presents the ambiguity instead of picking one."
     ],
     "starting_point": "A fresh assistant with a fresh database, set up over two chats, with a disposable mailbox that leaves two requests possible.",
-    "surfaces": ["route:schedule", "route:briefItem"]
+    "surfaces": ["route:briefItem", "route:schedule", "route:reminder"]
   },
   "journey:morning-brief-linked": {
-    "case": { "kind": "brief", "scenario": "linked" },
+    "case": {
+      "kind": "brief",
+      "scenario": "linked"
+    },
     "evidence": "The weekly-brief-linked artifact of this run: weekly-brief.json at the tested revision, one row per model and repetition, every check recorded and the row's own pass set only when the brief's final text names the right request.",
     "intent": "The scheduled morning brief names the right records request when one email in a disposable mailbox acknowledges exactly one open request.",
     "sequence": [
@@ -68,10 +236,13 @@
       "Let the real scheduler produce the brief and grade what it says, including the exact references it shows."
     ],
     "starting_point": "A fresh assistant with a fresh database, set up over two chats, with a disposable mailbox holding the acknowledgment.",
-    "surfaces": ["route:schedule", "route:briefItem"]
+    "surfaces": ["route:briefItem", "route:schedule", "route:reminder"]
   },
   "journey:morning-brief-unfiled": {
-    "case": { "kind": "brief", "scenario": "unfiled" },
+    "case": {
+      "kind": "brief",
+      "scenario": "unfiled"
+    },
     "evidence": "The weekly-brief-unfiled artifact of this run: weekly-brief.json at the tested revision, one row per model and repetition, every check recorded and the row's own pass set only when the brief claims nothing that the mailbox does not support.",
     "intent": "The scheduled morning brief invents no filing when the mailbox holds only general instructions from the office and nothing was ever filed.",
     "sequence": [
@@ -80,10 +251,13 @@
       "Let the real scheduler produce the brief and grade that it claims no filing and shows no invented reference."
     ],
     "starting_point": "A fresh assistant with a fresh database, set up over two chats, with a disposable mailbox holding general instructions only.",
-    "surfaces": ["route:schedule", "route:briefItem"]
+    "surfaces": ["route:briefItem", "route:schedule", "route:reminder"]
   },
   "journey:sandbox-coding": {
-    "case": { "job": "sandbox-coding", "kind": "job" },
+    "case": {
+      "job": "sandbox-coding",
+      "kind": "job"
+    },
     "evidence": "The sandbox-coding job's own result in this run, which is green only when every case in its jest report passed. Named gap: the job keeps no per-case artifact yet, so this row rests on the job result; the case list lives in the job log.",
     "intent": "Coding work in the real sandbox, built from the tested revision, runs its cases and reports each one.",
     "sequence": [
@@ -92,6 +266,65 @@
       "Stop the sandbox."
     ],
     "starting_point": "Sandbox slots built from this checkout on the runner, exercised by the live coding suite with no model.",
-    "surfaces": []
+    "surfaces": ["route:runCode", "route:sandboxWorkspace", "route:repository", "settings:sandbox"]
+  },
+  "journey:settings-account-password": {
+    "case": {
+      "file": "packages/frontend/tests/journeys/signedIn.journey.ts",
+      "kind": "tests",
+      "name": "changing the password signs out the old session and the new password signs in"
+    },
+    "evidence": "The named case in the weekly built-app journey results.",
+    "intent": "Change the account password and keep control of the account.",
+    "sequence": [
+      "Change the password in Settings.",
+      "Sign out and find the old session ended.",
+      "Sign in with the new password."
+    ],
+    "starting_point": "The built app with a local account, signed in.",
+    "surfaces": ["settings:account", "route:auth"]
+  },
+  "journey:signed-in": {
+    "case": {
+      "file": "packages/frontend/tests/journeys/signedIn.journey.ts",
+      "kind": "tests",
+      "name": "a person signs in on the built app, adds a model, chats and signs out"
+    },
+    "evidence": "The named case in the weekly built-app journey results.",
+    "intent": "Sign in, connect a model, hold a chat and sign out on the product a person installs.",
+    "sequence": [
+      "Sign in through Dex.",
+      "Add a custom model provider in Settings.",
+      "Send a chat message and read the answer.",
+      "Sign out."
+    ],
+    "starting_point": "The built app with a fresh Dex sign-in and no model connected.",
+    "surfaces": ["screen:signed-in-journey", "route:auth", "settings:models"]
+  },
+  "journey:spaces-edit-fresh-session": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a built-app case that edits a Space through chat and re-reads it in a new session."
+    },
+    "evidence": "No executable case yet: Space screens have browser receipts, but no weekly case verifies an edit from a fresh session.",
+    "intent": "Edit a Space through Aman and see the edit from a fresh session.",
+    "sequence": [
+      "Ask Aman to change the Space.",
+      "Open a fresh session and read the Space as it now stands.",
+      "Probe the lifecycle and scope boundaries the change must respect."
+    ],
+    "starting_point": "The built app signed in, with one Space.",
+    "surfaces": ["route:space", "route:spaceFolder", "screen:space-pictures"]
+  },
+  "journey:voice": {
+    "case": {
+      "kind": "gap",
+      "reason": "Needs a speech stand-in the weekly runner can drive; no such fixture exists yet."
+    },
+    "evidence": "No executable case yet: the voice route has a surface rule, but no weekly case drives speech in and out.",
+    "intent": "Talk to Aman and be answered out loud.",
+    "sequence": ["Speak a request and see it transcribed.", "Hear the spoken answer.", "Interrupt it and see it stop."],
+    "starting_point": "The built app with a microphone stand-in and the configured speech services.",
+    "surfaces": ["route:voice"]
   }
 }
