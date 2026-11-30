@@ -343,7 +343,9 @@ export function createInstanceClient({ baseUrl, token, fetchImpl = fetch }) {
     },
     async listReminders() {
       const body = await request('GET', '/api/v1/user/reminders');
-      if (!isRecord(body) || !Array.isArray(body.data)) throw new Error('The instance did not return its reminders.');
+      if (!isRecord(body) || !Array.isArray(body.data)) {
+        throw new Error('The instance did not return its reminders.');
+      }
       return body.data;
     },
     async createGoalDraft({ title, outcome }) {

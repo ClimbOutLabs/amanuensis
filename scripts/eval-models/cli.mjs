@@ -154,12 +154,16 @@ export function allCasesPassed({ models, caseIds, runs, rows }) {
     for (const id of caseIds) {
       for (let run = 1; run <= runs; run += 1) {
         const key = JSON.stringify([model, id, run]);
-        if (expected.has(key)) return false;
+        if (expected.has(key)) {
+          return false;
+        }
         expected.add(key);
       }
     }
   }
-  if (expected.size === 0 || rows.length !== expected.size) return false;
+  if (expected.size === 0 || rows.length !== expected.size) {
+    return false;
+  }
   return rows.every(row => row.pass === true && expected.delete(JSON.stringify([row.model, row.case_id, row.run])));
 }
 

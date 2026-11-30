@@ -2694,18 +2694,18 @@ const oidcSetButIgnored =
   requestedAuthMode === 'local' &&
   ['OIDC_ISSUER_URL', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET'].some(key => (getEnv(key) ?? '') !== '');
 
+const evalMode = parseBoolean({ envKey: 'AMAN_EVAL_MODE', raw: getEnv('AMAN_EVAL_MODE'), defaultValue: false });
 const shared: SharedServerConfiguration = {
   LOG_LEVEL: getEnv('LOG_LEVEL', { defaultValue: 'info' }) ?? 'info',
   ACCESS_LOGS: parseBoolean({ envKey: 'ACCESS_LOGS', raw: getEnv('ACCESS_LOGS'), defaultValue: true }),
-  AMAN_EVAL_MODE: parseBoolean({ envKey: 'AMAN_EVAL_MODE', raw: getEnv('AMAN_EVAL_MODE'), defaultValue: false }),
+  AMAN_EVAL_MODE: evalMode,
   AMAN_EVAL_SKILLS: parseBoolean({
     envKey: 'AMAN_EVAL_SKILLS',
     raw: getEnv('AMAN_EVAL_SKILLS'),
     defaultValue: false,
   }),
   EVAL_FIXTURE_DIR:
-    (getEnv('AMAN_EVAL_MODE') === 'true' && getEnv('AMAN_EVAL_FIXTURE_DIR')) ||
-    path.join(PACKAGE_ROOT, 'evals', 'fixtures'),
+    (evalMode ? getEnv('AMAN_EVAL_FIXTURE_DIR') : undefined) ?? path.join(PACKAGE_ROOT, 'evals', 'fixtures'),
   NODE_ENV: getEnv('NODE_ENV'),
   BUILD_REF: parseBuildRef(getEnv('BUILD_REF')),
   BUG_REPORT_HANDOFF_URL: parseHandoffUrl(getEnv('BUG_REPORT_HANDOFF_URL')),

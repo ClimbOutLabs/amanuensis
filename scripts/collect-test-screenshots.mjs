@@ -370,7 +370,9 @@ async function fetchKind({ github, source, folder, unzip }) {
     if (stored !== undefined) {
       await unzip({ zip: await github.downloadZip(stored.id), folder });
       collected += 1;
-      if (collected === source.keep) break;
+      if (collected === source.keep) {
+        break;
+      }
     }
   }
 }

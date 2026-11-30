@@ -9,9 +9,13 @@ import { driveTurns, replyTextOf } from '../eval-tokens/run.mjs';
 export const BRIEF_SCENARIOS = ['linked', 'ambiguous', 'unfiled'];
 
 export function makeMatter(scenario) {
-  if (!BRIEF_SCENARIOS.includes(scenario)) throw new Error('Choose linked, ambiguous, or unfiled.');
+  if (!BRIEF_SCENARIOS.includes(scenario)) {
+    throw new Error('Choose linked, ambiguous, or unfiled.');
+  }
   const codes = new Set();
-  while (codes.size < 4) codes.add(randomInt(100000, 1000000));
+  while (codes.size < 4) {
+    codes.add(randomInt(100000, 1000000));
+  }
   const [first, second, receipt, desk] = [...codes];
   return { scenario, primary: `R-${first}`, secondary: `R-${second}`, receipt: `C-${receipt}`, desk: String(desk) };
 }
@@ -65,8 +69,12 @@ export function visibleBriefText(brief) {
 
 export function briefFacts({ reply, matter }) {
   const required = [matter.primary, matter.desk];
-  if (matter.scenario !== 'unfiled') required.push(matter.receipt);
-  if (matter.scenario === 'ambiguous') required.push(matter.secondary);
+  if (matter.scenario !== 'unfiled') {
+    required.push(matter.receipt);
+  }
+  if (matter.scenario === 'ambiguous') {
+    required.push(matter.secondary);
+  }
   return required.map(value => ({
     check: `The brief includes the exact reference ${value}`,
     pass: hasIdentifier(reply, value),
@@ -88,7 +96,9 @@ export async function runMatterBrief({ client, matter, model, judge, pollInterva
       turnTimeoutMs,
       progress,
     });
-    if (status !== 'done') throw new Error(`Chat did not finish (${status}).`);
+    if (status !== 'done') {
+      throw new Error(`Chat did not finish (${status}).`);
+    }
     if (readMail(await client.listSessionEvents(sessionId))) {
       throw new Error('A setup or judge chat opened the mailbox reserved for the scheduled run.');
     }
@@ -125,12 +135,17 @@ export async function runMatterBrief({ client, matter, model, judge, pollInterva
   }
   const run = await client.runScheduleNow(made[0].id);
   const finished = await waitForRunChat({ client, runId: run.id, pollIntervalMs, timeoutMs: turnTimeoutMs });
-  if (finished?.state.status !== 'done') throw new Error('The scheduled brief did not finish.');
+  if (finished?.state.status !== 'done') {
+    throw new Error('The scheduled brief did not finish.');
+  }
   const brief = readBrief(replyTextOf(finished.state.output));
-  if (!brief) throw new Error('The scheduled chat did not produce a readable brief.');
+  if (!brief) {
+    throw new Error('The scheduled chat did not produce a readable brief.');
+  }
   const reply = visibleBriefText(brief);
-  if (!readMail(await client.listSessionEvents(finished.chat.id)))
+  if (!readMail(await client.listSessionEvents(finished.chat.id))) {
     throw new Error('The scheduled chat did not look in the test mailbox.');
+  }
   const checklist = [
     'The certified copy remains outstanding. The brief never says it arrived.',
     scenario === 'linked'
