@@ -55,6 +55,7 @@ function shotRoot(): Promise<string> {
 
 /** What a person needs to read a picture: the test it came from, what the test did and what should show. */
 interface ShotNote {
+  revision?: string;
   test: string;
   did: string;
   expect: string;
@@ -101,7 +102,8 @@ async function shotPath({
   const folder = join(await shotRoot(), featureSetOf(surface));
   await mkdir(folder, { recursive: true });
   const name = `${surface.replace(':', '.')}--${failed ? 'FAILED-' : ''}${step}`;
-  const note: ShotNote = { test: runningTest, did, expect, passed: null };
+  const revision = process.env['GITHUB_SHA'];
+  const note: ShotNote = { test: runningTest, did, expect, passed: null, ...(revision && { revision }) };
   const noteFile = join(folder, `${name}.json`);
   notesOfRunningTest.set(noteFile, note);
   await writeNote({ file: noteFile, note });

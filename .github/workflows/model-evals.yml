@@ -320,3 +320,36 @@ jobs:
       # uses the runner's installed Chrome against a stand-in server.
       - name: Run the co-browse checks
         run: pnpm test:cobrowse
+
+  coverage:
+    name: Weekly behavior report
+    needs: [product-suites, notes, upgrade, screens, longmemeval, model-evals, matter-brief, sandbox-coding, cobrowse]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - name: Read the test results from this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: weekly-tests-*
+          path: results
+      - name: Read the browser checks from this run
+        uses: actions/download-artifact@v8
+        with:
+          name: screenshots
+          path: results/screenshots
+      - name: Report every feature and fail missing evidence
+        if: always()
+        env:
+          WEEKLY_JOBS: ${{ toJSON(needs) }}
+        run: npm run weekly:report -- results
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekly-coverage
+          path: weekly-coverage.json
+          if-no-files-found: error

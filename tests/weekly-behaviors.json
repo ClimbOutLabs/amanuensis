@@ -447,7 +447,8 @@
     "browser": true
   },
   "screen:signed-in-journey": {
-    "browser": true
+    "file": "packages/frontend/tests/journeys/signedIn.journey.ts",
+    "name": "a person signs in on the built app, adds a model, chats and signs out"
   },
   "screen:space-pictures": {
     "browser": true
