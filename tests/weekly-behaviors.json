@@ -178,7 +178,7 @@
   },
   "route:auditLog": {
     "file": "packages/trueforge/tests/unit/apis/auditLog.test.ts",
-    "name": "keeps showing a deleted chat’s entries, only to their owner, a page at a time"
+    "name": "keeps showing a deleted chat\u2019s entries, only to their owner, a page at a time"
   },
   "route:auth": {
     "browser": true
@@ -434,6 +434,9 @@
   "screen:home": {
     "browser": true
   },
+  "screen:memory-review": {
+    "browser": true
+  },
   "screen:memory-sharing": {
     "browser": true
   },
@@ -454,6 +457,9 @@
     "browser": true
   },
   "settings:about": {
+    "browser": true
+  },
+  "settings:account": {
     "browser": true
   },
   "settings:audit": {
@@ -507,6 +513,11 @@
   "tour:chores": {
     "browser": true
   },
+  "tour:company": {
+    "file": "packages/frontend/tests/journeys/homeReachability.journey.ts",
+    "name": "Home offers every catalog card except the six outside its visible slots",
+    "unavailable": true
+  },
   "tour:decide": {
     "browser": true
   },
@@ -518,6 +529,11 @@
   },
   "tour:dropping": {
     "browser": true
+  },
+  "tour:explain": {
+    "file": "packages/frontend/tests/journeys/homeReachability.journey.ts",
+    "name": "Home offers every catalog card except the six outside its visible slots",
+    "unavailable": true
   },
   "tour:follow_up": {
     "browser": true
@@ -546,11 +562,21 @@
   "tour:letter": {
     "browser": true
   },
+  "tour:locals_know": {
+    "file": "packages/frontend/tests/journeys/homeReachability.journey.ts",
+    "name": "Home offers every catalog card except the six outside its visible slots",
+    "unavailable": true
+  },
   "tour:meds": {
     "browser": true
   },
   "tour:money_due": {
     "browser": true
+  },
+  "tour:neighborhood": {
+    "file": "packages/frontend/tests/journeys/homeReachability.journey.ts",
+    "name": "Home offers every catalog card except the six outside its visible slots",
+    "unavailable": true
   },
   "tour:next_meeting": {
     "browser": true
@@ -576,11 +602,21 @@
   "tour:start": {
     "browser": true
   },
+  "tour:steps": {
+    "file": "packages/frontend/tests/journeys/homeReachability.journey.ts",
+    "name": "Home offers every catalog card except the six outside its visible slots",
+    "unavailable": true
+  },
   "tour:subscriptions": {
     "browser": true
   },
   "tour:talk": {
     "browser": true
+  },
+  "tour:thanks": {
+    "file": "packages/frontend/tests/journeys/homeReachability.journey.ts",
+    "name": "Home offers every catalog card except the six outside its visible slots",
+    "unavailable": true
   },
   "tour:their_appointment": {
     "browser": true

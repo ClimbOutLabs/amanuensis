@@ -24,8 +24,8 @@
     "test": "cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx --test \"tests/**/*.test.ts\"",
     "test:chat-folders": "node --conditions=trueforge-dev --import tsx --test tests/chatFolderStore.test.ts",
     "test:browser-live": "cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx --test tests/browserLive.browser.test.ts",
-    "test:journey:weekly": "cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../scripts/weekly/node-reporter.mjs --test-reporter-destination=\"$RUNNER_TEMP/weekly-tests.json\" tests/journeys/signedIn.journey.ts",
-    "test:journey": "cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx --test tests/journeys/signedIn.journey.ts",
+    "test:journey:weekly": "cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../scripts/weekly/node-reporter.mjs --test-reporter-destination=\"$RUNNER_TEMP/weekly-tests.json\" \"tests/journeys/*.journey.ts\"",
+    "test:journey": "cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx --test \"tests/journeys/*.journey.ts\"",
     "docs:screenshots": "pnpm run ui:build && pnpm --filter @truefoundry/trueforge build:gen && cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx scripts/docsScreenshots.ts",
     "ui:sweep": "pnpm run ui:build && pnpm --filter @truefoundry/trueforge build:gen && cross-env NODE_OPTIONS=--conditions=trueforge-dev tsx scripts/uiSweep.ts"
   },
