@@ -8,6 +8,10 @@ on:
   # The nightly run calls this workflow with every path filter switched off.
   workflow_call:
     inputs:
+      weekly_evidence:
+        description: Record individual behavior checks for the weekly report.
+        type: boolean
+        default: false
       all_packages:
         description: Run every suite, whatever changed.
         type: boolean
@@ -483,9 +487,24 @@ jobs:
           restore-keys: jest-${{ matrix.package }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Test
+        if: ${{ !inputs.weekly_evidence || matrix.package != 'aman-installer' || matrix.arch != 'x64' }}
         env:
+          AMAN_WEEKLY_RESULTS: ${{ inputs.weekly_evidence && matrix.package == 'trueforge' && matrix.arch == 'x64' && format('{0}/weekly-tests.json', runner.temp) || '' }}
           AMAN_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots/${{ needs.detect-changes.outputs.screenshot_folder }}
         run: pnpm "test:${{ matrix.package }}"
+
+      - name: Run and record installer checks
+        if: inputs.weekly_evidence && matrix.package == 'aman-installer' && matrix.arch == 'x64'
+        working-directory: packages/aman-installer
+        run: pnpm test:weekly
+
+      - name: Keep individual test outcomes
+        if: always() && inputs.weekly_evidence && matrix.arch == 'x64' && (matrix.package == 'trueforge' || matrix.package == 'aman-installer')
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekly-tests-${{ matrix.package }}
+          path: ${{ runner.temp }}/weekly-tests.json
+          if-no-files-found: error
 
       # The browser tests save a picture at each named step, in one folder per feature set. The x64 run's
       # pictures are kept; the arm64 run takes the same pictures under the same names.
@@ -625,7 +644,17 @@ jobs:
         run: pnpm test:installer-doctor
 
       - name: Installer tests
+        env:
+          AMAN_WEEKLY_SHELL: ${{ inputs.weekly_evidence && format('{0}/weekly-shell.txt', runner.temp) || '' }}
         run: pnpm test:installer ${{ matrix.part }}/6
+
+      - name: Keep completed installer checks
+        if: always() && inputs.weekly_evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekly-tests-shell-${{ matrix.part }}
+          path: ${{ runner.temp }}/weekly-shell.txt
+          if-no-files-found: error
 
   chart-checks:
     name: Helm Chart

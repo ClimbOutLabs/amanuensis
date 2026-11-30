@@ -50,6 +50,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       all_packages: true
+      weekly_evidence: true
     permissions:
       contents: read
       pull-requests: read

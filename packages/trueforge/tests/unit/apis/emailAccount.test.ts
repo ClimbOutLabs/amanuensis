@@ -159,6 +159,32 @@ describe('the email settings endpoints', () => {
     return { status: response.status, text: await response.text() };
   }
 
+  it.each([
+    ['gmail', 'imap.gmail.com', 'smtp.gmail.com'],
+    ['yahoo', 'imap.mail.yahoo.com', 'smtp.mail.yahoo.com'],
+    ['aol', 'imap.aol.com', 'smtp.aol.com'],
+    ['icloud', 'imap.mail.me.com', 'smtp.mail.me.com'],
+    ['fastmail', 'imap.fastmail.com', 'smtp.fastmail.com'],
+    ['zoho', 'imap.zoho.com', 'smtp.zoho.com'],
+    ['gmx', 'imap.gmx.net', 'mail.gmx.net'],
+    ['webde', 'imap.web.de', 'smtp.web.de'],
+  ])('connects the %s preset through Settings', async (key, incomingHost, outgoingHost) => {
+    const address = 'reader@example.test';
+    agent.script([{ status: 200, body: connectedBody({ address }) }]);
+    const { status } = await call({
+      method: 'POST',
+      path: '/',
+      body: { provider_key: key, address, password: 'example' },
+    });
+    expect(status).toBe(201);
+    expect(agent.calls).toHaveLength(1);
+    expect(JSON.parse(agent.calls[0]?.body ?? '{}')).toMatchObject({
+      imap_host: incomingHost,
+      smtp_host: outgoingHost,
+    });
+    expect([...fakeStore.rows.values()].map(row => row.name)).toEqual(['Email']);
+  });
+
   it('reports Not connected, with the provider list, when no account is saved', async () => {
     agent.script([{ status: 200, body: NOT_CONNECTED }]);
     const { status, text } = await call({ method: 'GET', path: '/status' });
