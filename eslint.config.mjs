@@ -243,6 +243,8 @@ export default defineConfig(
         fetch: 'readonly',
         AbortController: 'readonly',
         AbortSignal: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
       },
     },
   },
