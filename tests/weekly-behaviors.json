@@ -243,6 +243,10 @@
     "file": "packages/trueforge/tests/unit/apis/google.test.ts",
     "name": "asks for a Web client with the exact public callback when the install has a public https address"
   },
+  "route:help": {
+    "file": "packages/frontend/tests/journeys/support/savedSettings.ts",
+    "name": "Help recognizes the configured model after sign-in and setup"
+  },
   "route:mcpOAuth": {
     "file": "packages/trueforge/tests/unit/apis/mcpOAuth.test.ts",
     "name": "authorize runs DCR and returns an authorization URL; callback exchanges the code"
@@ -250,6 +254,10 @@
   "route:mcpServer": {
     "file": "packages/trueforge/tests/unit/apis/mcpServers.test.ts",
     "name": "PUT with DCR fails registration without writing a server row"
+  },
+  "route:memoryItemTracking": {
+    "file": "packages/frontend/tests/journeys/support/savedSettings.ts",
+    "name": "saving the brief tracking setting takes effect and clearing restores the default"
   },
   "route:memoryNightly": {
     "file": "packages/trueforge/tests/unit/apis/memoryNightly.test.ts",
@@ -288,6 +296,10 @@
   "route:notesFolder": {
     "file": "packages/trueforge/tests/unit/apis/notesFolder.test.ts",
     "name": "connects a folder and counts its notes"
+  },
+  "route:permission": {
+    "file": "packages/frontend/tests/journeys/support/savedSettings.ts",
+    "name": "permissions distinguish the signed-in chat from a missing chat"
   },
   "route:persona": {
     "file": "packages/trueforge/tests/unit/apis/personas.test.ts",
@@ -342,6 +354,14 @@
   },
   "route:session": {
     "browser": true
+  },
+  "route:sessionFolder": {
+    "file": "packages/frontend/tests/journeys/support/savedSettings.ts",
+    "name": "renaming a folder changes its listing and deleting removes it"
+  },
+  "route:sessionMetrics": {
+    "file": "packages/frontend/tests/journeys/support/savedSettings.ts",
+    "name": "an unused agent has zero sessions and an inverted reporting window is refused"
   },
   "route:skill": {
     "file": "packages/trueforge/tests/unit/apis/skills.test.ts",

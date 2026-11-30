@@ -1,7 +1,9 @@
 /** @type {import('jest').Config} */
 module.exports = {
   testEnvironment: 'node',
-  ...(process.env.AMAN_WEEKLY_RESULTS && { reporters: ['default', '<rootDir>/../../scripts/weekly/jest-reporter.mjs'] }),
+  ...(process.env.AMAN_WEEKLY_RESULTS && {
+    reporters: ['default', '<rootDir>/../../scripts/weekly/jest-reporter.mjs'],
+  }),
   transform: {
     '^.+\\.tsx?$': [
       '@swc/jest',

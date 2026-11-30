@@ -362,9 +362,25 @@ jobs:
 
       # The built app with a real sign-in service beside it: sign in, add a model, chat, sign out.
       - name: Signed-in journey on the built app
+        if: ${{ !inputs.weekly_evidence }}
         env:
           AMAN_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots/${{ needs.detect-changes.outputs.screenshot_folder }}
         run: pnpm test:journey
+
+      - name: Run and record the signed-in journey
+        if: inputs.weekly_evidence
+        working-directory: packages/frontend
+        env:
+          AMAN_SCREENSHOT_DIR: ${{ runner.temp }}/screenshots/${{ needs.detect-changes.outputs.screenshot_folder }}
+        run: pnpm test:journey:weekly
+
+      - name: Keep the built app journey outcomes
+        if: always() && inputs.weekly_evidence
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekly-tests-built
+          path: ${{ runner.temp }}/weekly-tests.json
+          if-no-files-found: error
 
       - name: Keep the journey screenshots
         if: always()

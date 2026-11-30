@@ -13,6 +13,7 @@ import { FINAL_TEXT, startScriptedModelServer } from '../../../trueforge/tests/f
 import { featureShotPath, saveFailureShots } from '../support/featureShots.ts';
 import { findChromiumExecutable } from '../support/findChromiumExecutable.ts';
 import { startBuiltApp } from './support/builtApp.ts';
+import { checkSavedSettings } from './support/savedSettings.ts';
 
 const STEP_TIMEOUT_MS = 30_000;
 const PROVIDER_NAME = 'scripted';
@@ -39,7 +40,7 @@ function signInButton(page: Page) {
   return page.getByRole('button', { name: 'Sign in' });
 }
 
-test('a person signs in on the built app, adds a model, chats and signs out', { timeout: 300_000 }, async () => {
+test('a person signs in on the built app, adds a model, chats and signs out', { timeout: 300_000 }, async t => {
   const model = await startScriptedModelServer();
   let app: Awaited<ReturnType<typeof startBuiltApp>> | undefined;
   let browser: Browser | undefined;
@@ -151,6 +152,10 @@ test('a person signs in on the built app, adds a model, chats and signs out', { 
       did: 'Reloaded the page.',
       expect: 'Still signed in, and the chat shows the message and the answer.',
     });
+
+    const chatId = new URL(page.url()).pathname.split('/').at(-1);
+    assert.ok(chatId);
+    await checkSavedSettings({ t, api: page.request, origin: app.origin, chatId });
 
     // Signing out ends it: the way in shows again and the API refuses.
     await page.getByRole('button', { name: 'More' }).click();
