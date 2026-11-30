@@ -1,0 +1,582 @@
+{
+  "approval:calendar_event": {
+    "browser": true
+  },
+  "approval:email": {
+    "browser": true
+  },
+  "approval:persona": {
+    "browser": true
+  },
+  "approval:plain": {
+    "browser": true
+  },
+  "approval:schedule": {
+    "browser": true
+  },
+  "approval:skill": {
+    "browser": true
+  },
+  "calendar-preset:fastmail": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "connects the fastmail preset through Settings"
+  },
+  "calendar-preset:gmx": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "connects the gmx preset through Settings"
+  },
+  "calendar-preset:google": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "connects the google preset through Settings"
+  },
+  "calendar-preset:other": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "connects the other preset through Settings"
+  },
+  "calendar-preset:webde": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "connects the webde preset through Settings"
+  },
+  "calendar-preset:yahoo": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "connects the yahoo preset through Settings"
+  },
+  "command:address": {
+    "shell": "lib/address.test.sh"
+  },
+  "command:adopt": {
+    "file": "packages/aman-installer/tests/commands/adopt.test.ts",
+    "name": "adopt moves the shortcuts, makes the Check Aman entry and replaces the starter file"
+  },
+  "command:backup": {
+    "file": "packages/aman-installer/tests/commands/backup.test.ts",
+    "name": "a backup runs the shell backup with the Windows backups folder mounted in"
+  },
+  "command:backups": {
+    "file": "packages/aman-installer/tests/commands/backups.test.ts",
+    "name": "the backups on this computer are listed newest first, under the folder they are in"
+  },
+  "command:doctor": {
+    "file": "packages/aman-installer/tests/cli.test.ts",
+    "name": "doctor docker passes on a ready computer"
+  },
+  "command:help": {
+    "shell": "lib/help.test.sh"
+  },
+  "command:import": {
+    "shell": "lib/import.test.sh"
+  },
+  "command:install": {
+    "file": "packages/aman-installer/tests/commands/install.test.ts",
+    "name": "the first install asks the three questions, installs, and opens the getting started page once"
+  },
+  "command:local-model": {
+    "shell": "lib/local-model.test.sh"
+  },
+  "command:migrate": {
+    "shell": "lib/migrate.test.sh"
+  },
+  "command:network": {
+    "file": "packages/aman-installer/tests/commands/network.test.ts",
+    "name": "network open lets the ports through the firewall, hands the installer the private addresses, and prints the phone lines"
+  },
+  "command:open": {
+    "file": "packages/aman-installer/tests/commands/open.test.ts",
+    "name": "open waits for the health check at the recorded port and opens the browser there"
+  },
+  "command:password": {
+    "shell": "lib/password.test.sh"
+  },
+  "command:restore": {
+    "file": "packages/aman-installer/tests/commands/restore.test.ts",
+    "name": "the words a restore takes are the shell restore words"
+  },
+  "command:setup": {
+    "file": "packages/aman-installer/tests/cli.test.ts",
+    "name": "setup on a computer with nothing installed routes to the first install"
+  },
+  "command:status": {
+    "file": "packages/aman-installer/tests/commands/status.test.ts",
+    "name": "nothing installed prints the not-installed problem and exits 1"
+  },
+  "command:uninstall": {
+    "file": "packages/aman-installer/tests/commands/uninstall.test.ts",
+    "name": "uninstall keeps the backups by default: a last backup, every instance, Docker, then the Windows side"
+  },
+  "command:upgrade": {
+    "file": "packages/aman-installer/tests/commands/upgrade.test.ts",
+    "name": "the happy path swaps the program, unpacks the source and runs the container upgrade"
+  },
+  "command:verify": {
+    "file": "packages/aman-installer/tests/release/verify.test.ts",
+    "name": "aman verify passes a download that matches the signed record"
+  },
+  "command:version": {
+    "file": "packages/aman-installer/tests/cli.test.ts",
+    "name": "--version prints the version and nothing else"
+  },
+  "email-preset:aol": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the aol preset through Settings"
+  },
+  "email-preset:fastmail": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the fastmail preset through Settings"
+  },
+  "email-preset:gmail": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the gmail preset through Settings"
+  },
+  "email-preset:gmx": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the gmx preset through Settings"
+  },
+  "email-preset:icloud": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the icloud preset through Settings"
+  },
+  "email-preset:webde": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the webde preset through Settings"
+  },
+  "email-preset:yahoo": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the yahoo preset through Settings"
+  },
+  "email-preset:zoho": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "connects the zoho preset through Settings"
+  },
+  "pill:behind": {
+    "browser": true
+  },
+  "pill:coming_up": {
+    "browser": true
+  },
+  "pill:help_me_think": {
+    "browser": true
+  },
+  "pill:just_moved": {
+    "browser": true
+  },
+  "pill:money": {
+    "browser": true
+  },
+  "pill:someone_i_look_after": {
+    "browser": true
+  },
+  "pill:write_hard": {
+    "browser": true
+  },
+  "route:agent": {
+    "file": "packages/trueforge/tests/unit/apis/agents.test.ts",
+    "name": "POST returns a wrapped Agent; PUT by immutable id keeps the same id"
+  },
+  "route:agentImport": {
+    "file": "packages/trueforge/tests/unit/apis/agentImport.test.ts",
+    "name": "answers a failed checkpoint read with a generic 500 that echoes nothing from the failure"
+  },
+  "route:auditLog": {
+    "file": "packages/trueforge/tests/unit/apis/auditLog.test.ts",
+    "name": "keeps showing a deleted chat’s entries, only to their owner, a page at a time"
+  },
+  "route:auth": {
+    "browser": true
+  },
+  "route:briefItem": {
+    "file": "packages/trueforge/tests/unit/apis/briefItems.test.ts",
+    "name": "marks an item done, lists it, and writes a brief.item_done audit entry for the chat"
+  },
+  "route:bugReport": {
+    "file": "packages/trueforge/tests/unit/apis/bugReportAppHttp.test.ts",
+    "name": "POST /bug-reports returns a redacted app bundle with no session data"
+  },
+  "route:calendarAccount": {
+    "file": "packages/trueforge/tests/unit/apis/calendarAccount.test.ts",
+    "name": "saves a Fastmail login with the built-in address, and registers the connector"
+  },
+  "route:capability": {
+    "file": "packages/trueforge/tests/unit/apis/capabilities.slots.test.ts",
+    "name": "is on once a slot proves its isolation, so new agents get the sandbox by default"
+  },
+  "route:catalog": {
+    "file": "packages/trueforge/tests/unit/apis/skills.test.ts",
+    "name": "GET /catalogs/skills returns the shipped catalog verbatim"
+  },
+  "route:chatSearch": {
+    "file": "packages/trueforge/tests/unit/apis/chatSearch.test.ts",
+    "name": "finds the person own chats under every persona, with a snippet, and never another person chats"
+  },
+  "route:connectorAccount": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "remove deletes the account and the connector registration"
+  },
+  "route:dataExport": {
+    "file": "packages/trueforge/tests/unit/apis/dataExport.test.ts",
+    "name": "exports every section for the caller, in the common chat format"
+  },
+  "route:dataImport": {
+    "file": "packages/trueforge/tests/unit/apis/dataImport.test.ts",
+    "name": "imports the archive for the signed-in user and reports the summary"
+  },
+  "route:delivery": {
+    "file": "packages/trueforge/tests/unit/apis/deliveries.test.ts",
+    "name": "marks seen on the server, so every device agrees"
+  },
+  "route:emailAccount": {
+    "file": "packages/trueforge/tests/unit/apis/emailAccount.test.ts",
+    "name": "checks a Gmail sign-in before saving, and registers the connector"
+  },
+  "route:firstRunGuide": {
+    "file": "packages/trueforge/tests/unit/apis/firstRunGuide.test.ts",
+    "name": "starts not dismissed, remembers a dismissal, and can bring the checklist back"
+  },
+  "route:gitCommitIdentity": {
+    "file": "packages/trueforge/tests/unit/apis/gitCommitIdentity.test.ts",
+    "name": "PUT stores a chosen name and email and GET reports them"
+  },
+  "route:goal": {
+    "file": "packages/trueforge/tests/unit/apis/goals.test.ts",
+    "name": "checks a goal, confirms its first step, and reads the confirmation back"
+  },
+  "route:google": {
+    "file": "packages/trueforge/tests/unit/apis/google.test.ts",
+    "name": "asks for a Web client with the exact public callback when the install has a public https address"
+  },
+  "route:mcpOAuth": {
+    "file": "packages/trueforge/tests/unit/apis/mcpOAuth.test.ts",
+    "name": "authorize runs DCR and returns an authorization URL; callback exchanges the code"
+  },
+  "route:mcpServer": {
+    "file": "packages/trueforge/tests/unit/apis/mcpServers.test.ts",
+    "name": "PUT with DCR fails registration without writing a server row"
+  },
+  "route:memoryNightly": {
+    "file": "packages/trueforge/tests/unit/apis/memoryNightly.test.ts",
+    "name": "PUT true/false persists an override and reports it"
+  },
+  "route:memoryPageSorting": {
+    "file": "packages/trueforge/tests/unit/apis/memoryPageSorting.test.ts",
+    "name": "PUT stores each mode and reports it"
+  },
+  "route:memoryPages": {
+    "file": "packages/trueforge/tests/unit/apis/memoryPages.test.ts",
+    "name": "reads a page with sources, own and read lines, and its Markdown"
+  },
+  "route:memoryRecall": {
+    "file": "packages/trueforge/tests/unit/apis/memoryRecall.test.ts",
+    "name": "PUT true and false store the switch and GET reports it"
+  },
+  "route:memoryScreen": {
+    "file": "packages/trueforge/tests/unit/apis/memoryScreens.test.ts",
+    "name": "PUT true/false persists an override and reports it"
+  },
+  "route:memorySummarize": {
+    "file": "packages/trueforge/tests/unit/apis/memorySummarize.test.ts",
+    "name": "PUT true/false persists an override and reports it"
+  },
+  "route:memoryVault": {
+    "browser": true
+  },
+  "route:model": {
+    "file": "packages/trueforge/tests/unit/apis/modelProviders.test.ts",
+    "name": "GET /models returns the FQN read view with provider.name"
+  },
+  "route:modelProvider": {
+    "browser": true
+  },
+  "route:notesFolder": {
+    "file": "packages/trueforge/tests/unit/apis/notesFolder.test.ts",
+    "name": "connects a folder and counts its notes"
+  },
+  "route:persona": {
+    "file": "packages/trueforge/tests/unit/apis/personas.test.ts",
+    "name": "creates, lists, edits, and deletes a persona for its owner only"
+  },
+  "route:personaKnowledge": {
+    "file": "packages/trueforge/tests/unit/apis/personaKnowledgeTurn.test.ts",
+    "name": "answers from an uploaded document through the persona knowledge block"
+  },
+  "route:personalization": {
+    "file": "packages/trueforge/tests/unit/apis/personalization.test.ts",
+    "name": "refuses a save made from an older revision, so a stale page cannot put back replaced learned text"
+  },
+  "route:privateChat": {
+    "file": "packages/trueforge/tests/unit/apis/privateChats.test.ts",
+    "name": "creates a private chat that expires a day after it starts"
+  },
+  "route:reach": {
+    "file": "packages/trueforge/tests/unit/apis/reach.test.ts",
+    "name": "saves settings per person and reads them back"
+  },
+  "route:recallExclusion": {
+    "browser": true
+  },
+  "route:reminder": {
+    "file": "packages/trueforge/tests/unit/apis/reminders.test.ts",
+    "name": "shows a one-time reminder that is still to come, with its due time and persona"
+  },
+  "route:repository": {
+    "file": "packages/trueforge/tests/unit/apis/repositories.test.ts",
+    "name": "registers, confirms, and binds a repository command through owner-scoped routes"
+  },
+  "route:runCode": {
+    "file": "packages/trueforge/tests/unit/apis/runCode.test.ts",
+    "name": "reports an installer instance without a sandbox as disabled"
+  },
+  "route:sandboxProvider": {
+    "file": "packages/trueforge/tests/unit/apis/sandboxProviders.test.ts",
+    "name": "PUT builds the image + upserts, GET returns redacted auth plus live image status"
+  },
+  "route:sandboxWorkspace": {
+    "file": "packages/trueforge/tests/unit/apis/sandboxWorkspaces.test.ts",
+    "name": "joins each slot session to the chat whose last turn used it, across slots"
+  },
+  "route:schedule": {
+    "file": "packages/trueforge/tests/unit/apis/schedules.test.ts",
+    "name": "lets the creator see and manage their own schedule"
+  },
+  "route:sentinelSettings": {
+    "file": "packages/trueforge/tests/unit/apis/sentinelSettings.test.ts",
+    "name": "round-trips the maps setting in snake_case and leaves the other fields alone"
+  },
+  "route:session": {
+    "browser": true
+  },
+  "route:skill": {
+    "file": "packages/trueforge/tests/unit/apis/skills.test.ts",
+    "name": "PUT upserts a skill at the commit it was read at and echoes the stored manifest"
+  },
+  "route:space": {
+    "file": "packages/trueforge/tests/unit/apis/spaces.test.ts",
+    "name": "creates, gets, lists, and updates a space"
+  },
+  "route:spaceFolder": {
+    "file": "packages/trueforge/tests/unit/apis/spaceFolders.test.ts",
+    "name": "creates, renames, lists sorted, and deletes folders"
+  },
+  "route:telegram": {
+    "browser": true
+  },
+  "route:text": {
+    "file": "packages/trueforge/tests/unit/apis/textNumber.test.ts",
+    "name": "adds a word Aman may text, folds it, lists it, and takes it off again"
+  },
+  "route:today": {
+    "file": "packages/trueforge/tests/unit/apis/today.test.ts",
+    "name": "reads the day from the connected calendar, the reminders and the schedule count"
+  },
+  "route:tokenFactoryUsage": {
+    "file": "packages/trueforge/tests/unit/apis/tokenFactoryUsage.test.ts",
+    "name": "prices each model from the table and totals the day"
+  },
+  "route:toolOutputScreen": {
+    "file": "packages/trueforge/tests/unit/apis/toolOutputScreens.test.ts",
+    "name": "PUT true/false persists an override and reports it"
+  },
+  "route:turn": {
+    "browser": true
+  },
+  "route:voice": {
+    "file": "packages/trueforge/tests/unit/apis/voiceSpeakHttp.test.ts",
+    "name": "returns the audio the voice service made"
+  },
+  "screen:answer-details": {
+    "browser": true
+  },
+  "screen:approval-card": {
+    "browser": true
+  },
+  "screen:approval-ended": {
+    "browser": true
+  },
+  "screen:browser-live": {
+    "browser": true
+  },
+  "screen:chat-images": {
+    "browser": true
+  },
+  "screen:chat-layout": {
+    "browser": true
+  },
+  "screen:chat-list": {
+    "browser": true
+  },
+  "screen:chat-return": {
+    "browser": true
+  },
+  "screen:first-run": {
+    "browser": true
+  },
+  "screen:help-chat": {
+    "browser": true
+  },
+  "screen:home": {
+    "browser": true
+  },
+  "screen:memory-sharing": {
+    "browser": true
+  },
+  "screen:notifications-panel": {
+    "browser": true
+  },
+  "screen:phone-width": {
+    "browser": true
+  },
+  "screen:settings-tabs": {
+    "browser": true
+  },
+  "screen:signed-in-journey": {
+    "browser": true
+  },
+  "screen:space-pictures": {
+    "browser": true
+  },
+  "settings:about": {
+    "browser": true
+  },
+  "settings:audit": {
+    "browser": true
+  },
+  "settings:connectors": {
+    "browser": true
+  },
+  "settings:memory": {
+    "browser": true
+  },
+  "settings:model-roles": {
+    "browser": true
+  },
+  "settings:models": {
+    "browser": true
+  },
+  "settings:permissions": {
+    "browser": true
+  },
+  "settings:personalization": {
+    "browser": true
+  },
+  "settings:reach-me": {
+    "browser": true
+  },
+  "settings:sandbox": {
+    "browser": true
+  },
+  "settings:skills": {
+    "browser": true
+  },
+  "settings:themes": {
+    "browser": true
+  },
+  "tour:ask_for": {
+    "browser": true
+  },
+  "tour:bill": {
+    "browser": true
+  },
+  "tour:brief": {
+    "browser": true
+  },
+  "tour:budget": {
+    "browser": true
+  },
+  "tour:care": {
+    "browser": true
+  },
+  "tour:chores": {
+    "browser": true
+  },
+  "tour:decide": {
+    "browser": true
+  },
+  "tour:dinner": {
+    "browser": true
+  },
+  "tour:doctor": {
+    "browser": true
+  },
+  "tour:dropping": {
+    "browser": true
+  },
+  "tour:follow_up": {
+    "browser": true
+  },
+  "tour:forms": {
+    "browser": true
+  },
+  "tour:fresh": {
+    "browser": true
+  },
+  "tour:gathering": {
+    "browser": true
+  },
+  "tour:hard_talk": {
+    "browser": true
+  },
+  "tour:head": {
+    "browser": true
+  },
+  "tour:kindly": {
+    "browser": true
+  },
+  "tour:language": {
+    "browser": true
+  },
+  "tour:letter": {
+    "browser": true
+  },
+  "tour:meds": {
+    "browser": true
+  },
+  "tour:money_due": {
+    "browser": true
+  },
+  "tour:next_meeting": {
+    "browser": true
+  },
+  "tour:overcharged": {
+    "browser": true
+  },
+  "tour:places": {
+    "browser": true
+  },
+  "tour:remember": {
+    "browser": true
+  },
+  "tour:say_no": {
+    "browser": true
+  },
+  "tour:school": {
+    "browser": true
+  },
+  "tour:sort_out": {
+    "browser": true
+  },
+  "tour:start": {
+    "browser": true
+  },
+  "tour:subscriptions": {
+    "browser": true
+  },
+  "tour:talk": {
+    "browser": true
+  },
+  "tour:their_appointment": {
+    "browser": true
+  },
+  "tour:thread": {
+    "browser": true
+  },
+  "tour:today": {
+    "browser": true
+  },
+  "tour:trip": {
+    "browser": true
+  },
+  "tour:waiting": {
+    "browser": true
+  },
+  "tour:week": {
+    "browser": true
+  }
+}
