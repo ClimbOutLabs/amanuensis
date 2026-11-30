@@ -33,7 +33,141 @@ async function pictures({ dir, revision, notes }) {
   }
 }
 
-export async function weeklyReport({ inventory, plan, artifacts, revision }) {
+const failed = detail => ({ pass: false, detail });
+const passed = detail => ({ pass: true, detail });
+
+/** One model-eval row per planned model, case and repetition: present, unduplicated and passed. */
+function modelEvalOutcome(results) {
+  if (results === undefined) {
+    return failed('The model-eval-results artifact was not in this run.');
+  }
+  const rows = Array.isArray(results.rows) ? results.rows : [];
+  const models = Array.isArray(results.models) ? results.models : [];
+  if (models.length === 0 || rows.length === 0) {
+    return failed('The model eval recorded no planned models or no case rows.');
+  }
+  const seen = new Set();
+  for (const row of rows) {
+    const id = JSON.stringify([row.model, row.case_id, row.run]);
+    if (seen.has(id)) {
+      return failed('The model eval recorded a duplicate result for ' + String(row.case_id) + '.');
+    }
+    seen.add(id);
+  }
+  const covered = new Set(rows.map(row => row.model));
+  const missing = models.filter(model => !covered.has(model));
+  if (missing.length > 0) {
+    return failed('The model eval recorded no rows for ' + missing.join(', ') + '.');
+  }
+  const failing = rows.filter(row => row.pass !== true);
+  if (failing.length > 0) {
+    return failed(String(failing.length) + ' of ' + String(rows.length) + ' model eval rows did not pass.');
+  }
+  return passed(String(rows.length) + ' model eval rows passed across ' + models.join(', ') + '.');
+}
+
+/** One brief attempt per model and repetition at the tested revision, every check kept and passed. */
+function briefOutcome({ artifact, revision, scenario }) {
+  if (artifact === undefined) {
+    return failed('The weekly-brief-' + scenario + ' artifact was not in this run.');
+  }
+  if (artifact.revision !== revision) {
+    return failed('The weekly-brief-' + scenario + ' artifact came from another revision.');
+  }
+  const rows = Array.isArray(artifact.rows) ? artifact.rows : [];
+  if (rows.length === 0) {
+    return failed('The ' + scenario + ' brief recorded no attempts.');
+  }
+  const ungraded = rows.find(row => !Array.isArray(row.checks) || row.checks.length === 0);
+  if (ungraded !== undefined) {
+    return failed('A ' + scenario + ' brief attempt recorded no checks.');
+  }
+  const failing = rows.filter(row => row.pass !== true);
+  if (failing.length > 0) {
+    return failed(
+      String(failing.length) + ' of ' + String(rows.length) + ' ' + scenario + ' brief attempts did not pass.',
+    );
+  }
+  return passed(String(rows.length) + ' ' + scenario + ' brief attempts passed.');
+}
+
+function longmemevalOutcome({ scores, graded }) {
+  if (scores === undefined) {
+    return failed('The LongMemEval scores artifact was not in this run.');
+  }
+  const groups = Object.values(scores.scores ?? {});
+  const questions = groups.reduce((total, group) => total + (group.questions ?? 0), 0);
+  const expected = scores.mode === 'full' ? 500 : 7;
+  if (scores.questions !== expected || questions !== expected) {
+    return failed(
+      'The LongMemEval run recorded ' + String(scores.questions ?? 0) + ' of ' + String(expected) + ' questions.',
+    );
+  }
+  if (!Array.isArray(scores.regressions) || scores.regressions.length > 0) {
+    return failed('The LongMemEval run recorded regressions: ' + (scores.regressions ?? []).join(', ') + '.');
+  }
+  if (!graded) {
+    return passed('All ' + String(expected) + ' questions recalled with no regressions.');
+  }
+  if (typeof scores.reader_and_judge !== 'string' || scores.reader_and_judge.length === 0) {
+    return failed('The graded LongMemEval run names no reader and judge.');
+  }
+  const correct = groups.reduce((total, group) => total + (group.correct ?? 0), 0);
+  if (groups.some(group => typeof group.correct !== 'number')) {
+    return failed('A LongMemEval category recorded no judged answers.');
+  }
+  if (correct !== expected) {
+    return failed(String(correct) + ' of ' + String(expected) + ' answers were judged correct.');
+  }
+  return passed('All ' + String(expected) + ' answers were judged correct.');
+}
+
+/**
+ * One row per catalog journey, from the evidence its case names. A journey whose evidence is
+ * absent, stale, duplicated or failed is a failing row that names the journey, never a pass.
+ */
+function journeyOutcome({ journey, ctx }) {
+  const rule = journey.case ?? {};
+  switch (rule.kind) {
+    case 'tests':
+      return ctx.outcomes.get(ctx.key(rule.file, rule.name)) === true
+        ? passed(rule.name)
+        : failed('No passing result for ' + rule.name + '.');
+    case 'browser': {
+      const surface = ctx.inventory[rule.surface];
+      return surface !== undefined && ctx.notes.has(surface.set + '/' + surfaceFileName(rule.surface))
+        ? passed('Browser action')
+        : failed('No passing browser receipt for ' + String(rule.surface) + '.');
+    }
+    case 'shell':
+      return ctx.shell.has(rule.script)
+        ? passed('Installer suite: ' + rule.script)
+        : failed('No passing installer result for ' + String(rule.script) + '.');
+    case 'brief':
+      return briefOutcome({ artifact: ctx.briefs.get(rule.scenario), revision: ctx.revision, scenario: rule.scenario });
+    case 'model-eval':
+      return modelEvalOutcome(ctx.modelEval);
+    case 'longmemeval-retrieval':
+      return longmemevalOutcome({ scores: ctx.longmemevalRetrieval, graded: false });
+    case 'longmemeval-answers':
+      return longmemevalOutcome({ scores: ctx.longmemevalAnswers, graded: true });
+    case 'job': {
+      const job = ctx.jobs[rule.job];
+      if (job === undefined) {
+        return failed('The ' + String(rule.job) + ' job did not run.');
+      }
+      return job.result === 'success'
+        ? passed('The ' + String(rule.job) + ' job succeeded in this run.')
+        : failed('The ' + String(rule.job) + ' job ended ' + String(job.result) + '.');
+    }
+    case 'gap':
+      return failed('Not yet exercised: ' + String(rule.reason ?? 'no reason recorded'));
+    default:
+      return failed('The catalog names an unknown evidence kind: ' + String(rule.kind) + '.');
+  }
+}
+
+export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, artifacts, revision }) {
   if (!revision) {
     throw new Error('The tested revision is missing.');
   }
@@ -41,6 +175,10 @@ export async function weeklyReport({ inventory, plan, artifacts, revision }) {
   const shell = new Set();
   const notes = new Set();
   const issues = [];
+  const briefs = new Map();
+  let modelEval;
+  let longmemevalRetrieval;
+  let longmemevalAnswers;
   const key = (file, name) => JSON.stringify([file, name]);
   for (const entry of await children(artifacts)) {
     const dir = join(artifacts, entry.name);
@@ -64,6 +202,14 @@ export async function weeklyReport({ inventory, plan, artifacts, revision }) {
       }
     } else if (entry.name === 'screenshots') {
       await pictures({ dir, revision, notes });
+    } else if (entry.name.startsWith('weekly-brief-')) {
+      briefs.set(entry.name.slice('weekly-brief-'.length), await jsonFile(join(dir, 'weekly-brief.json')));
+    } else if (entry.name === 'model-eval-results') {
+      modelEval = await jsonFile(join(dir, 'results.json'));
+    } else if (entry.name === 'longmemeval-retrieval') {
+      longmemevalRetrieval = await jsonFile(join(dir, 'scores.json'));
+    } else if (entry.name === 'longmemeval-answers') {
+      longmemevalAnswers = await jsonFile(join(dir, 'scores.json'));
     }
   }
   for (const id of Object.keys(plan)) {
@@ -84,15 +230,39 @@ export async function weeklyReport({ inventory, plan, artifacts, revision }) {
     }
     return { id, evidence: rule.name, pass: outcomes.get(key(rule.file, rule.name)) === true };
   });
-  return { revision, rows, issues, pass: rows.length > 0 && issues.length === 0 && rows.every(row => row.pass) };
+  const ctx = {
+    outcomes,
+    shell,
+    notes,
+    inventory,
+    key,
+    briefs,
+    modelEval,
+    longmemevalRetrieval,
+    longmemevalAnswers,
+    jobs,
+    revision,
+  };
+  const journeyRows = Object.entries(journeys).map(([id, journey]) => {
+    const outcome = journeyOutcome({ journey, ctx });
+    return { id, evidence: outcome.detail, pass: outcome.pass };
+  });
+  return {
+    revision,
+    rows,
+    journeys: journeyRows,
+    issues,
+    pass: rows.length > 0 && issues.length === 0 && rows.every(row => row.pass) && journeyRows.every(row => row.pass),
+  };
 }
 
 async function main() {
   const revision = process.env.GITHUB_SHA;
   const { surfaces: inventory } = await readCoverageMap(COVERAGE_FILE);
   const plan = await jsonFile('tests/weekly-behaviors.json');
-  const result = await weeklyReport({ inventory, plan, revision, artifacts: process.argv[2] });
+  const journeys = await jsonFile('tests/weekly-journeys.json');
   const jobs = JSON.parse(process.env.WEEKLY_JOBS);
+  const result = await weeklyReport({ inventory, plan, journeys, jobs, revision, artifacts: process.argv[2] });
   for (const [name, job] of Object.entries(jobs)) {
     if (job.result !== 'success') {
       result.issues.push(name + ' ended ' + job.result);
@@ -100,12 +270,20 @@ async function main() {
   }
   result.pass &&= result.issues.length === 0;
   const passed = result.rows.filter(row => row.pass).length;
+  const journeysPassed = result.journeys.filter(row => row.pass).length;
   const summary = [
     '## Weekly behavior checks',
     '',
     `${passed} of ${result.rows.length} inventory entries supplied passing evidence at \`${revision}\`.`,
+    `${journeysPassed} of ${result.journeys.length} journeys supplied passing evidence at \`${revision}\`.`,
     '',
     ...result.issues,
+    '',
+    '| Journey | Outcome | Evidence |',
+    '|---|---|---|',
+    ...result.journeys.map(
+      row => `| ${row.id} | ${row.pass ? 'Passed' : 'Missing or failed'} | ${row.evidence.replaceAll('|', '\\|')} |`,
+    ),
     '',
     '| Feature | Outcome | Evidence |',
     '|---|---|---|',
