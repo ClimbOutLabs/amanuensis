@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach } from 'node:test';
+import { afterEach, beforeEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import type { Browser } from 'playwright-core';
@@ -63,7 +63,7 @@ interface ShotNote {
   passed: boolean | null;
 }
 
-let running: { name: string; notes: Map<string, ShotNote> } | undefined;
+const running: { name: string; notes: Map<string, ShotNote> }[] = [];
 
 async function writeNote({ file, note }: { file: string; note: ShotNote }): Promise<void> {
   await writeFile(file, `${JSON.stringify(note, null, 2)}\n`);
@@ -71,16 +71,17 @@ async function writeNote({ file, note }: { file: string; note: ShotNote }): Prom
 
 // A serial subtest owns its own pictures. Restore the parent when the child ends.
 beforeEach(t => {
-  const parent = running;
-  const current = { name: t.name, notes: new Map<string, ShotNote>() };
-  running = current;
-  t.after(async result => {
-    running = parent;
-    const passed = 'passed' in result && typeof result.passed === 'boolean' ? result.passed : null;
-    for (const [file, note] of current.notes) {
-      await writeNote({ file, note: { ...note, passed } });
-    }
-  });
+  running.push({ name: t.name, notes: new Map() });
+});
+afterEach(async t => {
+  const current = running.pop();
+  if (current === undefined) {
+    return;
+  }
+  const passed = 'passed' in t && typeof t.passed === 'boolean' ? t.passed : null;
+  for (const [file, note] of current.notes) {
+    await writeNote({ file, note: { ...note, passed } });
+  }
 });
 
 async function shotPath({
@@ -103,9 +104,9 @@ async function shotPath({
   await mkdir(folder, { recursive: true });
   const name = `${surface.replace(':', '.')}--${failed ? 'FAILED-' : ''}${step}`;
   const revision = process.env['GITHUB_SHA'];
-  const note: ShotNote = { test: running?.name ?? '', did, expect, passed: null, ...(revision && { revision }) };
+  const note: ShotNote = { test: running.at(-1)?.name ?? '', did, expect, passed: null, ...(revision && { revision }) };
   const noteFile = join(folder, `${name}.json`);
-  running?.notes.set(noteFile, note);
+  running.at(-1)?.notes.set(noteFile, note);
   await writeNote({ file: noteFile, note });
   return join(folder, `${name}.png`);
 }
