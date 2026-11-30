@@ -216,7 +216,9 @@ test('changing the local password in Settings changes which password signs in', 
       did: 'Changed the local password on the Account tab.',
       expect: 'The change is confirmed and only the new password signs in.',
     });
-    await page.request.post(app.origin + '/api/v1/auth/logout');
+    // The request context sends no Origin of its own; without the app's own origin here the
+    // server's cross-origin guard refuses the sign-out and the session stays alive.
+    await page.request.post(app.origin + '/api/v1/auth/logout', { headers: { Origin: app.origin } });
     await signIn(password);
     await page.getByText('That email or password is not right').waitFor();
     await signIn(changed);

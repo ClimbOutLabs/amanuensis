@@ -28,6 +28,10 @@ export async function reviewOlderNotes({
   const directory = join(memoryDir, 'default', 'memory');
   const first = 'The exhibition opens on Thursday.';
   const other = 'The workshop opens on Friday.';
+  // The review list carries each saved entry whole, source line included, the same text the
+  // Memories screen shows. The comparisons below use that full text.
+  const firstText = first + '\n\n> External source: no record';
+  const otherText = other + '\n\n> External source: no record';
   await mkdir(directory, { recursive: true });
   for (const note of [first, other]) {
     await appendFile(
@@ -42,7 +46,7 @@ export async function reviewOlderNotes({
     assert.equal(response.status(), 200);
     return ListMemoryVaultReviewNotesResponseSchema.parse(await response.json()).data.notes;
   }
-  assert.ok((await candidates()).some(row => row.text === first));
+  assert.ok((await candidates()).some(row => row.text === firstText));
   await page.goto(origin + '/settings');
   await page.getByRole('tab', { name: 'Memory', exact: true }).click();
   await page.getByRole('tab', { name: 'Memories', exact: true }).click();
@@ -58,8 +62,8 @@ export async function reviewOlderNotes({
   await page.getByRole('button', { name: 'Mark the ticked notes as from me' }).click();
   assert.equal((await saved).status(), 200);
   const after = await candidates();
-  assert.ok(!after.some(row => row.text === first));
-  assert.ok(after.some(row => row.text === other));
+  assert.ok(!after.some(row => row.text === firstText));
+  assert.ok(after.some(row => row.text === otherText));
   await page.screenshot({
     path: await featureShotPath({
       surface: 'screen:memory-review',

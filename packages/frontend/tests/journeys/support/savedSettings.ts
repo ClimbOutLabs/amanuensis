@@ -22,10 +22,14 @@ export async function checkSavedSettings({
   origin: string;
   chatId: string;
 }) {
+  // This request context is not a browser page, so its writes carry no Origin of their own and
+  // the server's cross-origin guard refuses them. Send the app's own origin, the signal the
+  // browser sends for the page's own requests.
+  const writeHeaders = { Origin: origin };
   await t.test('saving the brief tracking setting takes effect and clearing restores the default', async () => {
     const url = origin + '/api/v1/settings/memory-item-tracking';
     for (const enabled of [false, null]) {
-      assert.equal((await api.put(url, { data: { enabled } })).status(), 200);
+      assert.equal((await api.put(url, { data: { enabled }, headers: writeHeaders })).status(), 200);
       const stored = GetMemoryItemTrackingResponseSchema.parse(await (await api.get(url)).json()).data;
       assert.equal(stored.enabled, enabled ?? stored.default_enabled);
       assert.equal(stored.overridden, enabled !== null);
@@ -33,11 +37,11 @@ export async function checkSavedSettings({
   });
   await t.test('renaming a folder changes its listing and deleting removes it', async () => {
     const url = origin + '/api/v1/session-folders';
-    const made = await api.post(url, { data: { name: 'Weekly exhibit' } });
+    const made = await api.post(url, { data: { name: 'Weekly exhibit' }, headers: writeHeaders });
     assert.equal(made.status(), 201);
     const { id } = GetSessionFolderResponseSchema.parse(await made.json()).data;
     const target = url + '/' + encodeURIComponent(id);
-    assert.equal((await api.put(target, { data: { name: 'Weekly exhibition' } })).status(), 200);
+    assert.equal((await api.put(target, { data: { name: 'Weekly exhibition' }, headers: writeHeaders })).status(), 200);
     async function names() {
       const response = await api.get(url);
       assert.equal(response.status(), 200);
@@ -46,13 +50,14 @@ export async function checkSavedSettings({
         .map(row => row.name);
     }
     assert.deepEqual(await names(), ['Weekly exhibition']);
-    assert.equal((await api.delete(target)).status(), 200);
+    assert.equal((await api.delete(target, { headers: writeHeaders })).status(), 200);
     assert.deepEqual(await names(), []);
   });
   await t.test('permissions distinguish the signed-in chat from a missing chat', async () => {
     const missing = 'weekly-missing-chat';
     const response = await api.post(origin + '/api/internal/list-permissions', {
       data: { resource_type: 'session', resource_ids: [chatId, missing] },
+      headers: writeHeaders,
     });
     assert.equal(response.status(), 200);
     const permissions = ListPermissionsResponseSchema.parse(await response.json()).data;
