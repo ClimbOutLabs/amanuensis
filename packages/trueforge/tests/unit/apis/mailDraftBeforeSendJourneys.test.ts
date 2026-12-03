@@ -1,7 +1,7 @@
 /**
  * Walks an email from "Aman wants to send this" to the mail server, through the real server with a scripted
- * model and a stand-in mail server that keeps every call it receives. An email takes two cards: one to save
- * it as a draft, then one to send that draft. Each test reads the cards the person is shown and what the mail
+ * model and a stand-in mail server that keeps every call it receives. An email can take one card, the send
+ * card, or two when a draft is saved first. Each test reads the cards the person is shown and what the mail
  * server received, never how the rule is built.
  */
 import { z } from '@hono/zod-openapi';
@@ -165,7 +165,7 @@ describe('an email Aman sends for the person', () => {
     await runTurn({ chatId, input: answer({ card, approval: { status: 'allow', scope: 'once' } }) });
   }
 
-  /** Saves the email as a draft the person approved, which is what a later send is checked against. */
+  /** Saves the email as a draft the person approved, which a later send of the same email can be backed by. */
   async function approveDraft({ chatId, tool, email }: { chatId: string; tool: string; email: Email }) {
     await approve({ chatId, card: await askFor({ chatId, tool, email }) });
   }
@@ -190,12 +190,24 @@ describe('an email Aman sends for the person', () => {
   }
 
   it(
-    'is not sent, and shows no card, when no draft of it was approved first',
+    'shows a send card with the whole email, and is sent only after that card is approved, when no draft of it was approved first',
     async () => {
       const chatId = await createChat();
-      expect(await attempt({ chatId, tool: 'send_email', email: emailTo('abe') })).toEqual([]);
+      const email = emailTo('abe');
+      const card = await askFor({ chatId, tool: 'send_email', email });
+      expect(card.tier).toBe(3);
+      expect(shownOn(card)).toEqual({
+        action: 'send',
+        to: email.recipients,
+        subject: email.subject,
+        body: email.body,
+        from: HOME_ACCOUNT,
+      });
       expect(sent()).toEqual([]);
       expect(savedDrafts()).toEqual([]);
+
+      await approve({ chatId, card });
+      expect(sent()).toEqual([{ name: 'send_email', arguments: { ...email, account_name: HOME_ACCOUNT } }]);
     },
     TURN_TIMEOUT_MS,
   );
@@ -228,7 +240,7 @@ describe('an email Aman sends for the person', () => {
   );
 
   it(
-    'is sent once: the same send again shows no card and sends nothing',
+    'asks again on a new send card when the same send is tried again, and sends nothing until that card is approved',
     async () => {
       const chatId = await createChat();
       const email = emailTo('lin');
@@ -236,8 +248,12 @@ describe('an email Aman sends for the person', () => {
       await approve({ chatId, card: await askFor({ chatId, tool: 'send_email', email }) });
       expect(sent()).toHaveLength(1);
 
-      expect(await attempt({ chatId, tool: 'send_email', email })).toEqual([]);
+      const again = await askFor({ chatId, tool: 'send_email', email });
+      expect(shownOn(again).action).toBe('send');
       expect(sent()).toHaveLength(1);
+
+      await approve({ chatId, card: again });
+      expect(sent()).toHaveLength(2);
     },
     TURN_TIMEOUT_MS,
   );
@@ -247,28 +263,41 @@ describe('an email Aman sends for the person', () => {
     { change: 'subject', changed: { subject: 'A different subject' } },
     { change: 'recipient', changed: { recipients: ['someone-else@harbour.example'] } },
   ])(
-    'is not sent when its $change differs from the approved draft',
+    'shows its $change on a new send card when it differs from the approved draft, and sends only what that card showed',
     async ({ changed }) => {
       const chatId = await createChat();
       const email = emailTo('mira');
       await approveDraft({ chatId, tool: MAIL_DRAFT_TOOL_NAME, email });
 
-      expect(await attempt({ chatId, tool: 'send_email', email: { ...email, ...changed } })).toEqual([]);
+      const changedEmail = { ...email, ...changed };
+      const card = await askFor({ chatId, tool: 'send_email', email: changedEmail });
+      expect(shownOn(card)).toEqual({
+        action: 'send',
+        to: changedEmail.recipients,
+        subject: changedEmail.subject,
+        body: changedEmail.body,
+        from: HOME_ACCOUNT,
+      });
       expect(sent()).toEqual([]);
+
+      await approve({ chatId, card });
+      expect(sent()).toEqual([{ name: 'send_email', arguments: { ...changedEmail, account_name: HOME_ACCOUNT } }]);
     },
     TURN_TIMEOUT_MS,
   );
 
   it(
-    'sends nothing when the person says no to the draft, or to the send',
+    'sends nothing when the person says no to the draft and then no to the send, or no to a send card',
     async () => {
       const chatId = await createChat();
       const refusedDraft = emailTo('noor');
       const draftCard = await askFor({ chatId, tool: MAIL_DRAFT_TOOL_NAME, email: refusedDraft });
       await runTurn({ chatId, input: answer({ card: draftCard, approval: { status: 'deny' } }) });
       expect(savedDrafts()).toEqual([]);
-      // A draft the person refused is not one a send can use.
-      expect(await attempt({ chatId, tool: 'send_email', email: refusedDraft })).toEqual([]);
+      // A refused draft does not block a send: the send asks on its own card, and a no there sends nothing.
+      const directSendCard = await askFor({ chatId, tool: 'send_email', email: refusedDraft });
+      await runTurn({ chatId, input: answer({ card: directSendCard, approval: { status: 'deny' } }) });
+      expect(sent()).toEqual([]);
 
       const email = emailTo('nadia');
       await approveDraft({ chatId, tool: MAIL_DRAFT_TOOL_NAME, email });
