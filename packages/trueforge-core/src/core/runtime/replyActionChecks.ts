@@ -4,11 +4,13 @@ import type { InternalToolCallInfo } from '../llm/LLMTypes';
 import {
   isHostVouchedRead,
   isReadOnlyCall,
+  MAX_GRANTED_READ_CALLS_PER_TURN,
   MAX_WRITE_CALLS_PER_TURN,
   type TurnStepKind,
   type TurnToolCallLedger,
 } from '../mcp/executeToolCalls';
 import { BROWSER_READ_TOOL_NAME, isAmanBrowserCall, movesBrowserPage } from '../permissions/browserToolNames';
+import { CONNECTOR_READ_GRANT_REASON } from '../permissions/connectorReadGrants';
 import {
   SANDBOX_APPLY_PATCH_TOOL_NAME,
   SANDBOX_EXEC_TOOL_NAME,
@@ -44,6 +46,15 @@ export const WRITE_CAP_OWNER_MESSAGE = `Skipped, because I had already done ${St
 /** Ends the turn, shown to the person, when the write cap stopped a call. */
 export const WRITE_CAP_STOP_MESSAGE = `Stopped after ${String(MAX_WRITE_CALLS_PER_TURN)} actions outside the sandbox in one reply. Check what was done, then ask again if you need more.`;
 
+/** Result text for a granted read past the per-turn granted-read budget. Not run; the turn ends after this batch. */
+export const GRANTED_READ_CAP_BLOCKED_RESULT = `Not run: this reply already used its budget of ${String(MAX_GRANTED_READ_CALLS_PER_TURN)} reads the owner allowed on a connector. Do not make more of them; tell the person what was found.`;
+
+/** What the person reads in place of a granted read the budget skipped. */
+export const GRANTED_READ_CAP_OWNER_MESSAGE = `Skipped, because I had already used this reply's budget of ${String(MAX_GRANTED_READ_CALLS_PER_TURN)} allowed reads. Ask again for the rest.`;
+
+/** Ends the turn, shown to the person, when the granted-read budget stopped a call. */
+export const GRANTED_READ_CAP_STOP_MESSAGE = `Stopped after ${String(MAX_GRANTED_READ_CALLS_PER_TURN)} allowed reads in one reply. Check what was found, then ask again if you need more.`;
+
 /**
  * Whether a call counts toward the per-turn cap on changes. The cap is for actions that can reach
  * past the sandbox: a send, a connector write, a git push, a command on a sandbox with network.
@@ -61,6 +72,17 @@ export function countsTowardWriteCap(info: InternalToolCallInfo, input: { staysI
     !isAmanBrowserCall(info) &&
     !input.staysInWorkspace
   );
+}
+
+/**
+ * Whether a call counts toward the per-turn budget for reads the owner's connector read grant
+ * covers. Only a call the classifier let run under the grant counts: it carries the grant's reason
+ * at tier 1. Such a read never counts toward the write cap (it is not tier 3), and nothing else
+ * draws on this budget: ungranted calls keep the write cap, and writes and sends are never granted
+ * reads.
+ */
+export function countsTowardGrantedReadBudget(info: InternalToolCallInfo): boolean {
+  return info.tier === 1 && info.tier_reason === CONNECTOR_READ_GRANT_REASON;
 }
 
 /**

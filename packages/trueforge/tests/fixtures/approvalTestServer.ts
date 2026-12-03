@@ -40,6 +40,7 @@ import { createSqliteDb } from '../../src/db/sqlite/client';
 import { SqliteGlobalSettingsStore } from '../../src/db/sqlite/global-settings-store/SqliteGlobalSettingsStore';
 import { SqliteGoogleConnectionStore } from '../../src/db/sqlite/google-connection-store/SqliteGoogleConnectionStore';
 import { SqliteLocalUserStore } from '../../src/db/sqlite/local-user-store/SqliteLocalUserStore';
+import { SqliteMcpConnectorReadGrantStore } from '../../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpServerStore } from '../../src/db/sqlite/mcp-server-store/SqliteMcpServerStore';
 import { SqliteMcpToolGrantStore } from '../../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteModelProviderStore } from '../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
@@ -163,6 +164,7 @@ function buildApp(input: {
   const sentinelAuditStore = new SentinelAuditStore(db);
   const sentinelSettingsStore = new SqliteSentinelSettingsStore(db);
   const mcpToolGrantStore = new SqliteMcpToolGrantStore(db);
+  const mcpConnectorReadGrantStore = new SqliteMcpConnectorReadGrantStore(db);
   const googleConnectionStore = new SqliteGoogleConnectionStore(db);
   // Same composition as main.ts, so approval tokens are durable and shared across turns.
   const outboundSecrets = createOutboundSecretSource({
@@ -187,6 +189,7 @@ function buildApp(input: {
     settings: sentinelSettingsStore,
     approvalTokens: new SqliteApprovalTokenStore(db),
     toolGrants: mcpToolGrantStore,
+    connectorReadGrants: mcpConnectorReadGrantStore,
     outboundSecrets,
     skillStore,
   });
@@ -212,6 +215,7 @@ function buildApp(input: {
     withTransaction: callback => db.transaction().execute(callback),
     tokenStore,
     mcpToolGrantStore,
+    mcpConnectorReadGrantStore,
     googleConnectionStore,
     skillStore,
     sandboxProviderStore,

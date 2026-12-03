@@ -12,10 +12,12 @@ import { McpServerWithAuthStore } from '../../../src/db/McpServerWithAuthStore';
 import type { IMcpServerWithAuthStore } from '../../../src/db/mcpServerStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteMcpConnectorReadGrantStore } from '../../../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpServerStore } from '../../../src/db/sqlite/mcp-server-store/SqliteMcpServerStore';
 import { SqliteMcpToolGrantStore } from '../../../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteOAuthTokenStore } from '../../../src/db/sqlite/token-store/SqliteOAuthTokenStore';
 import { mcpOAuthCallbackUrl } from '../../../src/mcp/auth/mcpOAuthHelpers';
+import { connectorGrantBinding } from '../../../src/mcp/connectorGrantBinding';
 import { RequestErrorResponseSchema } from '../../../src/schemas/errors';
 import { startInertMcpServer } from '../../fixtures/inertMcpServer';
 
@@ -117,6 +119,7 @@ describe('mcp-servers routers', () => {
   let mcpServerStore: IMcpServerWithAuthStore;
   let tokenStore: SqliteOAuthTokenStore;
   let toolGrantStore: SqliteMcpToolGrantStore;
+  let connectorReadGrantStore: SqliteMcpConnectorReadGrantStore;
   let withTransaction: <T>(callback: (transaction: unknown) => Promise<T>) => Promise<T>;
   let logger: ReturnType<typeof winston.createLogger>;
   const originalFetch = globalThis.fetch;
@@ -136,6 +139,7 @@ describe('mcp-servers routers', () => {
     await migrateSqliteToLatest(db);
     tokenStore = new SqliteOAuthTokenStore(db);
     toolGrantStore = new SqliteMcpToolGrantStore(db);
+    connectorReadGrantStore = new SqliteMcpConnectorReadGrantStore(db);
     mcpServerStore = new McpServerWithAuthStore({
       store: new SqliteMcpServerStore(db),
       tokenStore,
@@ -148,6 +152,7 @@ describe('mcp-servers routers', () => {
       resolveMcpServerStore: () => mcpServerStore,
       tokenStore,
       toolGrantStore,
+      connectorReadGrantStore,
       withTransaction,
       logger,
       resolveRequestContext: () => STANDALONE_REQUEST_CONTEXT,
@@ -162,6 +167,7 @@ describe('mcp-servers routers', () => {
       resolveMcpServerStore: () => mcpServerStore,
       tokenStore,
       toolGrantStore,
+      connectorReadGrantStore,
       withTransaction,
       logger,
       resolveRequestContext: () => STANDALONE_REQUEST_CONTEXT,
@@ -807,6 +813,7 @@ describe('mcp-servers routers', () => {
       resolveMcpServerStore: () => mcpServerStore,
       tokenStore,
       toolGrantStore,
+      connectorReadGrantStore,
       withTransaction,
       logger,
       resolveRequestContext: () => ({
@@ -1612,6 +1619,166 @@ describe('mcp-servers routers', () => {
       for (const created_by of [STANDALONE_REQUEST_CONTEXT.subject.id, OTHER_USER]) {
         expect(await toolGrantStore.hasToolGrant(grantFor({ created_by, tool_name: 'lookup_note' }))).toBe(false);
       }
+    });
+  });
+
+  describe('Connector read grants', () => {
+    const OTHER_USER = 'user:someone-else';
+    const NAME = 'read-grant-mcp';
+
+    async function seedServer(url: string): Promise<void> {
+      await mcpServerStore.upsertServer({
+        tenant_id: TENANT_ID,
+        name: NAME,
+        manifest: { type: 'remote', name: NAME, url, description: 'Connector used by the read grant tests.' },
+        first_party: false,
+      });
+    }
+
+    async function readGrant(): Promise<{ tool_names: string[]; created_at: string | null }> {
+      const response = await mcpServersRouter.request(`/${NAME}/read-grant`);
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { data: { tool_names: string[]; created_at: string | null } };
+      return body.data;
+    }
+
+    async function recordFor(created_by: string): Promise<void> {
+      const record = await mcpServerStore.getServer({ tenant_id: TENANT_ID, name: NAME });
+      if (record === undefined) {
+        throw new Error('read grant test server was not seeded');
+      }
+      await connectorReadGrantStore.recordConnectorReadGrant({
+        tenant_id: TENANT_ID,
+        created_by,
+        mcp_server_name: NAME,
+        connector_binding: connectorGrantBinding(record),
+        tool_names: ['inert_echo'],
+      });
+    }
+
+    async function hasEcho(created_by: string): Promise<boolean> {
+      const record = await mcpServerStore.getServer({ tenant_id: TENANT_ID, name: NAME });
+      if (record === undefined) {
+        return false;
+      }
+      return await connectorReadGrantStore.hasConnectorReadGrant({
+        tenant_id: TENANT_ID,
+        created_by,
+        mcp_server_name: NAME,
+        tool_name: 'inert_echo',
+        connector_binding: connectorGrantBinding(record),
+      });
+    }
+
+    /** Whether a grant row survives under the setup binding the connector had before a change. */
+    async function hasEchoUnder(binding: string | null, created_by: string): Promise<boolean> {
+      return await connectorReadGrantStore.hasConnectorReadGrant({
+        tenant_id: TENANT_ID,
+        created_by,
+        mcp_server_name: NAME,
+        tool_name: 'inert_echo',
+        connector_binding: binding,
+      });
+    }
+
+    async function seededBinding(): Promise<string | null> {
+      const record = await mcpServerStore.getServer({ tenant_id: TENANT_ID, name: NAME });
+      if (record === undefined) {
+        throw new Error('read grant test server was not seeded');
+      }
+      return connectorGrantBinding(record);
+    }
+
+    afterEach(async () => {
+      await settingsRouter.request(`/${NAME}`, { method: 'DELETE' });
+    });
+
+    it('starts empty, and granting records the read tools the connector has now', async () => {
+      const inert = await startInertMcpServer();
+      const unlist = listAsOwnService(inert.url);
+      try {
+        await seedServer(inert.url);
+        expect(await readGrant()).toEqual({ tool_names: [], created_at: null });
+
+        const response = await mcpServersRouter.request(`/${NAME}/read-grant`, { method: 'POST' });
+        expect(response.status).toBe(201);
+        const granted = (await response.json()) as {
+          data: { tool_names: string[]; created_at: string | null };
+        };
+        // The fixture's read tools, and only those: inert_write declares itself a write and
+        // inert_unannotated declares nothing, so neither is covered.
+        expect(granted.data.tool_names).toEqual(['ask_memory', 'inert_echo', 'inert_read', 'search_memory']);
+        expect(granted.data.created_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+        expect(await readGrant()).toEqual(granted.data);
+        expect(await hasEcho(STANDALONE_REQUEST_CONTEXT.subject.id)).toBe(true);
+      } finally {
+        unlist();
+        await inert.close();
+      }
+    });
+
+    it('revoking the grant removes it, so the reads ask again', async () => {
+      const inert = await startInertMcpServer();
+      const unlist = listAsOwnService(inert.url);
+      try {
+        await seedServer(inert.url);
+        const grant = await mcpServersRouter.request(`/${NAME}/read-grant`, { method: 'POST' });
+        expect(grant.status).toBe(201);
+
+        const response = await mcpServersRouter.request(`/${NAME}/read-grant`, { method: 'DELETE' });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({});
+        expect(await readGrant()).toEqual({ tool_names: [], created_at: null });
+        expect(await hasEcho(STANDALONE_REQUEST_CONTEXT.subject.id)).toBe(false);
+      } finally {
+        unlist();
+        await inert.close();
+      }
+    });
+
+    it('404s for an unknown connector', async () => {
+      const get = await mcpServersRouter.request('/missing-read-grant-mcp/read-grant');
+      expect(get.status).toBe(404);
+      const create = await mcpServersRouter.request('/missing-read-grant-mcp/read-grant', { method: 'POST' });
+      expect(create.status).toBe(404);
+      const revoke = await mcpServersRouter.request('/missing-read-grant-mcp/read-grant', { method: 'DELETE' });
+      expect(revoke.status).toBe(404);
+    });
+
+    it('drops the read grants of every user when the connector is deleted', async () => {
+      await seedServer('https://notes.example.com/mcp');
+      await recordFor(STANDALONE_REQUEST_CONTEXT.subject.id);
+      await recordFor(OTHER_USER);
+      const binding = await seededBinding();
+      expect(await hasEchoUnder(binding, OTHER_USER)).toBe(true);
+
+      const response = await settingsRouter.request(`/${NAME}`, { method: 'DELETE' });
+      expect(response.status).toBe(200);
+      expect(await hasEchoUnder(binding, STANDALONE_REQUEST_CONTEXT.subject.id)).toBe(false);
+      expect(await hasEchoUnder(binding, OTHER_USER)).toBe(false);
+    });
+
+    it('drops the read grants of every user when the connector URL changes', async () => {
+      await seedServer('https://notes.example.com/mcp');
+      await recordFor(STANDALONE_REQUEST_CONTEXT.subject.id);
+      await recordFor(OTHER_USER);
+      const binding = await seededBinding();
+      expect(await hasEchoUnder(binding, OTHER_USER)).toBe(true);
+
+      const moved = await settingsRouter.request(
+        '/',
+        putInit(
+          wrapManifest({
+            type: 'remote',
+            name: NAME,
+            url: 'https://elsewhere.example.com/mcp',
+            description: 'Connector used by the read grant tests.',
+          }),
+        ),
+      );
+      expect(moved.status).toBe(200);
+      expect(await hasEchoUnder(binding, STANDALONE_REQUEST_CONTEXT.subject.id)).toBe(false);
+      expect(await hasEchoUnder(binding, OTHER_USER)).toBe(false);
     });
   });
 
