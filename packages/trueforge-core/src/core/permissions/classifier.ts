@@ -3247,7 +3247,9 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
   // A request already too long to show whole keeps its plain listing, which says what was cut.
   // Saving a draft and sending are separate steps, each with its own card. A send asks on its own
   // send card whether or not a draft of it was approved first. A forward has no draft tool, so a
-  // forward with no draft on file is kept as a draft on its first card instead of sending.
+  // forward with no draft on file is kept as a draft on its first card instead of sending. The card
+  // settles which of the two this call is: the step and the draft backing are stamped on the
+  // decision here, and dispatch runs what the card showed even if the draft state has since changed.
   const draftApproved =
     isHostMailSend(action) &&
     (await ctx.services.mail_approved_drafts.has({
@@ -3302,6 +3304,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         ...(draft ? { mail_draft: true } : {}),
       },
       mail_send: !draft,
+      mail_step: draft ? 'keep' : 'send',
+      mail_draft_backed: draftApproved,
       standing_grant_barred: true,
       reason: MAIL_NEW_RECIPIENT_REASON,
       reason_detail: draft
@@ -3339,6 +3343,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         mail_from_choices: mailFacts.choices,
         mail_draft: true,
       },
+      mail_step: 'keep',
+      mail_draft_backed: false,
       standing_grant_barred: true,
       reason: MAIL_DRAFT_REASON,
       reason_detail: 'A mail draft through the Email sidecar always asks.',
@@ -3388,6 +3394,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         mail_from_choices: mailFacts.choices,
       },
       mail_send: true,
+      mail_step: 'send',
+      mail_draft_backed: draftApproved,
       standing_grant_barred: true,
       reason: MAIL_SEND_REASON,
       reason_detail: 'A mail send through the Email sidecar always asks.',

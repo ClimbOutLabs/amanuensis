@@ -149,6 +149,8 @@ export function stampSentinelDecision(input: {
   | 'grant_tool_name'
   | 'secret_path_read'
   | 'mail_send'
+  | 'mail_step'
+  | 'mail_draft_backed'
   | 'standing_grant_barred'
   | 'chat_grantable_consequence'
   | 'site_grantable_open'
@@ -170,6 +172,9 @@ export function stampSentinelDecision(input: {
     ...(decision.grant_tool_name === null ? {} : { grant_tool_name: decision.grant_tool_name }),
     ...(decision.secret_path_read ? { secret_path_read: true as const } : {}),
     ...(decision.mail_send ? { mail_send: true as const } : {}),
+    ...(decision.mail_step === null
+      ? {}
+      : { mail_step: decision.mail_step, mail_draft_backed: decision.mail_draft_backed }),
     standing_grant_barred: decision.standing_grant_barred,
     chat_grantable_consequence: decision.chat_grantable_consequence,
     site_grantable_open: decision.site_grantable_open,
@@ -451,7 +456,7 @@ export class ToolSet implements IToolSet {
       });
     }
 
-    const mailDraft = await this.mailDraftFor(params);
+    const mailDraft = await this.mailDraftFor({ params, context });
     if (mailDraft?.step === 'keep') {
       // The card the person just approved was the draft of a forward: nothing is sent on this call.
       await mailDraft.drafts.add(mailDraft.draft);
@@ -735,10 +740,17 @@ export class ToolSet implements IToolSet {
 
   /**
    * Where an Email call stands. `save` is a draft being saved, `keep` a forward the person has only
-   * approved as a draft, and `send` a message being sent. A send is backed by a draft only when a
-   * draft record for its key is on file; a send with none goes on its own approval card.
+   * approved as a draft, and `send` a message being sent. When the call carries the step its
+   * approval card presented, that step governs: a card that showed a draft stays a draft, and a
+   * card that showed a send backed by a draft stays backed by it, whatever the draft state has
+   * done since the card was shown. A call with no card step to carry is read from the draft state
+   * as it stands: a send is backed by a draft only when a draft record for its key is on file,
+   * and a send with none goes on its own approval card.
    */
-  private async mailDraftFor(params: CallToolRequest['params']): Promise<
+  private async mailDraftFor(input: {
+    params: CallToolRequest['params'];
+    context: ToolInvocationContext | undefined;
+  }): Promise<
     | {
         step: 'save' | 'keep' | 'send';
         draft: ApprovedMailDraft;
@@ -747,6 +759,7 @@ export class ToolSet implements IToolSet {
       }
     | undefined
   > {
+    const { params, context } = input;
     const { sentinel } = this;
     if (!this.firstParty || this.name !== MAIL_CONNECTOR_NAME || sentinel === undefined) {
       return undefined;
@@ -763,6 +776,14 @@ export class ToolSet implements IToolSet {
     };
     if (!send) {
       return { step: 'save', draft, drafts, draft_backed: false };
+    }
+    if (context?.mail_step !== undefined) {
+      return {
+        step: context.mail_step,
+        draft,
+        drafts,
+        draft_backed: context.mail_step === 'send' && context.mail_draft_backed === true,
+      };
     }
     const draft_backed = await drafts.has(draft);
     // Only a forward has no draft tool, so only a forward with no draft on file is kept as one.

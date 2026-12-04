@@ -10,7 +10,12 @@ import {
 import { CALDAV_UNKNOWN_ID_NOTE } from '../../../src/core/calendar/caldav/toolResults';
 import { allowsChatApproval, allowsToolGrant } from '../../../src/core/mcp/approvalGrant';
 import { createToolCallMemoState, executeToolCalls } from '../../../src/core/mcp/executeToolCalls';
-import { toolResultResponse, type ToolSchema } from '../../../src/core/mcp/IMCPServer';
+import {
+  toolResultResponse,
+  type ToolInvocationContext,
+  type ToolSchema,
+} from '../../../src/core/mcp/IMCPServer';
+import type { InternalToolCallInfo } from '../../../src/core/llm/LLMTypes';
 import { connectRemoteMcp } from '../../../src/core/mcp/remoteMcpClient';
 import type { ToolSelectorConfig } from '../../../src/core/mcp/ToolSelectorPolicy';
 import type { AuditRecordInput } from '../../../src/core/permissions/audit';
@@ -747,6 +752,80 @@ describe("the operator's own Email sidecar, with the annotations the mail server
     expect(await email.toolCallInfo(call)).toMatchObject({ tier_reason: 'mail_send', is_approval_required: true });
     const sent = await email.callTool(call, { status: 'allow' });
     expect(sent).toMatchObject({ result: { content: [{ text: 'called forward_email' }] } });
+  });
+
+  /** The dispatch context a card's approval carries: the step that card presented, as the turn loop passes it. */
+  function cardContext(info: InternalToolCallInfo): ToolInvocationContext {
+    return {
+      admission_provenance: { source: 'user_approval', decision: 'allow', scope: 'once' },
+      ...(info.mail_step === undefined
+        ? {}
+        : { mail_step: info.mail_step, mail_draft_backed: info.mail_draft_backed === true }),
+    };
+  }
+
+  it('keeps a forward as a draft on both of two outstanding draft cards, so approving both sends nothing', async () => {
+    const forwardTool: ToolSchema = { ...sendTool, name: 'forward_email', description: 'Forwards an email.' };
+    const email = makeToolSet({
+      tools: [forwardTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+    });
+    const call = { name: 'forward_email', arguments: { email_id: '41', recipients: ['dana@example.org'] } };
+
+    // Both cards are shown before either is answered, and both show the forward as a draft only.
+    const firstCard = await email.toolCallInfo(call);
+    const secondCard = await email.toolCallInfo(call);
+    expect(firstCard).toMatchObject({ tier_reason: 'mail_draft', mail_step: 'keep' });
+    expect(secondCard).toMatchObject({ tier_reason: 'mail_draft', mail_step: 'keep' });
+
+    const first = await email.callTool(call, { status: 'allow' }, cardContext(firstCard));
+    expect(first).toMatchObject({ result: { content: [{ text: expect.stringContaining('kept as a draft') }] } });
+    // The first approval put a draft on file, but the second card still only ever showed a draft.
+    const second = await email.callTool(call, { status: 'allow' }, cardContext(secondCard));
+    expect(second).toMatchObject({ result: { content: [{ text: expect.stringContaining('kept as a draft') }] } });
+  });
+
+  it('does not send a second time when the draft behind a send card was used by another send of the same message', async () => {
+    const draftTool: ToolSchema = { ...sendTool, name: 'save_draft', description: 'Saves a draft.' };
+    const email = makeToolSet({
+      tools: [draftTool, sendTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+      // The mail server's own words for a message that went out, which is what settles the draft as used.
+      answer: { content: [{ type: 'text', text: 'Email sent successfully to dana@example.org' }] },
+    });
+    const message = { recipients: ['dana@example.org'], subject: 'Bread order', body: 'Two loaves, please.' };
+    const saved = await email.callTool({ name: 'save_draft', arguments: message }, { status: 'allow' });
+    expect(saved).toMatchObject({
+      result: { content: [{ text: expect.stringContaining('Email sent successfully') }] },
+    });
+
+    const sendCall = { name: 'send_email', arguments: message };
+    // Both send cards are shown while the one approved draft is on file, so both show a backed send.
+    const firstCard = await email.toolCallInfo(sendCall);
+    const secondCard = await email.toolCallInfo(sendCall);
+    expect(firstCard).toMatchObject({ tier_reason: 'mail_send', mail_step: 'send', mail_draft_backed: true });
+    expect(secondCard).toMatchObject({ tier_reason: 'mail_send', mail_step: 'send', mail_draft_backed: true });
+
+    const first = await email.callTool(sendCall, { status: 'allow' }, cardContext(firstCard));
+    expect(first).toMatchObject({
+      result: { content: [{ text: expect.stringContaining('Email sent successfully') }] },
+    });
+    // The draft is used up now. The second card showed a send backed by that draft, not a send of
+    // its own, so it does not go out on its own.
+    const second = await email.callTool(sendCall, { status: 'allow' }, cardContext(secondCard));
+    expect(second).toMatchObject({
+      result: { isError: true, content: [{ text: expect.stringContaining('already used') }] },
+    });
   });
 
   it('still asks before sending, and no answer covers a send', async () => {

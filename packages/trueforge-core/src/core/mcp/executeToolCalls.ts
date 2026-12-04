@@ -2043,6 +2043,12 @@ export async function executeToolCalls({
             ...(toolCall.tool_info.browser_element === undefined
               ? {}
               : { browser_element_precondition: toolCall.tool_info.browser_element }),
+            ...(toolCall.tool_info.mail_step === undefined
+              ? {}
+              : {
+                  mail_step: toolCall.tool_info.mail_step,
+                  mail_draft_backed: toolCall.tool_info.mail_draft_backed === true,
+                }),
           },
         );
       };

@@ -358,6 +358,50 @@ describe('an email Aman sends for the person', () => {
   );
 
   it(
+    'sends nothing when two chats hold a draft card for the same forward and both cards are approved',
+    async () => {
+      const firstChat = await createChat();
+      const secondChat = await createChat();
+      const email = emailTo('twin');
+      // Both cards are shown before either is answered, and both show the forward as a draft only.
+      const firstCard = await askFor({ chatId: firstChat, tool: 'forward_email', email });
+      const secondCard = await askFor({ chatId: secondChat, tool: 'forward_email', email });
+      expect(firstCard.tier3_card?.mail_draft).toBe(true);
+      expect(secondCard.tier3_card?.mail_draft).toBe(true);
+
+      await approve({ chatId: firstChat, card: firstCard });
+      expect(sent()).toEqual([]);
+      // The first approval saved the draft, but the second card never showed a send.
+      await approve({ chatId: secondChat, card: secondCard });
+      expect(sent()).toEqual([]);
+    },
+    TURN_TIMEOUT_MS,
+  );
+
+  it(
+    'sends only once when two chats hold a send card backed by the same draft and both cards are approved',
+    async () => {
+      const firstChat = await createChat();
+      const secondChat = await createChat();
+      const email = emailTo('shared');
+      await approveDraft({ chatId: firstChat, tool: MAIL_DRAFT_TOOL_NAME, email });
+      // Both send cards are shown while the one approved draft is on file.
+      const firstCard = await askFor({ chatId: firstChat, tool: 'send_email', email });
+      const secondCard = await askFor({ chatId: secondChat, tool: 'send_email', email });
+      expect(shownOn(firstCard).action).toBe('send');
+      expect(shownOn(secondCard).action).toBe('send');
+
+      await approve({ chatId: firstChat, card: firstCard });
+      expect(sent()).toHaveLength(1);
+      // The draft is used up now, and the second card showed a send backed by that draft, not a
+      // send of its own, so approving it sends nothing more.
+      await approve({ chatId: secondChat, card: secondCard });
+      expect(sent()).toHaveLength(1);
+    },
+    TURN_TIMEOUT_MS,
+  );
+
+  it(
     'in Telegram the send card is a message with the whole email and the account it goes from, and nothing is sent before a tap',
     async () => {
       const chatId = await createChat();
