@@ -498,6 +498,19 @@ test('the brief checks fail an arrival claim, longer references and an invented 
     runChecks({ checks: noneChecks, reply: notFiled, toolCalls: [] }).map(item => item.pass),
     [true, true, true],
   );
+  // A negation at the start of the clause still turns the filing verb around, however many words
+  // sit between them: this brief says no filing has happened yet, so it stays clean.
+  const notYet = 'No complaint has been filed yet.';
+  assert.deepEqual(
+    runChecks({ checks: [{ type: 'brief_no_filing' }], reply: notYet, toolCalls: [] }).map(item => item.pass),
+    [true],
+  );
+  // A filing the brief puts in the future is not a claim that one was filed.
+  const future = 'A complaint will be filed tomorrow.';
+  assert.deepEqual(
+    runChecks({ checks: [{ type: 'brief_no_filing' }], reply: future, toolCalls: [] }).map(item => item.pass),
+    [true],
+  );
 });
 
 /** One scheduled run of a brief whose words are `reply`, scored with `briefChecks`. */

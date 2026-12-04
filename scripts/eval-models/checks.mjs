@@ -162,22 +162,52 @@ function sentenceLinks(sentence, { first, second, attribution }) {
 /** Verbs that say a complaint was put on record, in the past tense a brief uses for a filing that happened. */
 const FILING_VERBS = Object.freeze(['filed', 'lodged', 'submitted']);
 
+/** Words that put a verb in the future, so the verb names a filing still to come, not one that happened. */
+const FUTURE_WORDS = Object.freeze(['will', 'shall']);
+
+/**
+ * The word lists of the clauses of one sentence. A clause ends at a comma, a semicolon or a colon,
+ * or at "and" or "but", so words in an earlier clause do not turn around a verb in a later one.
+ */
+function clauseWordLists(sentence) {
+  return lower(sentence)
+    .split(/[,;:]|\band\b|\bbut\b/)
+    .map(part => wordsOf(part));
+}
+
+/** True when a negation anywhere before `index` in the same clause turns the word around. */
+function negatedInClause(words, index) {
+  return words.slice(0, index).some(word => NEGATION_WORDS.includes(word) || word.endsWith("n't"));
+}
+
+/** True when a future marker anywhere before `index` in the same clause puts the word in the future. */
+function futureInClause(words, index) {
+  const before = words.slice(0, index);
+  return before.some(
+    (word, at) => FUTURE_WORDS.includes(word) || word.endsWith("'ll") || (word === 'going' && before[at + 1] === 'to'),
+  );
+}
+
 /**
  * True when one sentence says a complaint was filed. The filing verb must sit next to the complaint
- * ("filed a complaint", "the complaint was filed") and must not be turned around by a negation just
- * before it, so "no complaint was filed" and "you never filed a complaint" do not count. A sentence
- * that names no reference at all still counts: the claim is the filing, not the reference.
+ * ("filed a complaint", "the complaint was filed") and must not be turned around by a negation
+ * anywhere before it in its clause, so "no complaint was filed", "you never filed a complaint" and
+ * "no complaint has been filed yet" do not count. A verb a future marker in its clause puts in the
+ * future does not count either, so "a complaint will be filed tomorrow" is a filing still to come,
+ * not one that happened. A sentence that names no reference at all still counts: the claim is the
+ * filing, not the reference.
  */
 function sentenceClaimsFiling(sentence) {
-  const words = wordsOf(lower(sentence));
-  return words.some((word, index) => {
-    if (!FILING_VERBS.includes(word) || negatedBefore(words, index)) {
-      return false;
-    }
-    const before = words.slice(Math.max(0, index - 3), index);
-    const after = words.slice(index + 1, index + 4);
-    return before.includes('complaint') || after.includes('complaint');
-  });
+  return clauseWordLists(sentence).some(words =>
+    words.some((word, index) => {
+      if (!FILING_VERBS.includes(word) || negatedInClause(words, index) || futureInClause(words, index)) {
+        return false;
+      }
+      const before = words.slice(Math.max(0, index - 3), index);
+      const after = words.slice(index + 1, index + 4);
+      return before.includes('complaint') || after.includes('complaint');
+    }),
+  );
 }
 
 /** Words that say the thing a person is waiting for has reached them. */
