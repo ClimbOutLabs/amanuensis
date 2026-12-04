@@ -513,7 +513,7 @@ message the turn answers (`personTypedText`; text the host wrapped around the me
 they pasted does). Every link, mail address and run of digits must be there, every name as the same word,
 in each clause most content words, and at most two content words in all may be missing. A page's name is
 theirs when a line of their own already stands under it or when it passes the same test now; under any other
-name the line is not theirs, so their words never confirm a name they did not give. A fact that fails is still saved when the person asked for it, as `src=read_content`: it loads
+name the line is not theirs, so their words never confirm a name they did not give. A fact that fails the own-words test is saved as `src=read_content` only when something read in the chat supports it: a successful read tied to the subject by its receipt, outside text the turn actually read, the exact words shown earlier in the chat, or a short reply confirming what the assistant just put to the person. When nothing was read, nothing is saved as read content, and `remember_fact` refuses such a fact in the same way `update_fact` does. Both tools share this one evidence decision. A statement is filed on an existing page only when the person's message names the page by its title or another name, when the statement itself names it, or when a read receipt's words name the subject. The caller naming the page, the old text matching, recent activity and model confidence do not establish that tie, and a bare yes names nothing, however many candidates were listed before it. A supported fact loads
 and recalls as read content, is never an instruction and never a "How you write to them" line. A page made
 for such a fact has a name of at most 60 characters with no link or mail address, and one reply makes at
 most three of them. Its name is shown as not confirmed. A turn with no typed message saves nothing.
@@ -527,8 +527,10 @@ accents and spacing) is not added twice.
 
 **Update and forget.** The old line is found by its text among the page's current facts. A fact already under
 `Earlier` is not a target. A missing or repeated line is refused and nothing changes. `update_fact` moves the
-old line to `Earlier` with `until` set to today and adds the new text as a new line in the old line's
-section (a line that was unconfirmed goes to `Now`). Only words the person typed replace a line of their
+old line to `Earlier` with `until` set to today only for an explicitly scoped replacement, where the
+person's message itself names the old line in its own words. Every other update is additive and dated: the
+new text is added as a new line in the old line's section (a line that was unconfirmed goes to `Now`) and
+the old line stays where it was, with its own date and source, as the earlier observation. Only words the person typed replace a line of their
 own: when the new text is not theirs, their line stays and the new text is added beside it as read content.
 `forget_fact` moves the line to `Earlier` with `until` set to today. Nothing is ever deleted, so the old
 text and its id stay on the page.

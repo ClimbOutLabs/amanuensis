@@ -34,6 +34,8 @@ export class TurnReadWatch {
   #read = true;
   #blockHoldsOutside = false;
   #personText = '';
+  #shownTexts: string[] = [];
+  #lastAssistantText = '';
 
   readonly #results = new Map<string, string>();
   readonly #visible = new Map<string, string>();
@@ -84,6 +86,26 @@ export class TurnReadWatch {
   }
 
   observe(context: readonly ContextMessage[]): void {
+    this.#shownTexts = [];
+    let lastAssistant = '';
+    let personIndex = -1;
+    context.forEach((message, index) => {
+      if ('role' in message && message.role === 'user') {
+        personIndex = index;
+      }
+    });
+    context.forEach((message, index) => {
+      if (!('role' in message) || typeof message.content !== 'string') {
+        return;
+      }
+      if (message.role === 'assistant' && index < personIndex) {
+        lastAssistant = message.content;
+      }
+      if (message.role === 'assistant' || message.role === 'tool') {
+        this.#shownTexts.push(message.content);
+      }
+    });
+    this.#lastAssistantText = lastAssistant;
     this.#visible.clear();
     for (const message of context) {
       if (!('role' in message) || message.role !== 'tool') {
@@ -113,6 +135,25 @@ export class TurnReadWatch {
   /** What the person typed in the message this turn answers; empty until the first look at the context. */
   get personText(): string {
     return this.#personText;
+  }
+
+  /** Whether outside text has reached the model in this turn, or a memory block shown to it holds outside text. */
+  get sawOutsideText(): boolean {
+    return this.#read || this.#blockHoldsOutside;
+  }
+
+  /** Whether this exact text was shown to the model in an assistant or tool message of this chat. */
+  shownToModel(text: string): boolean {
+    const line = text.trim();
+    return line !== '' && this.#shownTexts.some(shown => shown.includes(line));
+  }
+
+  /**
+   * Whether the person's message is a short reply to an assistant message that came just before it. A short
+   * reply can confirm what that assistant message put to them, but it names nothing by itself.
+   */
+  get followsAssistantMessage(): boolean {
+    return this.#lastAssistantText.trim() !== '' && this.#personText.trim().split(/\s+/).filter(Boolean).length <= 5;
   }
 
   noteBlock({ holdsOutsideText }: { holdsOutsideText: boolean }): void {

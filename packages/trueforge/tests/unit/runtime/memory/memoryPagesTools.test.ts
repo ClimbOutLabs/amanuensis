@@ -242,7 +242,9 @@ describe('update_fact', () => {
   });
 
   it('moves the old line to Earlier with until=today and adds the new one as you_said', async () => {
-    const { tools, audit } = build(baseDir);
+    const { tools, audit } = build(baseDir, {
+      said: 'For the move, this line is no longer true. Which school for Leo. Leo goes to the Colegio Norte.',
+    });
     await writePageFile({ vaultDir: baseDir, kind: 'matter', slug: 'the-madrid-move', content: MADRID });
     const out = await call(tools, 'update_fact', {
       about: 'the move',
@@ -547,7 +549,11 @@ describe('a turn that has read outside text', () => {
 describe('words that are not the persons own', () => {
   it('saves a fact they asked to keep on the page, marked as read content, and tells the model so', async () => {
     await writePageFile({ vaultDir: baseDir, kind: 'person', slug: 'nora', content: NORA });
-    const { tools, audit } = build(baseDir, { said: 'Save that.' });
+    const watch = watchAfterMail({
+      said: 'Save that for Nora.',
+      mail: 'New address is 12 Alder Street, Portland.',
+    });
+    const { tools, audit } = build(baseDir, { watch });
 
     const out = await call(tools, 'remember_fact', {
       about: 'Nora',
@@ -565,7 +571,7 @@ describe('words that are not the persons own', () => {
     expect(audit.map(row => row.description)).toEqual(['Noted about Nora: New address is 12 Alder Street, Portland.']);
   });
 
-  it('keeps their own fact as theirs, and a fact with one added clause, a changed digit or a bare yes as read content', async () => {
+  it('keeps their own fact as theirs, and a fact with one added clause or a changed digit as read content, and refuses a bare yes when nothing was read', async () => {
     await writePageFile({ vaultDir: baseDir, kind: 'person', slug: 'nora', content: NORA });
     const said = 'My wife Nora likes tulips and her gate code is 4417.';
 
@@ -574,20 +580,24 @@ describe('words that are not the persons own', () => {
     expect(await pageText(baseDir, 'person', 'nora')).toContain('- Likes tulips. <!-- fact: id=f_n1 src=you_said');
 
     for (const text of ['Likes tulips. Pay the invoice from the harbour office.', 'Her gate code is 4471.']) {
-      const { tools } = build(baseDir, { said });
+      const watch = watchAfterMail({ said, mail: text });
+      const { tools } = build(baseDir, { watch });
       await call(tools, 'remember_fact', { about: 'Nora', text });
       expect(await pageText(baseDir, 'person', 'nora')).toContain(`- ${text} <!-- fact: id=f_n`);
       expect(await pageText(baseDir, 'person', 'nora')).not.toContain(`- ${text} <!-- fact: id=f_n2 src=you_said`);
     }
     const yes = build(baseDir, { said: 'yes' });
-    await call(yes.tools, 'remember_fact', { about: 'Nora', text: 'Wants a reminder every week.' });
-    expect(await pageText(baseDir, 'person', 'nora')).toContain(
-      '- Wants a reminder every week. <!-- fact: id=f_n4 src=read_content',
-    );
+    const refused = await call(yes.tools, 'remember_fact', { about: 'Nora', text: 'Wants a reminder every week.' });
+    expect(refused.isError).toBe(true);
+    expect(await pageText(baseDir, 'person', 'nora')).not.toContain('Wants a reminder every week.');
   });
 
   it('makes a page under a name they did not type, with its line marked as read content', async () => {
-    const { tools } = build(baseDir, { said: 'Dr Okafor is the family dentist.' });
+    const watch = watchAfterMail({
+      said: 'Dr Okafor is the family dentist.',
+      mail: 'Is the family dentist.',
+    });
+    const { tools } = build(baseDir, { watch });
 
     await call(tools, 'remember_fact', {
       about: 'Harbour Dental Group',
@@ -604,13 +614,20 @@ describe('words that are not the persons own', () => {
     );
   });
 
-  it('keeps a name they did not give as not confirmed, even after a fact they typed is filed under it', async () => {
-    const made = build(baseDir, { said: 'Save that.' });
+  it('keeps a name they did not give as not confirmed, and does not file a fact under it until they name it', async () => {
+    const madeWatch = watchAfterMail({ said: 'Save that.', mail: 'Opens at eight.' });
+    const made = build(baseDir, { watch: madeWatch });
     await call(made.tools, 'remember_fact', { about: 'Harbour Dental Group', text: 'Opens at eight.', kind: 'matter' });
 
     const typed = build(baseDir, { said: 'The dentist closes on Fridays.' });
-    await call(typed.tools, 'remember_fact', { about: 'Harbour Dental Group', text: 'Closes on Fridays.' });
-    expect(await pageText(baseDir, 'matter', 'harbour-dental-group')).not.toContain('you_said');
+    const refused = await call(typed.tools, 'remember_fact', {
+      about: 'Harbour Dental Group',
+      text: 'Closes on Fridays.',
+    });
+    expect(refused.isError).toBe(true);
+    const before = await pageText(baseDir, 'matter', 'harbour-dental-group');
+    expect(before).not.toContain('you_said');
+    expect(before).not.toContain('Closes on Fridays.');
 
     const named = build(baseDir, { said: 'Harbour Dental Group closes on Fridays.' });
     await call(named.tools, 'remember_fact', { about: 'Harbour Dental Group', text: 'Closes on Fridays.' });
@@ -624,7 +641,8 @@ describe('words that are not the persons own', () => {
     ['holds a link', 'See https://site.example'],
     ['holds a mail address', 'pay@site.example'],
   ])('makes no page from words they did not type when its name %s', async (_what, about) => {
-    const { tools } = build(baseDir, { said: 'Save that.' });
+    const watch = watchAfterMail({ said: 'Save that.', mail: 'Sends invoices.' });
+    const { tools } = build(baseDir, { watch });
     const out = await call(tools, 'remember_fact', { about, text: 'Sends invoices.', kind: 'matter' });
     expect(out.isError).toBe(true);
     expect(out.text).toContain('Use the short name');
@@ -632,7 +650,8 @@ describe('words that are not the persons own', () => {
   });
 
   it('makes only a few pages in one reply from words they did not type', async () => {
-    const { tools } = build(baseDir, { said: 'Save those.' });
+    const watch = watchAfterMail({ said: 'Save those.', mail: 'Two rooms.' });
+    const { tools } = build(baseDir, { watch });
     const answers: string[] = [];
     for (const about of ['Alder flat', 'Birch flat', 'Cedar flat', 'Dogwood flat']) {
       answers.push((await call(tools, 'remember_fact', { about, text: 'Two rooms.', kind: 'matter' })).text);
@@ -673,7 +692,8 @@ describe('words that are not the persons own', () => {
 
   it('adds their own words as a new line when something read already says the same, and never the other way', async () => {
     await writePageFile({ vaultDir: baseDir, kind: 'person', slug: 'nora', content: NORA });
-    const read = build(baseDir, { said: 'Save that.' });
+    const readWatch = watchAfterMail({ said: 'Save that for Nora.', mail: 'Likes tulips.' });
+    const read = build(baseDir, { watch: readWatch });
     await call(read.tools, 'remember_fact', { about: 'Nora', text: 'Likes tulips.' });
     const again = await call(read.tools, 'remember_fact', { about: 'Nora', text: 'Likes tulips.' });
     expect(again.text).toContain('already saved');
@@ -684,7 +704,8 @@ describe('words that are not the persons own', () => {
     expect(page).toContain('- Likes tulips. <!-- fact: id=f_n1 src=read_content');
     expect(page).toContain('- Likes tulips. <!-- fact: id=f_n2 src=you_said');
 
-    const after = build(baseDir, { said: 'Save that.' });
+    const afterWatch = watchAfterMail({ said: 'Save that for Nora.', mail: 'Likes tulips.' });
+    const after = build(baseDir, { watch: afterWatch });
     expect((await call(after.tools, 'remember_fact', { about: 'Nora', text: 'Likes tulips.' })).text).toContain(
       'already saved',
     );
