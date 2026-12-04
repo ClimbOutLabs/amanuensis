@@ -224,6 +224,28 @@ describe('coverage matching', () => {
     });
   }
 
+  // An amount is a complete value, not a bare number: its sign, its exact
+  // amount and its currency are all part of it. Each step below names the
+  // number 50 but states a different amount from its criterion, a negative
+  // fifty dollars, fifty dollars and seventy five cents, and fifty euros,
+  // so the criterion must be appended.
+  const DIFFERENT_AMOUNTS: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay $50', step: 'Pay minus $50' },
+    { criterion: 'Pay $50', step: 'Pay $50.75' },
+    { criterion: 'Pay $50', step: 'Pay 50 euros' },
+  ];
+  for (const { criterion, step } of DIFFERENT_AMOUNTS) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  it('keeps a step of $50 as the carrier of a $50 criterion', async () => {
+    const steps = await draftSteps(['Pay $50'], [{ description: 'Pay $50', acceptance_criteria: '' }]);
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay $50']);
+  });
+
   it('appends all three printing criteria when one step prints only the form', async () => {
     const criteria = ['The form is printed', 'The letters are printed', 'The photos are printed'];
     const steps = await draftSteps(criteria, [{ description: 'Print the form', acceptance_criteria: '' }]);

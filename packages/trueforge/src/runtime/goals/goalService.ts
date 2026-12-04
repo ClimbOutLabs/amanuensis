@@ -231,33 +231,190 @@ const COVERAGE_NEGATION_WORDS = new Set([
   'wouldnt',
 ]);
 
+/** Currency words and letter codes, each mapped to the currency it names. */
+const COVERAGE_CURRENCY_WORDS = new Map<string, string>([
+  ['usd', 'usd'],
+  ['dollar', 'usd'],
+  ['dollars', 'usd'],
+  ['eur', 'eur'],
+  ['euro', 'eur'],
+  ['euros', 'eur'],
+  ['gbp', 'gbp'],
+  ['pound', 'gbp'],
+  ['pounds', 'gbp'],
+  ['chf', 'chf'],
+  ['franc', 'chf'],
+  ['francs', 'chf'],
+  ['jpy', 'jpy'],
+  ['yen', 'jpy'],
+  ['cny', 'cny'],
+  ['yuan', 'cny'],
+  ['inr', 'inr'],
+  ['rupee', 'inr'],
+  ['rupees', 'inr'],
+  ['rub', 'rub'],
+  ['ruble', 'rub'],
+  ['rubles', 'rub'],
+  ['rouble', 'rub'],
+  ['roubles', 'rub'],
+  ['aud', 'aud'],
+  ['cad', 'cad'],
+  ['nzd', 'nzd'],
+  ['hkd', 'hkd'],
+  ['sgd', 'sgd'],
+  ['sek', 'sek'],
+  ['nok', 'nok'],
+  ['dkk', 'dkk'],
+  ['pln', 'pln'],
+  ['czk', 'czk'],
+  ['huf', 'huf'],
+  ['zar', 'zar'],
+  ['brl', 'brl'],
+  ['mxn', 'mxn'],
+  ['krw', 'krw'],
+  ['ils', 'ils'],
+  ['aed', 'aed'],
+]);
+
+/** Currency symbols, each mapped to the currency it names. */
+const COVERAGE_CURRENCY_SYMBOLS = new Map<string, string>([
+  ['$', 'usd'],
+  ['€', 'eur'],
+  ['£', 'gbp'],
+  ['¥', 'jpy'],
+  ['₹', 'inr'],
+  ['₽', 'rub'],
+  ['₩', 'krw'],
+]);
+
+const COVERAGE_CURRENCY_WORD_PATTERN = [...COVERAGE_CURRENCY_WORDS.keys()]
+  .sort((a, b) => b.length - a.length)
+  .join('|');
+
+/** A currency marker: a symbol, a letter code, or a currency word. */
+const COVERAGE_CURRENCY_MARKER = String.raw`(?:\p{Sc}|(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b)`;
+
+/** A complete number: thousands groups when present, and any decimal part. */
+const COVERAGE_NUMBER_PATTERN = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+
 /**
- * The fact-carrying words of a text, in the order they appear: lowercased,
- * punctuation removed, stop words dropped, the rest stemmed. An amount keeps
- * its sign, so "50" and "-50" are different words. A hyphen counts as the
- * amount's sign when it stands in front of the amount rather than joining
- * two things: before the digits, before or after a currency marker, inside
- * brackets, or with a space after it ("-50", "-$50", "$-50", "(-50)",
- * "- 50"). A currency marker is any currency symbol or letter code, as in
- * "-¥50" or "-CHF 50": whichever marker a spelling uses, the sign binds the
- * amount the same way. A hyphen right after a letter or a digit joins a
- * compound word or a range, so it is left alone, and so is a spaced hyphen
- * after a number, however many spaces intervene, which reads as a range or
- * a subtraction ("50 - 60").
+ * One amount as it appears in a text: an optional sign, up to two currency
+ * markers, a complete number, and an optional currency marker after the
+ * number. The sign is the word "minus" or a hyphen standing in front of the
+ * amount, before the digits, before or after a currency marker, inside
+ * brackets, or with a space after it ("minus $50", "-50", "-$50", "$-50",
+ * "(-50)", "- 50"). A hyphen right after a letter or a digit joins a
+ * compound word or a range, so it is not a sign, and neither is a spaced
+ * hyphen after a number, however many spaces intervene, which reads as a
+ * range or a subtraction ("50 - 60").
  */
-function coverageWords(text: string): string[] {
-  const words: string[] = [];
-  for (const raw of text
+const COVERAGE_AMOUNT_PATTERN = new RegExp(
+  String.raw`(?<![a-z0-9])(?:(?:(?<!\d\s*)\bminus\s+|(?<![a-z0-9])(?<!\d\s*)-\s*)(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|\p{Sc}\s*(?:(?<![a-z0-9])(?<!\d\s*)-\s*)?(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_NUMBER_PATTERN}))(?:\s*${COVERAGE_CURRENCY_MARKER})?`,
+  'gu',
+);
+
+/**
+ * One fact-carrying piece of a text. A word is matched by its stem. An
+ * amount is a complete value: its sign, its exact number and its currency
+ * are all part of it, so "-$50", "$50.75" and "50 euros" are three amounts
+ * different from "$50" and from each other. An amount that names no
+ * currency carries no currency fact, so it matches the same signed amount
+ * in any currency; when both sides name a currency, the currencies must
+ * agree.
+ */
+type CoverageToken =
+  { kind: 'word'; value: string } | { kind: 'amount'; negative: boolean; value: string; currency: string | null };
+
+/** The currency a piece of an amount spelling names, from its symbol or its word. */
+function coverageCurrency(text: string): string | null {
+  for (const char of text) {
+    const named = COVERAGE_CURRENCY_SYMBOLS.get(char);
+    if (named !== undefined) {
+      return named;
+    }
+    if (/\p{Sc}/u.test(char)) {
+      return char;
+    }
+  }
+  for (const word of text.replace(/[^a-z]+/g, ' ').split(' ')) {
+    const named = COVERAGE_CURRENCY_WORDS.get(word);
+    if (named !== undefined) {
+      return named;
+    }
+  }
+  return null;
+}
+
+/** One matched amount spelling reduced to its complete value. */
+function coverageAmount(match: string): CoverageToken {
+  const text = match.toLowerCase();
+  const numberMatch = new RegExp(COVERAGE_NUMBER_PATTERN).exec(text);
+  if (numberMatch === null) {
+    return { kind: 'word', value: text };
+  }
+  const before = text.slice(0, numberMatch.index);
+  const after = text.slice(numberMatch.index + numberMatch[0].length);
+  const plain = numberMatch[0].replace(/,/g, '');
+  const [wholeRaw, fractionRaw] = plain.split('.');
+  const whole = (wholeRaw ?? '0').replace(/^0+(?=\d)/, '');
+  const fraction = (fractionRaw ?? '').replace(/0+$/, '');
+  return {
+    kind: 'amount',
+    negative: before.includes('-') || /\bminus\b/.test(before),
+    value: fraction === '' ? whole : `${whole}.${fraction}`,
+    currency: coverageCurrency(before) ?? coverageCurrency(after),
+  };
+}
+
+/** The plain words of a piece of text with no amount in it, stemmed, stop words dropped. */
+function coverageWordTokens(segment: string, tokens: CoverageToken[]): void {
+  for (const raw of segment
     .toLowerCase()
-    .replace(/(?<![a-z0-9])(?<!\d\s*)-\s*(?:(?:\p{Sc}|[a-z]{2,4})\s*){0,2}(\d)/gu, 'neg$1')
     .replace(/[^a-z0-9]+/g, ' ')
     .split(' ')) {
     if (raw === '' || COVERAGE_STOP_WORDS.has(raw)) {
       continue;
     }
-    words.push(coverageStem(raw));
+    tokens.push({ kind: 'word', value: coverageStem(raw) });
   }
-  return words;
+}
+
+/**
+ * The fact-carrying pieces of a text, in the order they appear: lowercased,
+ * punctuation removed, stop words dropped, words stemmed, and every amount
+ * kept whole as one piece carrying its sign, its exact number and its
+ * currency.
+ */
+function coverageTokens(text: string): CoverageToken[] {
+  const tokens: CoverageToken[] = [];
+  const lowered = text.toLowerCase();
+  COVERAGE_AMOUNT_PATTERN.lastIndex = 0;
+  let cursor = 0;
+  for (
+    let match = COVERAGE_AMOUNT_PATTERN.exec(lowered);
+    match !== null;
+    match = COVERAGE_AMOUNT_PATTERN.exec(lowered)
+  ) {
+    coverageWordTokens(lowered.slice(cursor, match.index), tokens);
+    tokens.push(coverageAmount(match[0]));
+    cursor = match.index + match[0].length;
+  }
+  coverageWordTokens(lowered.slice(cursor), tokens);
+  return tokens;
+}
+
+/** Whether one carried piece restates one wanted piece: words by stem, amounts as complete values. */
+function coverageTokensMatch(wanted: CoverageToken, carried: CoverageToken): boolean {
+  if (wanted.kind === 'word') {
+    return carried.kind === 'word' && wanted.value === carried.value;
+  }
+  if (carried.kind !== 'amount') {
+    return false;
+  }
+  if (wanted.negative !== carried.negative || wanted.value !== carried.value) {
+    return false;
+  }
+  return wanted.currency === null || carried.currency === null || wanted.currency === carried.currency;
 }
 
 /** Whether a text says a thing does not happen: it carries a negation word. */
@@ -280,6 +437,9 @@ function coverageNegated(text: string): boolean {
  * state the opposite of it, with the parties swapped ("Sam pays Nora 50"
  * for "Nora pays Sam 50"), the amount negated ("Pay -50" for "Pay 50"), or
  * the action forbidden ("Do not charge the fee" for "The fee is charged").
+ * An amount decides only as a complete value, so a step naming a different
+ * amount ("Pay $50.75" or "Pay 50 euros" for "Pay $50") does not carry the
+ * criterion either, however many of its words the step restates.
  * A swallowed criterion is invisible to every check, while a wrongly
  * appended step sits on the card where the person can see it. So a step
  * carries a criterion only when it restates the criterion's fact-carrying
@@ -288,7 +448,7 @@ function coverageNegated(text: string): boolean {
  * a criterion verbatim or nearly so. Every doubt appends.
  */
 function stepCarriesCriterion(step: { description: string; acceptance_criteria: string }, criterion: string): boolean {
-  const wanted = coverageWords(criterion);
+  const wanted = coverageTokens(criterion);
   if (wanted.length === 0) {
     return false;
   }
@@ -296,10 +456,11 @@ function stepCarriesCriterion(step: { description: string; acceptance_criteria: 
   if (coverageNegated(criterion) !== stepNegated) {
     return false;
   }
-  const carried = [...coverageWords(step.description), ...coverageWords(step.acceptance_criteria)];
+  const carried = [...coverageTokens(step.description), ...coverageTokens(step.acceptance_criteria)];
   let matched = 0;
-  for (const word of carried) {
-    if (word === wanted[matched]) {
+  for (const token of carried) {
+    const next = wanted[matched];
+    if (next !== undefined && coverageTokensMatch(next, token)) {
       matched += 1;
       if (matched === wanted.length) {
         return true;
