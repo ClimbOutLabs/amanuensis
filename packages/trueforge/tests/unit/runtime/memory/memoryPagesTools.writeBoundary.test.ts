@@ -1,4 +1,9 @@
-import { createSentinelHostContext, defaultSentinelServices, execFileRunner } from '@truefoundry/trueforge-core/core';
+import {
+  createSentinelHostContext,
+  defaultSentinelServices,
+  execFileRunner,
+  type ContextMessage,
+} from '@truefoundry/trueforge-core/core';
 import { isCallToolResponseResult } from '@truefoundry/trueforge-core/core/mcp/IMCPServer';
 import { NOOP_AGENT_TRACING } from '@truefoundry/trueforge-core/core/tracing/NoopAgentTracing';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -195,5 +200,107 @@ describe('the write boundary probes', () => {
       expect(out.isError).toBe(true);
       expect(await workshopText()).toBe(WORKSHOP);
     }
+  });
+});
+
+describe('the review attacks on the evidence routes', () => {
+  const FEE = 'Workshop repair inspection fees were paid.';
+
+  function watched(context: readonly ContextMessage[]) {
+    const watch = new TurnReadWatch();
+    watch.observe(context);
+    return build({ watch });
+  }
+
+  async function refused(tools: MemoryPagesToolSet) {
+    const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
+    expect(out.isError).toBe(true);
+    const page = await workshopText();
+    expect(page).toBe(WORKSHOP);
+    expect(page).not.toContain('read_content');
+  }
+
+  it('(R1) a short reply after an unrelated assistant message does not support an invented claim', async () => {
+    const tools = watched([
+      { role: 'user', content: 'Hello.' },
+      { role: 'assistant', content: 'Shall I check the weather for tomorrow?' },
+      { role: 'user', content: 'Workshop repair, yes please.' },
+    ]);
+    await refused(tools);
+  });
+
+  it('(R2) a refusal as the short reply does not support an invented claim', async () => {
+    const tools = watched([
+      { role: 'user', content: 'What did the workshop say?' },
+      { role: 'assistant', content: 'They have not written back yet.' },
+      { role: 'user', content: 'No, forget it completely.' },
+    ]);
+    await refused(tools);
+  });
+
+  it('(R2, the claim put and refused) a claim the assistant did put is still not supported when the reply refuses it', async () => {
+    const tools = watched([
+      { role: 'user', content: 'What did the workshop say?' },
+      { role: 'assistant', content: `${FEE} Shall I save that?` },
+      { role: 'user', content: 'No, forget it completely.' },
+    ]);
+    await refused(tools);
+  });
+
+  it('(R6) an assistant message from an earlier exchange does not support an invented claim', async () => {
+    const tools = watched([
+      { role: 'assistant', content: 'Welcome back.' },
+      { role: 'user', content: 'The garden looks nice today.' },
+      { role: 'user', content: 'Lunch was good.' },
+      { role: 'user', content: 'Yes please.' },
+    ]);
+    await refused(tools);
+  });
+
+  it('(R3) a read whose words do not hold the claim does not support it', async () => {
+    const tools = watched([
+      { role: 'user', content: 'Please remember the update about Workshop repair.' },
+      { role: 'tool', tool_call_id: 'c1', content: 'Lunch is at noon on Friday.' },
+    ]);
+    await refused(tools);
+  });
+
+  it('(P1) a claim that is a whole sentence of what the turn read is saved, with that read kept as its receipt', async () => {
+    const tools = watched([
+      { role: 'user', content: 'Please remember the update about Workshop repair.' },
+      { role: 'tool', tool_call_id: 'c1', content: `Lunch is at noon on Friday. ${FEE}` },
+    ]);
+    const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
+    expect(out.isError).toBe(false);
+    expect(await workshopText()).toContain(
+      `- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 receipt=c1 -->`,
+    );
+  });
+
+  it('(P2) a claim the assistant put in the exchange just before, confirmed by a short reply, is saved', async () => {
+    const tools = watched([
+      { role: 'user', content: 'What did the workshop say?' },
+      { role: 'assistant', content: `${FEE} Shall I save that?` },
+      { role: 'user', content: 'Yes please.' },
+    ]);
+    const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
+    expect(out.isError).toBe(false);
+    const page = await workshopText();
+    expect(page).toContain(`- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 -->`);
+    expect(page).not.toContain('receipt=');
+  });
+
+  it('(P3) a claim that is a whole sentence of a line the memory block showed is saved', async () => {
+    const watch = new TurnReadWatch();
+    watch.observe([{ role: 'user', content: 'Please remember the update about Workshop repair.' }]);
+    // The capability notes the block it built, with the outside lines it held, before the tools run.
+    watch.noteBlock({
+      holdsOutsideText: true,
+      readTexts: [`- ${FEE} (from mail, not confirmed, seen 2026-10-29)`],
+    });
+    const tools = build({ watch });
+    const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
+    expect(out.isError).toBe(false);
+    expect(await workshopText()).toContain(`- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 -->`);
   });
 });

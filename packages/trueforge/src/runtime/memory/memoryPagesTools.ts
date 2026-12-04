@@ -45,6 +45,8 @@ import {
   kindHasSection,
   moveFactToEarlier,
   newMemoryPage,
+  OWN_WORDS_SOURCES,
+  pageFacts,
   PageKindSchema,
   pagePath,
   pageSummary,
@@ -527,7 +529,12 @@ export class MemoryPagesToolSet extends LocalToolMCP {
           'That page is too long to show. Tell the user in one plain line, and that they can shorten it by hand.',
         );
       }
-      watch.noteBlock({ holdsOutsideText: pageHoldsOutsideText(page) });
+      watch.noteBlock({
+        holdsOutsideText: pageHoldsOutsideText(page),
+        readTexts: pageFacts(page)
+          .filter(at => !OWN_WORDS_SOURCES.has(at.fact.marker.src))
+          .map(at => at.fact.text),
+      });
       return toolResultResponse({ text: shown });
     } catch (error) {
       return this.#readFailed(error);
@@ -618,21 +625,31 @@ export class MemoryPagesToolSet extends LocalToolMCP {
   }
 
   /**
-   * The one evidence decision both writing tools share for words that are not the person's own. Outside words
-   * are supported only by a successful read that reached the model and is tied to this subject by its receipt,
-   * by outside text this turn has actually read, by the exact words having been shown in this chat, or by a
-   * short reply confirming what the assistant just put to the person. Returns the receipt when one supports
-   * the words, and says through `supported` whether any support exists at all.
+   * The evidence decision remember_fact uses for words that are not the person's own. The words are
+   * supported only by the words themselves having reached the model: a successful read tied to this
+   * subject by its receipt, a read or a shown memory line that holds the exact words, or the exact words
+   * the assistant put in the exchange just before, which the person's short reply confirmed. A read that
+   * merely happened, and words merely shown somewhere in the chat, support nothing. Returns the receipt
+   * to keep on the saved line when a read supplied the words, and through `subjectReceipt` that same
+   * receipt when it also ties the words to this subject, which is what establishes an assignment on its
+   * own. update_fact does not use this decision: it keeps its stricter rule, the person's own sentence
+   * or a receipt tied to the subject.
    */
-  #outsideEvidence({ text, subject }: { text: string; subject: string }): { supported: boolean; receipt?: string } {
+  #outsideEvidence({ text, subject }: { text: string; subject: string }): {
+    supported: boolean;
+    receipt: string | undefined;
+    subjectReceipt: string | undefined;
+  } {
     const { watch } = this.#options;
     const receipt = watch.sourceForUpdate({ text, subject });
     if (receipt !== undefined) {
-      return { supported: true, receipt };
+      return { supported: true, receipt, subjectReceipt: receipt };
     }
-    return {
-      supported: watch.sawOutsideText || watch.shownToModel(text) || watch.followsAssistantMessage,
-    };
+    const read = watch.sourceFromRead({ text });
+    if (read !== undefined) {
+      return { supported: true, receipt: read.receipt, subjectReceipt: undefined };
+    }
+    return { supported: watch.personConfirmed({ text }), receipt: undefined, subjectReceipt: undefined };
   }
 
   /**
@@ -777,15 +794,15 @@ export class MemoryPagesToolSet extends LocalToolMCP {
         if (!own && input.about_writing === true) {
           return { saved: false, message: WRITING_RULE_NOT_OWN_MESSAGE };
         }
-        const evidence: { supported: boolean; receipt?: string } = own
-          ? { supported: true }
+        const evidence: { supported: boolean; receipt: string | undefined; subjectReceipt: string | undefined } = own
+          ? { supported: true, receipt: undefined, subjectReceipt: undefined }
           : this.#outsideEvidence({ text: text.text, subject: title });
         if (!evidence.supported) {
           return { saved: false, message: NO_OUTSIDE_EVIDENCE_MESSAGE };
         }
         if (
           found !== undefined &&
-          !this.#assignmentEstablished({ found, title, text: text.text, receipt: evidence.receipt })
+          !this.#assignmentEstablished({ found, title, text: text.text, receipt: evidence.subjectReceipt })
         ) {
           return { saved: false, message: NO_ASSIGNMENT_MESSAGE };
         }

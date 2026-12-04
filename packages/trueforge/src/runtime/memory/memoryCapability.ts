@@ -1473,7 +1473,13 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       screening.injectedItems.some(item => recalledItemSource(item).kind !== 'person') ||
       screening.injectedPages.some(page => page.holdsOutsideText) ||
       (tracked?.holdsOutsideText ?? false);
-    this.blockWatch?.noteBlock({ holdsOutsideText });
+    this.blockWatch?.noteBlock({
+      holdsOutsideText,
+      readTexts: [
+        ...screening.injectedItems.filter(item => recalledItemSource(item).kind !== 'person').map(item => item.text),
+        ...screening.injectedPages.flatMap(page => page.readLines),
+      ],
+    });
     if (holdsOutsideText) {
       this.noteRecalledOutsideText();
     }

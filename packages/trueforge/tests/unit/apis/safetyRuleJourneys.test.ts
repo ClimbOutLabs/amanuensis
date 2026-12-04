@@ -397,7 +397,7 @@ describe('something Aman read that the person asks it to save', () => {
     'is saved on the page at once as read content, and a later chat that sends to its address says the address was read',
     async () => {
       const chatId = await createChat(server);
-      server.model.next({ reply: `Pippa moved to Portland. Her new address is ${ADDRESS}.` });
+      server.model.next({ reply: `Here is what Pippa wrote.\nMoved to Portland. New address is ${ADDRESS}.` });
       await runTurn({ server, chatId, input: [{ type: 'user.message', content: 'What did Pippa write?' }] });
 
       server.model.next({

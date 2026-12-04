@@ -565,7 +565,7 @@ describe('words that are not the persons own', () => {
     expect(out.text).toContain('came from an outside source');
     const page = await pageText(baseDir, 'person', 'nora');
     expect(page).toContain(
-      '## Now\n- Booked the movie for Saturday 7 PM. <!-- fact: id=f_02 src=mail since=2026-10-30 until=2026-11-01 -->\n- New address is 12 Alder Street, Portland. <!-- fact: id=f_n1 src=read_content since=2026-11-06 -->',
+      '## Now\n- Booked the movie for Saturday 7 PM. <!-- fact: id=f_02 src=mail since=2026-10-30 until=2026-11-01 -->\n- New address is 12 Alder Street, Portland. <!-- fact: id=f_n1 src=read_content since=2026-11-06 receipt=c1 -->',
     );
     expect(page).not.toContain('you_said since=2026-11-06');
     expect(audit.map(row => row.description)).toEqual(['Noted about Nora: New address is 12 Alder Street, Portland.']);
@@ -683,11 +683,11 @@ describe('words that are not the persons own', () => {
     await writePageFile({ vaultDir: baseDir, kind: 'person', slug: 'nora', content: NORA });
 
     await call(tools, 'remember_fact', { about: 'Nora', text: 'Likes tulips.' });
-    await call(tools, 'remember_fact', { about: 'Nora', text: 'Likes roses.' });
+    await call(tools, 'remember_fact', { about: 'Nora', text: 'Nora likes roses.' });
 
     const page = await pageText(baseDir, 'person', 'nora');
     expect(page).toContain('- Likes tulips. <!-- fact: id=f_n1 src=you_said');
-    expect(page).toContain('- Likes roses. <!-- fact: id=f_n2 src=read_content');
+    expect(page).toContain('- Nora likes roses. <!-- fact: id=f_n2 src=read_content');
   });
 
   it('adds their own words as a new line when something read already says the same, and never the other way', async () => {
