@@ -24,6 +24,16 @@
 - Text a person reads (installer output, app UI, error messages, docs) MUST use plain words a non-technical person understands, one idea per sentence, with no unexplained jargon; every error MUST say the one thing to do next.
 - UI styles MUST use `rem` for lengths (not `px`); assume **1rem = 16px**. Prefer Tailwind spacing/type scale utilities when they fit. Exceptions: `0px` in `calc()`/`env()` fallbacks, existing media-query breakpoints, and canvas/measurement APIs that require CSS pixels.
 
+## Reviewing changes
+
+Apply these checks to the behavior the change touches.
+
+- **Decision ownership.** Trace the path from input to observable result. Identify who decides, who records the decision and who acts on it. Recheck permissions and preconditions at dispatch. Refuse dispatch if permission was revoked or the owner changed. A different action, payload or destination requires its own approval. Apply the same rule to pending work restored after an upgrade.
+- **Module boundaries.** Keep leaf components independent of the registry that assembles them. Check new runtime imports for cycles. Split a large function where a decision or state transition has its own inputs, result and tests. For a new abstraction, name the caller and the responsibility it takes over. Remove superseded paths once supported callers and persisted data are accounted for.
+- **Failure and recovery.** Preserve the difference between missing data, a partial read and a failed read. Trace what is stored, shown or sent if execution stops between steps. Where retry or concurrent execution is possible, verify that the same action cannot take effect twice.
+- **Contracts and trust.** Trace changed fields and allowed values from their canonical schema through storage, API and UI. Check how an older reader handles an unfamiliar value. Check owner scope where data is read or changed. Validate external input at the boundary and verify that prompts, logs and errors expose only data intended for that audience.
+- **Evidence.** For a bug fix, reproduce the old behavior and exercise the correction through the closest ordinary entry point. Assert the visible result or durable effect. For a refusal, verify that the side effect did not happen. For a coverage report, compare the results with the cases selected before the run so missing work cannot count as a pass.
+
 ## Code comments
 
 - Comments MUST explain intent, trade-offs, or constraints and remain brief; they MUST NOT restate the code, include issue-tracker IDs, or use `{@link …}` / deep cross-links.
