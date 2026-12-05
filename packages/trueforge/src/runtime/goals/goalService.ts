@@ -291,25 +291,62 @@ const COVERAGE_CURRENCY_WORD_PATTERN = [...COVERAGE_CURRENCY_WORDS.keys()]
   .sort((a, b) => b.length - a.length)
   .join('|');
 
-/** A currency marker: a symbol, a letter code, or a currency word. */
-const COVERAGE_CURRENCY_MARKER = String.raw`(?:\p{Sc}|(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b)`;
+/**
+ * Words that qualify a currency word and name a different currency than the
+ * word alone: "Canadian dollars" are Canadian dollars, not US dollars.
+ * Each phrase maps to the currency it names.
+ */
+const COVERAGE_CURRENCY_QUALIFIERS = new Map<string, string>([
+  ['canadian', 'cad'],
+  ['australian', 'aud'],
+  ['new zealand', 'nzd'],
+  ['hong kong', 'hkd'],
+  ['singapore', 'sgd'],
+  ['swiss', 'chf'],
+  ['british', 'gbp'],
+  ['japanese', 'jpy'],
+  ['chinese', 'cny'],
+  ['indian', 'inr'],
+  ['russian', 'rub'],
+  ['south african', 'zar'],
+  ['brazilian', 'brl'],
+  ['mexican', 'mxn'],
+  ['korean', 'krw'],
+  ['israeli', 'ils'],
+]);
 
-/** A complete number: thousands groups when present, and any decimal part. */
-const COVERAGE_NUMBER_PATTERN = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+const COVERAGE_CURRENCY_QUALIFIER_PATTERN = [...COVERAGE_CURRENCY_QUALIFIERS.keys()]
+  .sort((a, b) => b.length - a.length)
+  .join('|');
+
+/** A currency marker: a symbol, a letter code, a currency word, or a qualified currency word. */
+const COVERAGE_CURRENCY_MARKER = String.raw`(?:\p{Sc}|(?:${COVERAGE_CURRENCY_QUALIFIER_PATTERN})\s+(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b|(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b)`;
+
+/**
+ * A complete number: thousands groups when present, a decimal comma with
+ * one or two digits after it ("50,75" is one amount, fifty and seventy
+ * five hundredths), and any decimal part. A number may also carry no digit
+ * before its decimal point (".50" is fifty hundredths).
+ */
+const COVERAGE_NUMBER_PATTERN = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+,\d{1,2}(?!\d)|\d+(?:\.\d+)?|\.\d+`;
+
+/** A sign character: the ASCII hyphen, U+2212 MINUS SIGN, or U+2013 EN DASH. */
+const COVERAGE_SIGN_PATTERN = String.raw`[-−–]`;
 
 /**
  * One amount as it appears in a text: an optional sign, up to two currency
  * markers, a complete number, and an optional currency marker after the
- * number. The sign is the word "minus" or a hyphen standing in front of the
+ * number. The sign is the word "minus" or "negative", glued to the amount
+ * or standing in front of it, or a sign character standing in front of the
  * amount, before the digits, before or after a currency marker, inside
- * brackets, or with a space after it ("minus $50", "-50", "-$50", "$-50",
- * "(-50)", "- 50"). A hyphen right after a letter or a digit joins a
- * compound word or a range, so it is not a sign, and neither is a spaced
- * hyphen after a number, however many spaces intervene, which reads as a
- * range or a subtraction ("50 - 60").
+ * brackets, or with a space after it ("minus $50", "minus$50",
+ * "negative $50", "-50", "-$50", "$-50", "(-50)", "- 50"). A hyphen right
+ * after a letter or a digit joins a compound word or a range, so it is not
+ * a sign, and neither is a spaced hyphen after a number, however many
+ * spaces intervene, which reads as a range or a subtraction ("50 - 60").
  */
 const COVERAGE_AMOUNT_PATTERN = new RegExp(
-  String.raw`(?<![a-z0-9])(?:(?:(?<!\d\s*)\bminus\s+|(?<![a-z0-9])(?<!\d\s*)-\s*)(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|\p{Sc}\s*(?:(?<![a-z0-9])(?<!\d\s*)-\s*)?(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_NUMBER_PATTERN}))(?:\s*${COVERAGE_CURRENCY_MARKER})?`,
+  String.raw`(?<![a-z0-9])(?:(?:(?<!\d\s*)\b(?:minus|negative)\s*|(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|\p{Sc}\s*(?:(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)?(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_NUMBER_PATTERN}))(?:\s*${COVERAGE_CURRENCY_MARKER})?`,
   'gu',
 );
 
@@ -327,6 +364,14 @@ type CoverageToken =
 
 /** The currency a piece of an amount spelling names, from its symbol or its word. */
 function coverageCurrency(text: string): string | null {
+  // A qualifier names the currency ahead of any word it qualifies, so it
+  // is checked first: "Canadian dollars" is CAD, not the USD "dollars"
+  // alone would name.
+  for (const [qualifier, currency] of COVERAGE_CURRENCY_QUALIFIERS) {
+    if (new RegExp(String.raw`\b${qualifier}\b`).test(text)) {
+      return currency;
+    }
+  }
   for (const char of text) {
     const named = COVERAGE_CURRENCY_SYMBOLS.get(char);
     if (named !== undefined) {
@@ -354,13 +399,16 @@ function coverageAmount(match: string): CoverageToken {
   }
   const before = text.slice(0, numberMatch.index);
   const after = text.slice(numberMatch.index + numberMatch[0].length);
-  const plain = numberMatch[0].replace(/,/g, '');
+  // Thousands commas are grouping and drop out; a decimal comma is the
+  // decimal point of its amount and becomes one.
+  const raw = numberMatch[0];
+  const plain = /^\d+,\d{1,2}$/.test(raw) ? raw.replace(',', '.') : raw.replace(/,/g, '');
   const [wholeRaw, fractionRaw] = plain.split('.');
-  const whole = (wholeRaw ?? '0').replace(/^0+(?=\d)/, '');
+  const whole = (wholeRaw === undefined || wholeRaw === '' ? '0' : wholeRaw).replace(/^0+(?=\d)/, '');
   const fraction = (fractionRaw ?? '').replace(/0+$/, '');
   return {
     kind: 'amount',
-    negative: before.includes('-') || /\bminus\b/.test(before),
+    negative: /[-−–]/.test(before) || /\b(?:minus|negative)\b/.test(before),
     value: fraction === '' ? whole : `${whole}.${fraction}`,
     currency: coverageCurrency(before) ?? coverageCurrency(after),
   };

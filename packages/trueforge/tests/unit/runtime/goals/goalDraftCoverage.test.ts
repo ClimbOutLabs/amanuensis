@@ -277,4 +277,92 @@ describe('coverage matching', () => {
     );
     expect(steps.map(step => step.description)).toEqual(['Fee charge recorded']);
   });
+
+  // The sign of an amount binds in the word spellings too, not only in
+  // "minus" with a space after it: the word "negative" states the negative
+  // amount, and "minus" glued to the amount states it just as the spaced
+  // word does. Each step below states the negative of its criterion, so the
+  // criterion is appended.
+  const SIGNED_WORDS: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay $50', step: 'Pay negative $50' },
+    { criterion: 'Pay $50', step: 'Pay minus$50' },
+  ];
+  for (const { criterion, step } of SIGNED_WORDS) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // A sign written with a non-ASCII dash folds as a sign, as the ASCII
+  // hyphen already does: U+2212 MINUS SIGN and U+2013 EN DASH each state
+  // the negative of the criterion, so the criterion is appended.
+  const SIGNED_DASHES: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay 50', step: 'Pay −50' },
+    { criterion: 'Pay 50', step: 'Pay –50' },
+  ];
+  for (const { criterion, step } of SIGNED_DASHES) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // An amount written with no digit before the decimal point is worth its
+  // fraction alone: "$.50", "-.50" and "-$.50" are fifty cents, so none of
+  // them carries a $50 criterion, and a fifty cent criterion is carried by
+  // "$.50" but not by "$50".
+  const LEADING_DECIMAL: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay $50', step: 'Pay $.50' },
+    { criterion: 'Pay $50', step: 'Pay -.50' },
+    { criterion: 'Pay $50', step: 'Pay -$.50' },
+    { criterion: 'Pay $.50', step: 'Pay $50' },
+  ];
+  for (const { criterion, step } of LEADING_DECIMAL) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  it('keeps a step of $.50 as the carrier of a $.50 criterion', async () => {
+    const steps = await draftSteps(['Pay $.50'], [{ description: 'Pay $.50', acceptance_criteria: '' }]);
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay $.50']);
+  });
+
+  // A decimal comma makes one amount: "50,75 euros" is fifty euros and
+  // seventy five cents, a different amount from both "$50" and "50 euros",
+  // so either criterion is appended, while a step restating the amount
+  // exactly carries its criterion.
+  const DECIMAL_COMMA: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay $50', step: 'Pay 50,75 euros' },
+    { criterion: 'Pay 50 euros', step: 'Pay 50,75 euros' },
+  ];
+  for (const { criterion, step } of DECIMAL_COMMA) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  it('keeps a step of 50,75 euros as the carrier of a 50,75 euros criterion', async () => {
+    const steps = await draftSteps(['Pay 50,75 euros'], [{ description: 'Pay 50,75 euros', acceptance_criteria: '' }]);
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay 50,75 euros']);
+  });
+
+  // A qualified dollar currency is its own currency: "50 Canadian dollars"
+  // is fifty Canadian dollars, not fifty US dollars, so it does not carry
+  // a $50 criterion, while a step restating it exactly carries its own.
+  it('appends "Pay $50" when the only step is "Pay 50 Canadian dollars"', async () => {
+    const steps = await draftSteps(['Pay $50'], [{ description: 'Pay 50 Canadian dollars', acceptance_criteria: '' }]);
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay 50 Canadian dollars', 'Pay $50']);
+  });
+
+  it('keeps a step of 50 Canadian dollars as the carrier of its own criterion', async () => {
+    const steps = await draftSteps(
+      ['Pay 50 Canadian dollars'],
+      [{ description: 'Pay 50 Canadian dollars', acceptance_criteria: '' }],
+    );
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay 50 Canadian dollars']);
+  });
 });
