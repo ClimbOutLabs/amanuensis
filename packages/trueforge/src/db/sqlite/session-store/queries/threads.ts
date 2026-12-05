@@ -11,6 +11,7 @@ import type {
 import { TurnAnswerConflictError } from '@truefoundry/trueforge-core/agent-session/store/SessionStoreErrors';
 import {
   findFinalAnswerEvent,
+  requireContextAgreesWithFinalAnswer,
   requireSingleFinalAnswerEvent,
   turnEventsEqual,
 } from '@truefoundry/trueforge-core/agent-session/store/threadAnswerCommit';
@@ -414,6 +415,10 @@ export async function overwriteThreadContext(db: Kysely<Database>, input: Overwr
  */
 export async function commitThreadAnswer(db: Kysely<Database>, input: CommitThreadAnswerInput): Promise<void> {
   const incoming = requireSingleFinalAnswerEvent(input.events, {
+    turn_id: input.turn_id,
+    thread_id: input.thread_id,
+  });
+  requireContextAgreesWithFinalAnswer(input.context, incoming, {
     turn_id: input.turn_id,
     thread_id: input.thread_id,
   });

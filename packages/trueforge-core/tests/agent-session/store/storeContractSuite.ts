@@ -4376,6 +4376,134 @@ export function runStoreContractSuite<
       expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
     });
 
+    it('rejects a commit whose context carries two assistant answers beside one final event and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      // The events carry one final, but the stored context carries two
+      // assistant answers. Read back, the turn would hold both answers, so
+      // the context and the accepted answer disagree and the whole commit
+      // is refused: neither answer message and no event is stored.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [
+            { role: 'assistant', content: 'the accepted answer' },
+            { role: 'assistant', content: 'a second answer in the stored context' },
+          ],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [answer],
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+
+      // The refused commit left nothing behind, so a commit whose context
+      // agrees with its answer still lands as the one accepted answer.
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a commit whose stored context answer differs from its final event and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      await expect(
+        commit(store, { turnId: 'turn-1', answer, contextText: 'different words in the stored context' }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+    });
+
+    it('rejects a commit whose stored context answer carries tool calls and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      // A stored message carrying tool calls is an intermediate step, not
+      // the final answer the events carry, so the two disagree.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [
+            {
+              role: 'assistant',
+              content: 'the accepted answer',
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: { name: 'lookup', arguments: '{}' },
+                  tool_info: {
+                    type: 'truefoundry-system',
+                    mcp_server_id: '',
+                    mcp_server_name: '',
+                    original_tool_name: 'lookup',
+                  },
+                },
+              ],
+            },
+          ],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [answer],
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+    });
+
+    it('stores tool messages riding beside the accepted answer as they are', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      // Tool messages are not answers, so they do not count against the one
+      // accepted answer: the commit lands and every message is read back.
+      await store.commitThreadAnswer({
+        session_id: sessionId,
+        turn_id: 'turn-1',
+        thread_id: MAIN_THREAD_ID,
+        context: [
+          { role: 'tool', tool_call_id: 'call-1', content: 'the tool result' },
+          { role: 'assistant', content: 'the accepted answer' },
+        ],
+        current_context_usage: null,
+        completion: null,
+        tool_call_memo: undefined,
+        task_state: undefined,
+        events: [answer],
+      });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'tool', tool_call_id: 'call-1', content: 'the tool result' },
+        { role: 'assistant', content: 'the accepted answer' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
     it('rejects a competing final and leaves the accepted answer intact', async () => {
       const store = createStore();
       await seedSession(store);

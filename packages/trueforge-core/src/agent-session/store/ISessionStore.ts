@@ -911,6 +911,15 @@ export interface ISessionStore<
    * - A single commit whose events carry more than one final model message
    *   for the thread is rejected with SessionStoreInvariantError and writes
    *   nothing: one commit accepts exactly one answer, never a batch of them.
+   * - The stored context in the same commit must agree with that answer: it
+   *   may carry at most one assistant answer message, and when it carries
+   *   one, that message must be the accepted answer (same content, and no
+   *   tool calls, since a message with tool calls is an intermediate step).
+   *   A commit whose context carries two assistant answers, or one that
+   *   differs from the answer event, is rejected with
+   *   SessionStoreInvariantError and writes nothing. Other messages in the
+   *   context, such as tool results, are not answers and are stored as
+   *   they are.
    * - A first commit for a missing turn is rejected as not found, and for a
    *   turn that is no longer running as not running, under the same
    *   concurrency control as the write itself, never as a racy read-then-write
