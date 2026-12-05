@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { ToolOutputScreenDecision } from '../../schemas/toolOutputScreen';
 import { isRecipientPolicyDenial } from '../email/mailConnector/recipientRefusal';
+import { storedMailCardStep } from '../email/mailConnector/storedMailCard';
 import {
   ImplementationPlanAdmissionBlockedError,
   StructuredEditPreconditionBlockedError,
@@ -1255,6 +1256,29 @@ interface ToolCallExecutionOutcome {
   admissionProvenance: ToolAdmissionProvenance;
 }
 
+/**
+ * The mail step context for a card stored before the step stamp existed, settled from the stored
+ * record alone. Only an approved card is settled this way: an unapproved call is classified
+ * afresh by the tool set and shows its own card. A record that cannot establish what its card
+ * presented is marked unknown, so dispatch asks afresh instead of reading the current draft state.
+ */
+function storedMailCardContext(input: {
+  toolCall: InternalEnrichedToolCall;
+  approved: boolean;
+}): { mail_step: 'keep' | 'send'; mail_draft_backed: boolean } | { mail_step_unknown: true } | Record<string, never> {
+  if (!input.approved) {
+    return {};
+  }
+  const stored = storedMailCardStep(input.toolCall.tool_info);
+  if (stored === undefined) {
+    return {};
+  }
+  if (stored === 'unknown') {
+    return { mail_step_unknown: true };
+  }
+  return { mail_step: stored.mail_step, mail_draft_backed: stored.mail_draft_backed };
+}
+
 function admissionForCall(input: {
   toolCallId: string;
   approvalDecisions: ReadonlyMap<string, ApprovalDecision>;
@@ -2044,7 +2068,10 @@ export async function executeToolCalls({
               ? {}
               : { browser_element_precondition: toolCall.tool_info.browser_element }),
             ...(toolCall.tool_info.mail_step === undefined
-              ? {}
+              ? storedMailCardContext({
+                  toolCall,
+                  approved: approvalDecisions.get(toolCall.id)?.status === 'allow',
+                })
               : {
                   mail_step: toolCall.tool_info.mail_step,
                   mail_draft_backed: toolCall.tool_info.mail_draft_backed === true,

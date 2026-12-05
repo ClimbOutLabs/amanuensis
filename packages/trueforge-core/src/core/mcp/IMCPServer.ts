@@ -45,6 +45,12 @@ export interface ToolInvocationContext {
   /** True when that card presented a send backed by an approved draft; the send must use the draft up, and must not go out without it. */
   mail_draft_backed?: boolean | undefined;
   /**
+   * True when the approved card was stored before mail_step existed and its own record cannot
+   * establish what it presented. Dispatch must not settle such a card from the current draft
+   * state: it sends nothing and asks afresh instead.
+   */
+  mail_step_unknown?: boolean | undefined;
+  /**
    * the turn's abort signal. Tools with bounded multi-phase work (e.g.
    * run_code's explicit image-provisioning step) observe it so a cancelled
    * turn stops the underlying operation instead of running detached.

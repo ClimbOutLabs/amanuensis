@@ -211,6 +211,10 @@ const FORWARD_KEPT_AS_DRAFT =
 const DRAFT_ALREADY_USED =
   'Not sent: the draft backing this send was already used by another send of the same message. Ask the person before sending it again.';
 
+/** What the model is told when an approved card predates the step stamp and its record cannot say what it presented. */
+const STALE_MAIL_CARD =
+  'Not sent: the card for this message was saved by an earlier version of Aman, and it does not say whether the send was backed by the draft the person approved. Ask the person again; a new card will show the send as it stands now.';
+
 function autoDenyMessage(decision: TierDecision): string {
   switch (decision.auto_deny) {
     case 'offline_mode':
@@ -457,6 +461,11 @@ export class ToolSet implements IToolSet {
     }
 
     const mailDraft = await this.mailDraftFor({ params, context });
+    if (mailDraft?.step === 'ask_again') {
+      // The approved card predates the step stamp and its record cannot say what it presented, so
+      // nothing is dispatched on it: a fresh attempt classifies afresh and shows a new card.
+      return toolResultResponse({ text: JSON.stringify({ error: STALE_MAIL_CARD }), isError: true });
+    }
     if (mailDraft?.step === 'keep') {
       // The card the person just approved was the draft of a forward: nothing is sent on this call.
       await mailDraft.drafts.add(mailDraft.draft);
@@ -743,16 +752,18 @@ export class ToolSet implements IToolSet {
    * approved as a draft, and `send` a message being sent. When the call carries the step its
    * approval card presented, that step governs: a card that showed a draft stays a draft, and a
    * card that showed a send backed by a draft stays backed by it, whatever the draft state has
-   * done since the card was shown. A call with no card step to carry is read from the draft state
-   * as it stands: a send is backed by a draft only when a draft record for its key is on file,
-   * and a send with none goes on its own approval card.
+   * done since the card was shown. A card stored before the step stamp existed carries the step
+   * its own record establishes, settled by the caller from that record; when the record cannot
+   * establish it, the call is `ask_again` and nothing is dispatched on it. A call with no card
+   * step to carry is read from the draft state as it stands: a send is backed by a draft only
+   * when a draft record for its key is on file, and a send with none goes on its own approval card.
    */
   private async mailDraftFor(input: {
     params: CallToolRequest['params'];
     context: ToolInvocationContext | undefined;
   }): Promise<
     | {
-        step: 'save' | 'keep' | 'send';
+        step: 'save' | 'keep' | 'send' | 'ask_again';
         draft: ApprovedMailDraft;
         drafts: SentinelHostContext['services']['mail_approved_drafts'];
         draft_backed: boolean;
@@ -784,6 +795,9 @@ export class ToolSet implements IToolSet {
         drafts,
         draft_backed: context.mail_step === 'send' && context.mail_draft_backed === true,
       };
+    }
+    if (context?.mail_step_unknown === true) {
+      return { step: 'ask_again', draft, drafts, draft_backed: false };
     }
     const draft_backed = await drafts.has(draft);
     // Only a forward has no draft tool, so only a forward with no draft on file is kept as one.
