@@ -35,9 +35,10 @@ afterEach(async () => {
 function build({
   keepsNothing = false,
   maxPageTokens = 1500,
-}: { keepsNothing?: boolean; maxPageTokens?: number } = {}) {
+  said = 'Tell me about Nora.',
+}: { keepsNothing?: boolean; maxPageTokens?: number; said?: string } = {}) {
   const watch = new TurnReadWatch();
-  watch.observe([{ role: 'user', content: 'Tell me about Nora.' }]);
+  watch.observe([{ role: 'user', content: said }]);
   const tools = new MemoryPagesToolSet({
     vaultDir,
     runner: execFileRunner,
@@ -348,7 +349,7 @@ describe('read_page', () => {
   });
 
   it('leaves the turn untouched for a page with only the person’s own lines, and a later remember call still works', async () => {
-    const { tools, watch } = build();
+    const { tools, watch } = build({ said: 'Tell me about Nora. Nora likes tulips.' });
     await writePageFile({
       vaultDir,
       kind: 'person',
