@@ -157,12 +157,14 @@ function scriptedSidecar({
   accountList,
   known = () => ['default'],
   draftResult = () => text({ ok: true, draft_id: 'draft-1' }),
+  sendResult,
   mailboxListFails = false,
 }: {
   accountList: () => CallToolResult;
   mailboxListFails?: boolean;
   known?: () => readonly string[];
   draftResult?: () => CallToolResult;
+  sendResult?: () => CallToolResult;
 }) {
   const calls: Record<string, unknown>[] = [];
   const callTool = (params: CallToolRequest['params']): Promise<CallToolResult> => {
@@ -192,7 +194,9 @@ function scriptedSidecar({
       return Promise.resolve({ content: [{ type: 'text', text: 'Successfully marked 1 email(s) as read' }] });
     }
     if (params.name === 'send_email') {
-      return Promise.resolve({ content: [{ type: 'text', text: 'Email sent successfully to the recipients' }] });
+      return Promise.resolve(
+        sendResult?.() ?? { content: [{ type: 'text', text: 'Email sent successfully to the recipients' }] },
+      );
     }
     if (params.name === 'save_draft') {
       return Promise.resolve(draftResult());
@@ -548,6 +552,11 @@ describe('Email connector drafts', () => {
     expect(draft?.description).toContain('an approval card shown to the person');
     expect(draft?.description).toContain('a draft with no recipient is refused');
     expect(draft?.description ?? '').not.toContain('allowlist');
+    expect(draft?.description).toContain('Nothing is sent');
+    expect(draft?.description).toContain('a message can also be sent without one');
+    const send = listed.result.tools.find(tool => tool.name === 'send_email');
+    expect(send?.description).toContain('No draft is needed first');
+    expect(send?.description).toContain('exactly as shown on the card');
   });
 
   it('answers the sidecar recipient refusal in plain words, naming the card as the route', async () => {
@@ -857,11 +866,11 @@ describe('Email connector folders', () => {
   });
 });
 
-describe('an Email message is a draft the person approved before it is sent', () => {
+describe('an Email send stands on its own card, separate from any draft', () => {
   const MESSAGE = { recipients: ['friend@example.com'], subject: 'Hi', body: 'See you Saturday.' };
 
   async function toolSetWithDrafts(): Promise<IToolSet> {
-    // A record of its own, so nothing counts as approved until a draft is saved here.
+    // A record of its own, so no draft is on file until one is saved here.
     return emailToolSet(
       makeResolver(new MailAccountDirectory()),
       'chat-1',
@@ -872,20 +881,20 @@ describe('an Email message is a draft the person approved before it is sent', ()
   const sent = (sidecar: ReturnType<typeof scriptedSidecar>) =>
     sidecar.calls.filter(call => call['tool'] === 'send_email');
 
-  it('refuses a send with no draft, even when it comes with an approval, and sends nothing', async () => {
+  it('holds a send with no draft for approval, sends nothing unapproved, then sends once approved', async () => {
     const sidecar = scriptedSidecar({ accountList: oneAccount });
     const toolSet = await toolSetWithDrafts();
 
-    const { text: said, isError } = resultText(
-      await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED),
-    );
-
-    expect(isError).toBe(true);
-    expect(said).toContain('save_draft');
+    const unapproved = await toolSet.callTool({ name: 'send_email', arguments: MESSAGE });
+    expect(unapproved).toHaveProperty('approvalRequired');
     expect(sent(sidecar)).toEqual([]);
+
+    const { isError } = resultText(await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED));
+    expect(isError).toBe(false);
+    expect(sent(sidecar)).toHaveLength(1);
   });
 
-  it('sends the message once its draft was approved and saved, and only once', async () => {
+  it('saving a draft alone sends nothing, and a later send backed by that draft goes out once', async () => {
     const sidecar = scriptedSidecar({ accountList: oneAccount });
     const toolSet = await toolSetWithDrafts();
 
@@ -894,14 +903,9 @@ describe('an Email message is a draft the person approved before it is sent', ()
 
     await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED);
     expect(sent(sidecar)).toHaveLength(1);
-
-    // The draft went out, so the same message needs a new draft before it can go again.
-    const again = resultText(await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED));
-    expect(again.isError).toBe(true);
-    expect(sent(sidecar)).toHaveLength(1);
   });
 
-  it('sends once when the same send is approved twice at the same moment, and tells the other to save a draft', async () => {
+  it('sends once when the same draft-backed send is approved twice at the same moment', async () => {
     const sidecar = scriptedSidecar({ accountList: oneAccount });
     const toolSet = await toolSetWithDrafts();
     await toolSet.callTool({ name: 'save_draft', arguments: MESSAGE }, APPROVED);
@@ -914,15 +918,11 @@ describe('an Email message is a draft the person approved before it is sent', ()
     expect(sent(sidecar)).toHaveLength(1);
     const refused = both.map(resultText).filter(result => result.isError);
     expect(refused).toHaveLength(1);
-    expect(refused[0]?.text).toContain('save_draft');
+    expect(refused[0]?.text).toContain('already used');
     expect(refused[0]?.text).not.toContain('kept as a draft');
-    // The refused send put nothing back: the message still needs a new draft.
-    const again = resultText(await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED));
-    expect(again.isError).toBe(true);
-    expect(sent(sidecar)).toHaveLength(1);
   });
 
-  it('refuses a send whose text differs from the approved draft, and sends nothing', async () => {
+  it('sends a message whose text differs from a saved draft, as its own send, once that send is approved', async () => {
     const sidecar = scriptedSidecar({ accountList: oneAccount });
     const toolSet = await toolSetWithDrafts();
 
@@ -931,11 +931,12 @@ describe('an Email message is a draft the person approved before it is sent', ()
       await toolSet.callTool({ name: 'send_email', arguments: { ...MESSAGE, body: 'See you Sunday.' } }, APPROVED),
     );
 
-    expect(changed.isError).toBe(true);
-    expect(sent(sidecar)).toEqual([]);
+    expect(changed.isError).toBe(false);
+    expect(sent(sidecar)).toHaveLength(1);
+    expect(sent(sidecar)[0]?.['body']).toBe('See you Sunday.');
   });
 
-  it('does not count a draft that failed to save', async () => {
+  it('a draft that failed to save leaves no record, and the send still goes on its own approval', async () => {
     const sidecar = scriptedSidecar({
       accountList: oneAccount,
       draftResult: () => text('Error executing tool save_draft: the mail server did not answer', true),
@@ -945,7 +946,28 @@ describe('an Email message is a draft the person approved before it is sent', ()
     await toolSet.callTool({ name: 'save_draft', arguments: MESSAGE }, APPROVED);
     const send = resultText(await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED));
 
-    expect(send.isError).toBe(true);
-    expect(sent(sidecar)).toEqual([]);
+    expect(send.isError).toBe(false);
+    expect(sent(sidecar)).toHaveLength(1);
+  });
+
+  it('a failed send backed by a draft gives the draft back, so the same send can go once it works', async () => {
+    let sendFails = true;
+    const sidecar = scriptedSidecar({
+      accountList: oneAccount,
+      sendResult: () =>
+        sendFails
+          ? text('Error executing tool send_email: the mail server did not answer', true)
+          : { content: [{ type: 'text', text: 'Email sent successfully to the recipients' }] },
+    });
+    const toolSet = await toolSetWithDrafts();
+    await toolSet.callTool({ name: 'save_draft', arguments: MESSAGE }, APPROVED);
+
+    const first = resultText(await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED));
+    expect(first.isError).toBe(true);
+
+    sendFails = false;
+    const second = resultText(await toolSet.callTool({ name: 'send_email', arguments: MESSAGE }, APPROVED));
+    expect(second.isError).toBe(false);
+    expect(sent(sidecar)).toHaveLength(2);
   });
 });

@@ -55,8 +55,8 @@ const PROVIDER_FAILURE =
 const DRAFT_RECIPIENT_NOTE =
   'Recipients the person named must stay on the call: a recipient who is not on the Email list is handled by an approval card shown to the person, and a draft with no recipient is refused. Never leave recipients off to get past a refusal.';
 const DRAFT_FIRST_NOTE =
-  'Every new email starts here. The person is shown the draft and approves it. Nothing is sent. To send it, wait until the person asks, then call send_email with exactly the same recipients, subject and body.';
-const SEND_NOTE = `Sends only a draft the person already approved. Save the message with ${MAIL_DRAFT_TOOL_NAME} first; a send with no approved draft, or one that differs from it, is refused. To change the message, save a new draft.`;
+  'Saves a draft for the person to approve. Nothing is sent. Saving a draft is its own step: a message can also be sent without one, by calling send_email, which asks the person on its own card first.';
+const SEND_NOTE = `Sends this message once the person approves it on the send card. No draft is needed first. The send goes out exactly as shown on the card. To save it instead without sending, call ${MAIL_DRAFT_TOOL_NAME}.`;
 const FORWARD_NOTE =
   'A forward takes two calls. The first shows the person the forward as a draft and sends nothing. When the person asks for it to be sent, call this again with exactly the same arguments.';
 const RECENT_WINDOW_NOTE = `With no since date, this looks at the ${String(RECENT_WINDOW_DAYS)} days up to before (or up to now), then ${String(WIDER_WINDOW_DAYS)} days if fewer messages than asked for come back. Results are newest first within that window. Set since to look further back. A since or before with no time zone offset is read in the user's time zone.`;
