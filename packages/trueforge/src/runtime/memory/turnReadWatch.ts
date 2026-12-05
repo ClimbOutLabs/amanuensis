@@ -20,42 +20,6 @@ const ReadReceiptSchema = z.object({
 });
 
 /**
- * Words that make a short reply a confirmation of the words just put to the person. A direct instruction
- * to save or keep those words confirms them the same way. A reply with none of these confirms nothing.
- */
-const CONFIRMING_WORDS: ReadonlySet<string> = new Set([
-  'yes',
-  'yeah',
-  'yep',
-  'sure',
-  'ok',
-  'okay',
-  'correct',
-  'agreed',
-  'please',
-  'definitely',
-  'absolutely',
-  'save',
-  'keep',
-]);
-
-/** Words that make a short reply a refusal. Any one of them defeats a confirmation, however it is phrased. */
-const REFUSING_WORDS: ReadonlySet<string> = new Set([
-  'no',
-  'nope',
-  'not',
-  'never',
-  'don',
-  'forget',
-  'stop',
-  'wrong',
-  'cancel',
-  'neither',
-  'none',
-  'nothing',
-]);
-
-/**
  * Whether a container holds the claim as one whole line, or as one whole sentence of a line. A leading list
  * dash is not part of the words, so a line shown with its dash still counts.
  */
@@ -87,17 +51,20 @@ const ShownToolTextSchema = z.object({
 /**
  * The text a tool message put before the model: the result inside its response envelope, or the plain
  * text itself when the message carries no envelope. A response envelope that did not run cleanly, or
- * whose result is not text, put no readable words before the model and yields nothing.
+ * whose result is not text, put no readable words before the model and yields nothing. A plain message
+ * that reports an error is a failed read, not a read: its words ground nothing, however they are phrased
+ * after the error. A plain message carries no success signal of its own, so it can ground words but can
+ * never earn the receipt that only a host-verified read earns.
  */
 function shownToolText(content: string): string | undefined {
   let decoded: unknown;
   try {
     decoded = JSON.parse(content);
   } catch {
-    return content;
+    return content.trimStart().startsWith('Error') ? undefined : content;
   }
   if (typeof decoded !== 'object' || decoded === null || !('schema_version' in decoded)) {
-    return content;
+    return content.trimStart().startsWith('Error') ? undefined : content;
   }
   if (decoded.schema_version !== EventType.TOOL_RESPONSE_V2) {
     return undefined;
@@ -123,9 +90,8 @@ export class TurnReadWatch {
   #read = true;
   #blockHoldsOutside = false;
   #personText = '';
-  #reads: { id: string; text: string }[] = [];
+  #reads: { id: string; text: string; verified: boolean }[] = [];
   #blockTexts: string[] = [];
-  #previousAssistantText = '';
 
   readonly #results = new Map<string, string>();
   readonly #visible = new Map<string, string>();
@@ -176,30 +142,6 @@ export class TurnReadWatch {
   }
 
   observe(context: readonly ContextMessage[]): void {
-    // The assistant message of the exchange just before the person's latest message: the last assistant
-    // message after the person's previous one. Anything older belongs to an earlier exchange, so this
-    // reply cannot confirm it.
-    let personIndex = -1;
-    let previousPersonIndex = -1;
-    context.forEach((message, index) => {
-      if ('role' in message && message.role === 'user') {
-        previousPersonIndex = personIndex;
-        personIndex = index;
-      }
-    });
-    let previousAssistant = '';
-    context.forEach((message, index) => {
-      if (
-        index > previousPersonIndex &&
-        index < personIndex &&
-        'role' in message &&
-        message.role === 'assistant' &&
-        typeof message.content === 'string'
-      ) {
-        previousAssistant = message.content;
-      }
-    });
-    this.#previousAssistantText = previousAssistant;
     this.#visible.clear();
     for (const message of context) {
       if (!('role' in message) || message.role !== 'tool') {
@@ -238,9 +180,9 @@ export class TurnReadWatch {
         }
       }
     }
-    const reads: { id: string; text: string }[] = [];
+    const reads: { id: string; text: string; verified: boolean }[] = [];
     for (const [id, text] of this.#visible) {
-      reads.push({ id, text });
+      reads.push({ id, text, verified: true });
     }
     for (const message of context) {
       if (!('role' in message) || message.role !== 'tool' || typeof message.content !== 'string') {
@@ -251,7 +193,7 @@ export class TurnReadWatch {
       }
       const text = shownToolText(message.content);
       if (text !== undefined) {
-        reads.push({ id: message.tool_call_id, text });
+        reads.push({ id: message.tool_call_id, text, verified: false });
       }
     }
     this.#reads = reads;
@@ -268,15 +210,18 @@ export class TurnReadWatch {
 
   /**
    * The read that holds these exact words, when one does. The words must be one whole line, or one whole
-   * sentence of a line, of that read, so support rests on the read's own words. A read the host verified
-   * keeps its call as the receipt. A line the memory block showed supports the words without a receipt,
-   * because the block is not a read the turn made.
+   * sentence of a line, of that read, so support rests on the read's own words. Only a read the host
+   * verified, whose own result it matched against the words the model was shown, keeps its call as the
+   * receipt: a call id on its own, on a message with no success signal, earns no receipt. A line the
+   * memory block showed supports the words without a receipt, because the block is not a read the turn
+   * made. Words the assistant itself wrote, in a reply or in a note it kept, are never a read and never
+   * reach this watch as one, so they support nothing here.
    */
   sourceFromRead({ text }: { text: string }): { receipt: string | undefined } | undefined {
     for (const read of this.#reads) {
       if (holdsExactPart({ container: read.text, text })) {
         return {
-          receipt: FactMarkerSchema.shape.receipt.safeParse(read.id).success ? read.id : undefined,
+          receipt: read.verified && FactMarkerSchema.shape.receipt.safeParse(read.id).success ? read.id : undefined,
         };
       }
     }
@@ -289,30 +234,10 @@ export class TurnReadWatch {
   }
 
   /**
-   * Whether the person's short reply confirms these exact words. The words must be one whole line, or one
-   * whole sentence, of the assistant message in the exchange just before, and the reply itself must
-   * confirm them: a few words, at least one of them a confirming word, and no refusing word. A refusal
-   * always wins, and a reply that confirms nothing supports nothing.
-   */
-  personConfirmed({ text }: { text: string }): boolean {
-    if (this.#previousAssistantText === '' || !holdsExactPart({ container: this.#previousAssistantText, text })) {
-      return false;
-    }
-    const words = this.#personText
-      .toLowerCase()
-      .split(/[^\p{L}\p{N}]+/u)
-      .filter(Boolean);
-    return (
-      words.length >= 1 &&
-      words.length <= 5 &&
-      words.some(word => CONFIRMING_WORDS.has(word)) &&
-      !words.some(word => REFUSING_WORDS.has(word))
-    );
-  }
-
-  /**
-   * Notes a memory block shown to the model. The outside lines it held are kept with it, so a claim can
-   * later be grounded in those lines and in nothing else the block merely existing might suggest.
+   * Notes a memory block shown to the model. Only the outside lines the block's caller vouches for as
+   * words read from a source are kept, so a claim can later be grounded in those lines and in nothing
+   * else the block merely existing might suggest. A note the assistant kept is never passed here: it is
+   * the assistant's own words, not something read.
    */
   noteBlock({ holdsOutsideText, readTexts }: { holdsOutsideText: boolean; readTexts?: readonly string[] }): void {
     this.#blockHoldsOutside ||= holdsOutsideText;

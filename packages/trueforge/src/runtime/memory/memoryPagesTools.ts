@@ -531,8 +531,9 @@ export class MemoryPagesToolSet extends LocalToolMCP {
       }
       watch.noteBlock({
         holdsOutsideText: pageHoldsOutsideText(page),
+        // A line Aman worked out is its own wording, not something read, so it grounds nothing.
         readTexts: pageFacts(page)
-          .filter(at => !OWN_WORDS_SOURCES.has(at.fact.marker.src))
+          .filter(at => !OWN_WORDS_SOURCES.has(at.fact.marker.src) && at.fact.marker.src !== 'inferred')
           .map(at => at.fact.text),
       });
       return toolResultResponse({ text: shown });
@@ -626,14 +627,15 @@ export class MemoryPagesToolSet extends LocalToolMCP {
 
   /**
    * The evidence decision remember_fact uses for words that are not the person's own. The words are
-   * supported only by the words themselves having reached the model: a successful read tied to this
-   * subject by its receipt, a read or a shown memory line that holds the exact words, or the exact words
-   * the assistant put in the exchange just before, which the person's short reply confirmed. A read that
-   * merely happened, and words merely shown somewhere in the chat, support nothing. Returns the receipt
-   * to keep on the saved line when a read supplied the words, and through `subjectReceipt` that same
-   * receipt when it also ties the words to this subject, which is what establishes an assignment on its
-   * own. update_fact does not use this decision: it keeps its stricter rule, the person's own sentence
-   * or a receipt tied to the subject.
+   * supported only by the words themselves having reached the model from a source: a successful verified
+   * read tied to this subject by its receipt, or a read or a shown memory line that holds the exact
+   * words. Nothing else supports them: not a read that merely happened, not words the assistant itself
+   * wrote in a reply or a note it kept, and not a short reply of the person's, which never authorizes
+   * any sentence of a preceding assistant message. Returns the receipt to keep on the saved line when a
+   * verified read supplied the words, and through `subjectReceipt` that same receipt when it also ties
+   * the words to this subject, which is what establishes an assignment on its own. update_fact does not
+   * use this decision: it keeps its stricter rule, the person's own sentence or a receipt tied to the
+   * subject.
    */
   #outsideEvidence({ text, subject }: { text: string; subject: string }): {
     supported: boolean;
@@ -649,7 +651,36 @@ export class MemoryPagesToolSet extends LocalToolMCP {
     if (read !== undefined) {
       return { supported: true, receipt: read.receipt, subjectReceipt: undefined };
     }
-    return { supported: watch.personConfirmed({ text }), receipt: undefined, subjectReceipt: undefined };
+    return { supported: false, receipt: undefined, subjectReceipt: undefined };
+  }
+
+  /**
+   * Whether the words that would assign this statement name two pages at once: the person's message or
+   * the statement itself names this page and also names another page in the same breath. Then the
+   * assignment is unresolved, however the caller chose, and nothing is filed on either page.
+   */
+  async #twoPagesNamed({
+    found,
+    text,
+    kind,
+  }: {
+    found: PageRef;
+    text: string;
+    kind: PageKind | undefined;
+  }): Promise<boolean> {
+    const index = await loadAliasIndex({ vaultDir: this.#options.vaultDir, persist: true });
+    const { watch } = this.#options;
+    for (const evidence of [watch.personText, text]) {
+      const matches = matchAliases({ index, text: evidence }).filter(
+        match => kind === undefined || match.kind === kind,
+      );
+      const namesThis = matches.some(match => match.kind === found.kind && match.slug === found.slug);
+      const namesAnother = matches.some(match => match.kind !== found.kind || match.slug !== found.slug);
+      if (namesThis && namesAnother) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -799,6 +830,14 @@ export class MemoryPagesToolSet extends LocalToolMCP {
           : this.#outsideEvidence({ text: text.text, subject: title });
         if (!evidence.supported) {
           return { saved: false, message: NO_OUTSIDE_EVIDENCE_MESSAGE };
+        }
+        if (
+          found !== undefined &&
+          !own &&
+          evidence.subjectReceipt === undefined &&
+          (await this.#twoPagesNamed({ found, text: text.text, kind: input.kind }))
+        ) {
+          return { saved: false, message: NO_ASSIGNMENT_MESSAGE };
         }
         if (
           found !== undefined &&

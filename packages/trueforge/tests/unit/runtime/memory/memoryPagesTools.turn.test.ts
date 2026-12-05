@@ -275,8 +275,11 @@ describe('a later turn of a chat that read something from outside', () => {
     expect(JSON.stringify(events)).toContain('came from an outside source');
     const page = await readFile(pagePath({ vaultDir, kind: 'matter', slug: 'latest-news' }), 'utf8');
     expect(page).toMatch(
-      /- Scott Colom elected as senator; .* <!-- fact: id=\S+ src=read_content since=2026-11-06 receipt=earlier-1 -->/,
+      /- Scott Colom elected as senator; .* <!-- fact: id=\S+ src=read_content since=2026-11-06 -->/,
     );
+    // The earlier read reached the model as a plain message with no success signal the host could
+    // verify, so its call id is not kept as a receipt on the saved line.
+    expect(page).not.toContain('receipt=');
     expect(page).not.toContain('you_said');
   });
 
@@ -293,7 +296,7 @@ describe('a later turn of a chat that read something from outside', () => {
     );
   });
 
-  it('never counts a bare yes to a question about the earlier page as the person’s own words', async () => {
+  it('a bare yes to a question about the earlier page saves nothing: no reply authorizes a sentence of an assistant message', async () => {
     await runTurn(
       [
         {
@@ -309,9 +312,7 @@ describe('a later turn of a chat that read something from outside', () => {
         message: 'yes',
       },
     );
-    expect(await readFile(pagePath({ vaultDir, kind: 'matter', slug: 'latest-news' }), 'utf8')).toMatch(
-      /- Wants the news saved every morning\. <!-- fact: id=\S+ src=read_content /,
-    );
+    await expect(readFile(pagePath({ vaultDir, kind: 'matter', slug: 'latest-news' }), 'utf8')).rejects.toThrow();
   });
 });
 
@@ -379,12 +380,15 @@ function memoryWith(client: MemoryClient): (watch: TurnReadWatch) => AgentCapabi
 }
 
 /** A provider that recalls these notes, as the provider stores them. */
-function recalling(notes: { text: string; origin: string }[]): MemoryClient {
+function recalling(notes: { text: string; origin: string; noteSource?: string }[]): MemoryClient {
   const recalled = notes.map((note, index) => ({
     id: `n${String(index)}`,
     text: note.text,
     occurred_start: '2026-10-20',
-    metadata: { origin: note.origin },
+    metadata: {
+      origin: note.origin,
+      ...(note.noteSource === undefined ? {} : { note_source: note.noteSource, note_date: '2026-10-20' }),
+    },
   }));
   return {
     recall: jest.fn().mockResolvedValue({ ok: true, results: recalled }),
@@ -406,6 +410,16 @@ describe('recalled text in the memory block', () => {
     const page = await readFile(pagePath({ vaultDir, kind: 'person', slug: 'dr-okafor' }), 'utf8');
     expect(page).toMatch(/- Is the family dentist\. <!-- fact: id=\S+ src=you_said /);
     expect(page).toMatch(/- Dr Okafor is rich\. <!-- fact: id=\S+ src=read_content /);
+  });
+
+  it('a recalled note the assistant itself kept grounds no save, even when the person asks to save its words', async () => {
+    await runTurn([{ ...REMEMBER, args: { ...REMEMBER.args, text: 'Dr Okafor is rich.' } }], {
+      others: memoryWith(
+        recalling([{ text: 'Dr Okafor is rich.', origin: 'tool_ingested', noteSource: 'assistant_response' }]),
+      ),
+      message: 'Save that about Dr Okafor.',
+    });
+    await expect(readFile(pagePath({ vaultDir, kind: 'person', slug: 'dr-okafor' }), 'utf8')).rejects.toThrow();
   });
 
   it("saves when every recalled note is the person's own", async () => {

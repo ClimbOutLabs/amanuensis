@@ -565,8 +565,10 @@ describe('words that are not the persons own', () => {
     expect(out.text).toContain('came from an outside source');
     const page = await pageText(baseDir, 'person', 'nora');
     expect(page).toContain(
-      '## Now\n- Booked the movie for Saturday 7 PM. <!-- fact: id=f_02 src=mail since=2026-10-30 until=2026-11-01 -->\n- New address is 12 Alder Street, Portland. <!-- fact: id=f_n1 src=read_content since=2026-11-06 receipt=c1 -->',
+      '## Now\n- Booked the movie for Saturday 7 PM. <!-- fact: id=f_02 src=mail since=2026-10-30 until=2026-11-01 -->\n- New address is 12 Alder Street, Portland. <!-- fact: id=f_n1 src=read_content since=2026-11-06 -->',
     );
+    // The mail reached the model as a plain message the host did not verify, so no receipt is kept.
+    expect(page).not.toContain('receipt=');
     expect(page).not.toContain('you_said since=2026-11-06');
     expect(audit.map(row => row.description)).toEqual(['Noted about Nora: New address is 12 Alder Street, Portland.']);
   });

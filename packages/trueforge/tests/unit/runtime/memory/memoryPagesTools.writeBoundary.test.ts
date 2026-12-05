@@ -1,6 +1,7 @@
 import {
   createSentinelHostContext,
   defaultSentinelServices,
+  EventType,
   execFileRunner,
   type ContextMessage,
 } from '@truefoundry/trueforge-core/core';
@@ -265,29 +266,134 @@ describe('the review attacks on the evidence routes', () => {
     await refused(tools);
   });
 
-  it('(P1) a claim that is a whole sentence of what the turn read is saved, with that read kept as its receipt', async () => {
+  it('(P1) a claim that is a whole sentence of what the turn read is saved, with no receipt for a read the host did not verify', async () => {
     const tools = watched([
       { role: 'user', content: 'Please remember the update about Workshop repair.' },
       { role: 'tool', tool_call_id: 'c1', content: `Lunch is at noon on Friday. ${FEE}` },
     ]);
     const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
     expect(out.isError).toBe(false);
+    const page = await workshopText();
+    expect(page).toContain(`- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 -->`);
+    // The message was plain text with no success signal, so its call id alone earns no receipt.
+    expect(page).not.toContain('receipt=');
+  });
+
+  it('(P1, verified) a claim from a read the host verified is saved with that read kept as its receipt', async () => {
+    const watch = new TurnReadWatch();
+    const id = 'verified-read-1';
+    const raw = `Lunch is at noon on Friday. ${FEE}`;
+    watch.observeResults([
+      {
+        message: { role: 'tool', tool_call_id: id, content: raw },
+        rawContent: raw,
+        disposition: 'executed_ok',
+        failure: false,
+        screen: undefined,
+        images: [],
+        isStructuredContent: false,
+        completedAt: NOW.toISOString(),
+        memoized: false,
+        repeatCount: 1,
+        blockedPrivateFallback: false,
+        repeatedSideEffect: false,
+        verificationReceiptCandidate: undefined,
+        remediation: undefined,
+        admissionProvenance: { source: 'automatic' },
+        toolCallInfo: {
+          type: 'mcp',
+          effect: 'inspect',
+          mcp_server_id: 'workshop',
+          mcp_server_name: 'workshop',
+          original_tool_name: 'read_status',
+        },
+      },
+    ]);
+    watch.observe([
+      { role: 'user', content: 'Please remember the update about Workshop repair.' },
+      {
+        role: 'tool',
+        tool_call_id: id,
+        content: JSON.stringify({
+          schema_version: EventType.TOOL_RESPONSE_V2,
+          outcome: { disposition: 'executed_ok' },
+          result: raw,
+        }),
+      },
+    ]);
+    const tools = build({ watch });
+    const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
+    expect(out.isError).toBe(false);
     expect(await workshopText()).toContain(
-      `- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 receipt=c1 -->`,
+      `- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 receipt=${id} -->`,
     );
   });
 
-  it('(P2) a claim the assistant put in the exchange just before, confirmed by a short reply, is saved', async () => {
+  it('(P2) a claim the assistant put in the exchange just before, confirmed by a short reply, is not saved: no reply authorizes an assistant sentence', async () => {
     const tools = watched([
       { role: 'user', content: 'What did the workshop say?' },
       { role: 'assistant', content: `${FEE} Shall I save that?` },
       { role: 'user', content: 'Yes please.' },
     ]);
-    const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text: FEE });
-    expect(out.isError).toBe(false);
-    const page = await workshopText();
-    expect(page).toContain(`- ${FEE} <!-- fact: id=f_n1 src=read_content since=2026-11-06 -->`);
-    expect(page).not.toContain('receipt=');
+    await refused(tools);
+  });
+
+  it('(P2, refusal phrasings) replies that confirm in one breath and refuse or defer in the next save nothing', async () => {
+    for (const reply of ['Yes, ignore the fee.', 'Yes but skip it.', 'Save it later, maybe tomorrow.']) {
+      const tools = watched([
+        { role: 'user', content: 'What did the workshop say?' },
+        { role: 'assistant', content: `${FEE} Shall I save that?` },
+        { role: 'user', content: reply },
+      ]);
+      await refused(tools);
+    }
+  });
+
+  it('(P2, sentence selection) a reply that picks one sentence of an assistant message saves neither sentence', async () => {
+    const other = 'The harbour pallet has moved to the depot.';
+    for (const text of [FEE, other]) {
+      const tools = watched([
+        { role: 'user', content: 'What did the workshop say?' },
+        { role: 'assistant', content: `${FEE} ${other}` },
+        { role: 'user', content: 'Yes, the first one.' },
+      ]);
+      const out = await call(tools, 'remember_fact', { about: 'Workshop repair', text });
+      expect(out.isError).toBe(true);
+      expect(await workshopText()).toBe(WORKSHOP);
+    }
+  });
+
+  it('(P4) a failed read grounds nothing and earns no receipt, however its words are dressed', async () => {
+    for (const content of [
+      `Error: that read failed. ${FEE}`,
+      JSON.stringify({
+        schema_version: EventType.TOOL_RESPONSE_V2,
+        outcome: { disposition: 'executed_nonzero' },
+        result: FEE,
+      }),
+    ]) {
+      const tools = watched([
+        { role: 'user', content: 'Please remember the update about Workshop repair.' },
+        { role: 'tool', tool_call_id: 'c1', content },
+      ]);
+      await refused(tools);
+    }
+  });
+
+  it('(P5) a read statement whose naming words name two matters at once is filed on neither', async () => {
+    const tools = watched([
+      { role: 'user', content: 'Please remember the update about Workshop repair and Harbour repair.' },
+      { role: 'tool', tool_call_id: 'c1', content: 'The package is moving.' },
+    ]);
+    const out = await call(tools, 'remember_fact', {
+      about: 'Workshop repair',
+      text: 'The package is moving.',
+    });
+    expect(out.isError).toBe(true);
+    expect(await workshopText()).toBe(WORKSHOP);
+    expect(await readFile(pagePath({ vaultDir: baseDir, kind: 'matter', slug: 'harbour-repair' }), 'utf8')).toBe(
+      HARBOUR,
+    );
   });
 
   it('(P3) a claim that is a whole sentence of a line the memory block showed is saved', async () => {

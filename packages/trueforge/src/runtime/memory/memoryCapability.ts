@@ -1475,8 +1475,20 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       (tracked?.holdsOutsideText ?? false);
     this.blockWatch?.noteBlock({
       holdsOutsideText,
+      // Only words read from a source ground a later save: an item read in, or a note that records a
+      // finding from mail, the calendar, the web or a file. A note of the assistant's own reply, or of
+      // a message the person sent, is never passed as a read: the first is the assistant's own words
+      // and the second is the person's, and neither is outside evidence.
       readTexts: [
-        ...screening.injectedItems.filter(item => recalledItemSource(item).kind !== 'person').map(item => item.text),
+        ...screening.injectedItems
+          .filter(item => {
+            const from = recalledItemSource(item);
+            return (
+              from.kind === 'read' ||
+              (from.kind === 'note' && from.source !== ASSISTANT_RESPONSE_SOURCE && from.source !== SENT_MAIL_SOURCE)
+            );
+          })
+          .map(item => item.text),
         ...screening.injectedPages.flatMap(page => page.readLines),
       ],
     });

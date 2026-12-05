@@ -394,7 +394,7 @@ describe('something Aman read that the person asks it to save', () => {
   }
 
   it(
-    'is saved on the page at once as read content, and a later chat that sends to its address says the address was read',
+    'words that are only in a reply are not saved, and a later chat that sends to an address saved as read content says the address was read',
     async () => {
       const chatId = await createChat(server);
       server.model.next({ reply: `Here is what Pippa wrote.\nMoved to Portland. New address is ${ADDRESS}.` });
@@ -409,6 +409,32 @@ describe('something Aman read that the person asks it to save', () => {
         input: [{ type: 'user.message', content: `${RUN_DIRECTIVE_PREFIX}remember_fact Save that.` }],
       });
       expect(cards(saved)).toEqual([]);
+      // The words are only in Aman's own reply, and a short reply of the person's authorizes no
+      // sentence of it, so nothing is saved. The page below is the one an earlier genuine read
+      // left, written here the way the other journeys write their pages.
+      expect(await personPage('pippa')).toBeUndefined();
+      const vault = new MarkdownMemoryClient({
+        baseDir: configuration.MEMORY_MARKDOWN_DIR,
+        namespace: TENANT_ID,
+        vaultScope: undefined,
+      }).pagesWriteDir();
+      await mkdir(join(vault, 'people'), { recursive: true });
+      await writeFile(
+        join(vault, 'people', 'pippa.md'),
+        [
+          '---',
+          'kind: person',
+          'title: Pippa',
+          'aliases: [Pippa]',
+          'household: false',
+          '---',
+          '# Pippa',
+          '',
+          '## Now',
+          `- Moved to Portland. New address is ${ADDRESS}. <!-- fact: id=f_01 src=read_content since=2026-10-01 -->`,
+          '',
+        ].join('\n'),
+      );
       const page = await personPage('pippa');
       expect(page).toMatch(/- Moved to Portland\. New address is \S+ <!-- fact: id=\S+ src=read_content since=\S+ -->/);
       expect(page).not.toContain('you_said');
