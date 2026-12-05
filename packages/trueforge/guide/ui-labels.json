@@ -379,6 +379,8 @@
   "Try again": "packages/frontend/src/AuthErrorScreen.tsx",
   "Search provider": "packages/trueforge-ui/src/containers/SettingsBuilder/ConnectorSettings.tsx",
   "Web search provider": "packages/trueforge-ui/src/containers/SettingsBuilder/ConnectorDetails.tsx",
+  "Allow reads without asking": "packages/trueforge-ui/src/containers/SettingsBuilder/ConnectorDetails.tsx",
+  "Stop allowing reads": "packages/trueforge-ui/src/containers/SettingsBuilder/ConnectorDetails.tsx",
   "Personas": "packages/trueforge-ui/src/containers/SettingsBuilder/ModelRoleSettings.tsx",
   "Reminders": "packages/trueforge-ui/src/atoms/RemindersButton.tsx",
   "Import and export": "packages/trueforge-ui/src/containers/SettingsBuilder/MemorySection.tsx",

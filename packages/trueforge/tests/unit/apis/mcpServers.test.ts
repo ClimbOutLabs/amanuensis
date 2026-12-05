@@ -19,6 +19,7 @@ import { SqliteOAuthTokenStore } from '../../../src/db/sqlite/token-store/Sqlite
 import { mcpOAuthCallbackUrl } from '../../../src/mcp/auth/mcpOAuthHelpers';
 import { connectorGrantBinding } from '../../../src/mcp/connectorGrantBinding';
 import { RequestErrorResponseSchema } from '../../../src/schemas/errors';
+import { GetMcpConnectorReadGrantResponseSchema, type McpConnectorReadGrant } from '../../../src/schemas/mcpServer';
 import { startInertMcpServer } from '../../fixtures/inertMcpServer';
 
 // Name resolution is stubbed for the whole suite: a name with 'unresolvable' in it does not
@@ -1635,10 +1636,10 @@ describe('mcp-servers routers', () => {
       });
     }
 
-    async function readGrant(): Promise<{ tool_names: string[]; created_at: string | null }> {
+    async function readGrant(): Promise<McpConnectorReadGrant> {
       const response = await mcpServersRouter.request(`/${NAME}/read-grant`);
       expect(response.status).toBe(200);
-      const body = (await response.json()) as { data: { tool_names: string[]; created_at: string | null } };
+      const body = GetMcpConnectorReadGrantResponseSchema.parse(await response.json());
       return body.data;
     }
 
@@ -1702,9 +1703,7 @@ describe('mcp-servers routers', () => {
 
         const response = await mcpServersRouter.request(`/${NAME}/read-grant`, { method: 'POST' });
         expect(response.status).toBe(201);
-        const granted = (await response.json()) as {
-          data: { tool_names: string[]; created_at: string | null };
-        };
+        const granted = GetMcpConnectorReadGrantResponseSchema.parse(await response.json());
         // The fixture's read tools, and only those: inert_write declares itself a write and
         // inert_unannotated declares nothing, so neither is covered.
         expect(granted.data.tool_names).toEqual(['ask_memory', 'inert_echo', 'inert_read', 'search_memory']);

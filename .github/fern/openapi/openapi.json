@@ -2991,6 +2991,10 @@
         "properties": {},
         "type": "object"
       },
+      "DeleteMCPConnectorReadGrantResponse": {
+        "properties": {},
+        "type": "object"
+      },
       "DeleteMCPServerResponse": {
         "properties": {},
         "type": "object"
@@ -3943,6 +3947,17 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/KnowledgeEmbeddingModel"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "GetMCPConnectorReadGrantResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MCPConnectorReadGrant"
           }
         },
         "required": [
@@ -6987,6 +7002,30 @@
         },
         "required": [
           "status"
+        ],
+        "type": "object"
+      },
+      "MCPConnectorReadGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "description": "When the caller gave the grant, as an ISO 8601 UTC instant, or null when there is no grant.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tool_names": {
+            "description": "Read tools the grant covers, as the connector named them when the grant was given.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tool_names",
+          "created_at"
         ],
         "type": "object"
       },
@@ -20685,6 +20724,196 @@
           "mcpServers"
         ],
         "x-fern-sdk-method-name": "home_assistant_check"
+      }
+    },
+    "/api/v1/mcp-servers/{name}/read-grant": {
+      "delete": {
+        "description": "Revokes the caller's standing permission for this MCP server's read tools, so their next call asks for approval again. A no-op when there is no grant.",
+        "parameters": [
+          {
+            "description": "MCP server name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "MCP server name.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteMCPConnectorReadGrantResponse"
+                }
+              }
+            },
+            "description": "The read grant is revoked."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "OIDC is configured and the request has no valid session cookie."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "MCP server not found."
+          }
+        },
+        "summary": "Revoke the caller's read grant for an MCP server",
+        "tags": [
+          "MCP Servers"
+        ],
+        "x-fern-sdk-group-name": [
+          "mcpServers"
+        ],
+        "x-fern-sdk-method-name": "delete_read_grant"
+      },
+      "get": {
+        "description": "The caller's standing permission for this MCP server's read tools, given in Settings. An empty tool list means there is no grant.",
+        "parameters": [
+          {
+            "description": "MCP server name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "MCP server name.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetMCPConnectorReadGrantResponse"
+                }
+              }
+            },
+            "description": "The caller's read grant for this MCP server."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "OIDC is configured and the request has no valid session cookie."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "MCP server not found."
+          }
+        },
+        "summary": "Get the caller's read grant for an MCP server",
+        "tags": [
+          "MCP Servers"
+        ],
+        "x-fern-sdk-group-name": [
+          "mcpServers"
+        ],
+        "x-fern-sdk-method-name": "get_read_grant"
+      },
+      "post": {
+        "description": "Records the caller's standing permission for the read tools this MCP server has now, so their calls run without an approval prompt. A tool that changes or sends anything still asks.",
+        "parameters": [
+          {
+            "description": "MCP server name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "MCP server name.",
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetMCPConnectorReadGrantResponse"
+                }
+              }
+            },
+            "description": "The read grant as recorded."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "OIDC is configured and the request has no valid session cookie."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "MCP server not found."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The MCP server requires authentication (does not trigger browser OIDC login)."
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The MCP server could not be reached or returned an error."
+          }
+        },
+        "summary": "Grant this MCP server's read tools",
+        "tags": [
+          "MCP Servers"
+        ],
+        "x-fern-sdk-group-name": [
+          "mcpServers"
+        ],
+        "x-fern-sdk-method-name": "create_read_grant"
       }
     },
     "/api/v1/mcp-servers/{name}/tool-grants": {
