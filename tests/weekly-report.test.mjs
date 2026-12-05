@@ -17,6 +17,10 @@ const JOURNEYS = {
   'journey:sandbox-coding': { case: { kind: 'job', job: 'sandbox-coding' } },
 };
 const JOBS = { 'sandbox-coding': { result: 'success' } };
+// The plan the scheduled job chose before anything ran: one model, one repetition of it,
+// and the single case the model eval was asked to run. The reporter must judge the artifacts
+// against this plan, never against a plan read back out of the artifacts themselves.
+const EXECUTION_PLAN = { models: ['meta/muse-spark-1-1'], runs: 1, caseIds: ['case-1'] };
 
 async function artifactsWith(write) {
   const dir = await mkdtemp(join(tmpdir(), 'weekly-report-'));
@@ -82,6 +86,7 @@ async function reportWith(write, overrides = {}) {
     jobs: JOBS,
     artifacts,
     revision: REVISION,
+    executionPlan: EXECUTION_PLAN,
     ...overrides,
   });
 }
@@ -293,6 +298,61 @@ test('a model eval row whose grades failed fails the journey even when its row f
   const row = journeyRow(result, 'journey:model-evals');
   assert.equal(row.pass, false);
   assert.match(row.evidence, /checks and grades do not support/);
+  assert.equal(result.pass, false);
+});
+
+test('a brief attempt at a repetition the plan did not request fails the run', async () => {
+  // The plan requested repetition 1. The artifact's only attempt names repetition 999, and
+  // everything inside the artifact agrees with itself, so only the plan can catch it.
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', {
+      revision: REVISION,
+      rows: [
+        {
+          model: 'meta/muse-spark-1-1',
+          run: 999,
+          scenario: 'linked',
+          checks: [{ name: 'link', pass: true }],
+          pass: true,
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.equal(result.pass, false);
+});
+
+test('a case missing from every model fails the model eval journey even when the scores match the shortened run', async () => {
+  // The plan asked both models for case-1 and case-2. Every model omitted case-2, and each
+  // score summary counts only the shortened run, so the artifact is internally consistent
+  // and only the plan can catch the missing case.
+  const otherRow = { ...PASSING_MODEL_ROW, model: 'other/model' };
+  const result = await reportWith(
+    async put => {
+      await fullEvidence(put);
+      await put('model-eval-results', 'results.json', {
+        models: ['meta/muse-spark-1-1', 'other/model'],
+        runs: 1,
+        scores: [
+          { model: 'meta/muse-spark-1-1', passed: 1, total: 1 },
+          { model: 'other/model', passed: 1, total: 1 },
+        ],
+        rows: [PASSING_MODEL_ROW, otherRow],
+      });
+    },
+    { executionPlan: { models: ['meta/muse-spark-1-1', 'other/model'], runs: 1, caseIds: ['case-1', 'case-2'] } },
+  );
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.equal(result.pass, false);
+});
+
+test('a brief or model eval journey with no execution plan fails instead of passing', async () => {
+  const result = await reportWith(fullEvidence, { executionPlan: undefined });
+  assert.equal(journeyRow(result, 'journey:morning-brief-linked').pass, false);
+  assert.equal(journeyRow(result, 'journey:model-evals').pass, false);
   assert.equal(result.pass, false);
 });
 

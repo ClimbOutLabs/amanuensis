@@ -2,6 +2,7 @@ import { appendFile, readFile, readdir, stat, writeFile } from 'node:fs/promises
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { COVERAGE_FILE, readCoverageMap, surfaceFileName } from '../check-nightly-coverage.mjs';
+import { PRODUCT_CASE_IDS } from '../eval-models/product-cases.mjs';
 
 const jsonFile = async path => JSON.parse(await readFile(path, 'utf8'));
 
@@ -37,6 +38,27 @@ const failed = detail => ({ pass: false, detail });
 const passed = detail => ({ pass: true, detail });
 
 /**
+ * The execution plan is chosen before anything runs: the models and repetitions the scheduled
+ * job requested, and the cases the eval configuration names. It never comes from the artifacts
+ * under judgement, so an artifact cannot pass by agreeing only with itself.
+ */
+function validExecutionPlan(plan) {
+  const ids = value =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(id => typeof id === 'string' && id !== '') &&
+    new Set(value).size === value.length;
+  return (
+    plan !== null &&
+    typeof plan === 'object' &&
+    ids(plan.models) &&
+    Number.isInteger(plan.runs) &&
+    plan.runs >= 1 &&
+    ids(plan.caseIds)
+  );
+}
+
+/**
  * A model eval row passes only when its own evidence says so: the chat finished, every rule
  * check passed, and every checklist item was graded and passed. The row's own pass flag alone
  * is never enough, the same rule the eval runner itself uses.
@@ -58,9 +80,10 @@ function modelRowPasses(row) {
  * One model-eval row per planned model, case and repetition: present, unduplicated and passed.
  * The rows are also checked against the artifact's own score summary and planned repetition
  * count, which are recorded separately from the rows, so a shortened row list cannot pass by
- * leaving the missing cases out.
+ * leaving the missing cases out. Finally the rows must match the execution plan exactly, so a
+ * case omitted by every model fails even when the score summary counts only the shortened run.
  */
-function modelEvalOutcome(results) {
+function modelEvalOutcome({ results, executionPlan }) {
   if (results === undefined) {
     return failed('The model-eval-results artifact was not in this run.');
   }
@@ -167,6 +190,37 @@ function modelEvalOutcome(results) {
       return failed('The model eval recorded different cases for ' + model + '.');
     }
   }
+  if (!validExecutionPlan(executionPlan)) {
+    return failed(
+      'The weekly report was given no execution plan for the model eval, so its rows cannot be checked against what was requested.',
+    );
+  }
+  if (
+    models.length !== executionPlan.models.length ||
+    models.some(model => !executionPlan.models.includes(model)) ||
+    runs !== executionPlan.runs
+  ) {
+    return failed('The model eval recorded models or repetitions that do not match the execution plan.');
+  }
+  const planned = new Set();
+  for (const model of executionPlan.models) {
+    for (const caseId of executionPlan.caseIds) {
+      for (let run = 1; run <= executionPlan.runs; run += 1) {
+        planned.add(JSON.stringify([model, caseId, run]));
+      }
+    }
+  }
+  const missingCases = executionPlan.caseIds.filter(caseId => !rows.some(row => row.case_id === caseId));
+  if (
+    rows.length !== planned.size ||
+    rows.some(row => !planned.has(JSON.stringify([row.model, row.case_id, row.run])))
+  ) {
+    return failed(
+      'The model eval recorded results that do not match the planned cases' +
+        (missingCases.length > 0 ? '; no model recorded a result for ' + missingCases.join(', ') : '') +
+        '.',
+    );
+  }
   return passed(String(rows.length) + ' model eval rows passed across ' + models.join(', ') + '.');
 }
 
@@ -174,9 +228,10 @@ function modelEvalOutcome(results) {
  * One brief attempt per model and repetition at the tested revision, every check kept and passed.
  * Each attempt must name the scenario this artifact is for, no model and repetition may appear
  * twice, and the attempt's checks themselves must all pass: the row's own pass flag alone is
- * never enough.
+ * never enough. The attempts must also match the execution plan exactly, so an attempt at a
+ * repetition the job never requested cannot stand in for the one it did.
  */
-function briefOutcome({ artifact, revision, scenario }) {
+function briefOutcome({ artifact, revision, scenario, executionPlan }) {
   if (artifact === undefined) {
     return failed('The weekly-brief-' + scenario + ' artifact was not in this run.');
   }
@@ -238,6 +293,22 @@ function briefOutcome({ artifact, revision, scenario }) {
       String(failing.length) + ' of ' + String(rows.length) + ' ' + scenario + ' brief attempts did not pass.',
     );
   }
+  if (!validExecutionPlan(executionPlan)) {
+    return failed(
+      'The weekly report was given no execution plan for the ' +
+        scenario +
+        ' brief, so its attempts cannot be checked against what was requested.',
+    );
+  }
+  const planned = new Set();
+  for (const model of executionPlan.models) {
+    for (let run = 1; run <= executionPlan.runs; run += 1) {
+      planned.add(JSON.stringify([model, run]));
+    }
+  }
+  if (rows.length !== planned.size || rows.some(row => !planned.has(JSON.stringify([row.model, row.run])))) {
+    return failed('The ' + scenario + ' brief recorded attempts that do not match the planned models and repetitions.');
+  }
   return passed(String(rows.length) + ' ' + scenario + ' brief attempts passed.');
 }
 
@@ -294,9 +365,14 @@ function journeyOutcome({ journey, ctx }) {
         ? passed('Installer suite: ' + rule.script)
         : failed('No passing installer result for ' + String(rule.script) + '.');
     case 'brief':
-      return briefOutcome({ artifact: ctx.briefs.get(rule.scenario), revision: ctx.revision, scenario: rule.scenario });
+      return briefOutcome({
+        artifact: ctx.briefs.get(rule.scenario),
+        revision: ctx.revision,
+        scenario: rule.scenario,
+        executionPlan: ctx.executionPlan,
+      });
     case 'model-eval':
-      return modelEvalOutcome(ctx.modelEval);
+      return modelEvalOutcome({ results: ctx.modelEval, executionPlan: ctx.executionPlan });
     case 'longmemeval-retrieval':
       return longmemevalOutcome({ scores: ctx.longmemevalRetrieval, graded: false });
     case 'longmemeval-answers':
@@ -317,7 +393,7 @@ function journeyOutcome({ journey, ctx }) {
   }
 }
 
-export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, artifacts, revision }) {
+export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, artifacts, revision, executionPlan }) {
   if (!revision) {
     throw new Error('The tested revision is missing.');
   }
@@ -392,6 +468,7 @@ export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, 
     longmemevalAnswers,
     jobs,
     revision,
+    executionPlan,
   };
   const journeyRows = Object.entries(journeys).map(([id, journey]) => {
     const outcome = journeyOutcome({ journey, ctx });
@@ -412,7 +489,33 @@ async function main() {
   const plan = await jsonFile('tests/weekly-behaviors.json');
   const journeys = await jsonFile('tests/weekly-journeys.json');
   const jobs = JSON.parse(process.env.WEEKLY_JOBS);
-  const result = await weeklyReport({ inventory, plan, journeys, jobs, revision, artifacts: process.argv[2] });
+  // The plan the scheduled job chose before execution: the weekly models from the workflow
+  // environment, one repetition (the workflow's runs default), and every case the eval
+  // configuration names, including the skill cases the weekly run asks for and the two product
+  // cases the fresh runner seeds.
+  const modelSet = await jsonFile('packages/trueforge/evals/model-set.json');
+  const tokenSet = await jsonFile('packages/trueforge/evals/token-set.json');
+  const executionPlan = {
+    models: (process.env.WEEKLY_MODELS ?? '')
+      .split(',')
+      .map(name => name.trim())
+      .filter(name => name !== ''),
+    runs: 1,
+    caseIds: [
+      ...modelSet.cases.map(entry => entry.id),
+      ...tokenSet.prompts.map(entry => entry.id),
+      ...PRODUCT_CASE_IDS,
+    ],
+  };
+  const result = await weeklyReport({
+    inventory,
+    plan,
+    journeys,
+    jobs,
+    revision,
+    artifacts: process.argv[2],
+    executionPlan,
+  });
   for (const [name, job] of Object.entries(jobs)) {
     if (job.result !== 'success') {
       result.issues.push(name + ' ended ' + job.result);
