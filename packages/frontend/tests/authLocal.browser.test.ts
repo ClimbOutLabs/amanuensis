@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { chromium, type Browser } from 'playwright-core';
 
+import { createLocalAccount } from './support/createLocalAccount.ts';
 import { findChromiumExecutable } from './support/findChromiumExecutable.ts';
 
 const EMAIL = 'owner@example.com';
@@ -49,18 +50,6 @@ function instanceEnv(dataDir: string, port: number): Record<string, string> {
     PERSONA_KNOWLEDGE_DIR: path.join(dataDir, 'persona'),
     APP_DATA_DIR_SUFFIX: `auth-local-test-${path.basename(dataDir)}`,
   };
-}
-
-/** Makes the sign-in the way a person does, with `aman create-account` and the answers piped in. */
-async function createAccountInTerminal(dataDir: string, port: number): Promise<void> {
-  const child = spawn(process.execPath, ['--import', 'tsx', 'src/cli/main.ts', 'create-account'], {
-    cwd: TRUEFORGE_ROOT,
-    env: instanceEnv(dataDir, port),
-    stdio: ['pipe', 'ignore', 'inherit'],
-  });
-  child.stdin.end(`${EMAIL}\n${PASSWORD}\n${PASSWORD}\n`);
-  const code = await new Promise<number | null>(resolve => child.once('exit', resolve));
-  assert.equal(code, 0, 'create-account did not make the sign-in');
 }
 
 /** Boots the real server in local sign-in mode against a throwaway data directory. */
@@ -116,7 +105,7 @@ test(
       assert.equal(await page.locator('input').count(), 0);
 
       // Made at the terminal, the sign-in is then used on the page.
-      await createAccountInTerminal(dataDir, port);
+      await createLocalAccount({ env: instanceEnv(dataDir, port), email: EMAIL, password: PASSWORD });
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.getByRole('heading', { name: 'Sign in' }).waitFor({ state: 'visible' });
       await page.getByLabel('Email').fill(EMAIL);

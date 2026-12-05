@@ -9,7 +9,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { URLSearchParams } from 'node:url';
 import { DEFAULT_ROOT_DIR } from '../eval-tokens/cli.mjs';
+import { createInstanceClient } from '../eval-tokens/client.mjs';
+import { makeMatter, prepareMailbox, runMatterBrief } from '../weekly/matter-brief.mjs';
 import { main as runModels } from './cli.mjs';
+import { seedProductCases } from './product-cases.mjs';
 import { addEvalProviders, loadEvalProviders, providerPrices } from './providers.mjs';
 
 const START_TIMEOUT_MS = 5 * 60 * 1000;
@@ -114,9 +117,9 @@ export async function signIn({ origin, password, fetchImpl = fetch }) {
 }
 
 /**
- * @param {{ argv: readonly string[], env?: Record<string, string | undefined>, stdout: (text: string) => void, stderr: (text: string) => void, rootDir?: string }} options
+ * @param {{ argv: readonly string[], env?: Record<string, string | undefined>, stdout: (text: string) => void, stderr: (text: string) => void, rootDir?: string, briefRun?: {scenario: string, model: string, judge: string, record: (checks: {check: string, pass: boolean}[]) => void} }} options
  */
-export async function main({ argv, env = process.env, stdout, stderr, rootDir = DEFAULT_ROOT_DIR }) {
+export async function main({ argv, env = process.env, stdout, stderr, rootDir = DEFAULT_ROOT_DIR, briefRun }) {
   const args = argv[0] === '--' ? argv.slice(1) : [...argv];
   if (args.includes('--instance')) {
     stderr('eval:models:fresh starts its own instance. Leave out --instance, or use pnpm eval:models instead.\n');
@@ -155,6 +158,15 @@ export async function main({ argv, env = process.env, stdout, stderr, rootDir = 
   let child;
   try {
     const providers = await loadEvalProviders(path.join(trueforge, 'evals', 'eval-providers.json'));
+    const matter = briefRun === undefined ? undefined : makeMatter(briefRun.scenario);
+    if (matter) {
+      serverEnv.AMAN_EVAL_FIXTURE_DIR = path.join(dataDir, 'fixtures');
+      await prepareMailbox({
+        source: path.join(trueforge, 'evals', 'fixtures'),
+        destination: serverEnv.AMAN_EVAL_FIXTURE_DIR,
+        matter,
+      });
+    }
     const keyFree = withoutKeys({ env, providers });
     stderr('Preparing the eval instance...\n');
     await run('pnpm', ['run', 'build:gen'], {
@@ -175,8 +187,22 @@ export async function main({ argv, env = process.env, stdout, stderr, rootDir = 
     stderr(
       `Eval instance ready at ${origin}${added.length > 0 ? `, with ${added.map(provider => provider.name).join(', ')}` : ''}.\n`,
     );
+    if (briefRun && matter) {
+      const checks = await runMatterBrief({
+        client: createInstanceClient({ baseUrl: origin, token }),
+        matter,
+        model: briefRun.model,
+        judge: briefRun.judge,
+      });
+      briefRun.record(checks);
+      return checks.every(check => check.pass) ? 0 : 1;
+    }
+    const productCases = args.includes('--product-journeys')
+      ? await seedProductCases(createInstanceClient({ baseUrl: origin, token }))
+      : [];
     return await runModels({
-      argv: ['--instance', origin, ...args],
+      productCases,
+      argv: ['--instance', origin, ...args.filter(arg => arg !== '--product-journeys')],
       env: { ...keyFree, TRUEFORGE_TOKEN: token },
       stdout,
       stderr,
