@@ -4,7 +4,7 @@
  * HTTP → tool call → approval gate) with a deterministic tool-calling "model".
  *
  * Contract: a user message containing `run:<tool>` produces a tool call against
- * the advertised tool whose name contains `<tool>`; once its scripted sequence
+ * the advertised tool whose name is `<tool>`; once its scripted sequence
  * is complete, the turn is closed with plain text. `run:call_tool` reaches a
  * deferred connector's tool: it targets `inert` unless the same message adds
  * `server:<name>`. A `text:<value>` in the same message sets the `text` argument of
@@ -235,11 +235,15 @@ function chatTitleAnswer(messages: ChatMessage[]): string | undefined {
   return undefined;
 }
 
-/** The advertised name for a directive, matched by substring so harness renaming still resolves. */
+/**
+ * The advertised name for a directive, matched exactly: a directive names one tool, never a
+ * longer name that merely contains it, so `search_memory` cannot resolve to the built-in
+ * `search_memory_notes` and skip the connector tool (and its approval) it was meant to call.
+ */
 function resolveToolName({ directive, tools }: { directive: string; tools: AdvertisedTool[] }): string | undefined {
   for (const tool of tools) {
     const name = tool.function?.name;
-    if (typeof name === 'string' && name.includes(directive)) {
+    if (typeof name === 'string' && name === directive) {
       return name;
     }
   }
