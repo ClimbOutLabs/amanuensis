@@ -36,23 +36,69 @@ async function pictures({ dir, revision, notes }) {
 const failed = detail => ({ pass: false, detail });
 const passed = detail => ({ pass: true, detail });
 
-/** One model-eval row per planned model, case and repetition: present, unduplicated and passed. */
+/**
+ * A model eval row passes only when its own evidence says so: the chat finished, every rule
+ * check passed, and every checklist item was graded and passed. The row's own pass flag alone
+ * is never enough, the same rule the eval runner itself uses.
+ */
+function modelRowPasses(row) {
+  return (
+    row.pass === true &&
+    row.status === 'done' &&
+    Array.isArray(row.checks) &&
+    row.checks.every(check => check.pass === true) &&
+    Array.isArray(row.checklist) &&
+    Array.isArray(row.judged) &&
+    row.judged.length === row.checklist.length &&
+    row.judged.every(item => item.pass === true)
+  );
+}
+
+/**
+ * One model-eval row per planned model, case and repetition: present, unduplicated and passed.
+ * The rows are also checked against the artifact's own score summary and planned repetition
+ * count, which are recorded separately from the rows, so a shortened row list cannot pass by
+ * leaving the missing cases out.
+ */
 function modelEvalOutcome(results) {
   if (results === undefined) {
     return failed('The model-eval-results artifact was not in this run.');
   }
   const rows = Array.isArray(results.rows) ? results.rows : [];
-  const models = Array.isArray(results.models) ? results.models : [];
+  const scores = Array.isArray(results.scores) ? results.scores : [];
+  const models =
+    Array.isArray(results.models) && results.models.length > 0
+      ? results.models
+      : scores.map(score => score.model).filter(model => typeof model === 'string' && model !== '');
   if (models.length === 0 || rows.length === 0) {
     return failed('The model eval recorded no planned models or no case rows.');
   }
+  const runs = results.runs;
+  if (!Number.isInteger(runs) || runs < 1) {
+    return failed('The model eval recorded no planned number of repetitions.');
+  }
   const seen = new Set();
   for (const row of rows) {
+    if (
+      typeof row.model !== 'string' ||
+      row.model === '' ||
+      typeof row.case_id !== 'string' ||
+      row.case_id === '' ||
+      !Number.isInteger(row.run) ||
+      row.run < 1 ||
+      row.run > runs
+    ) {
+      return failed('A model eval result named no model, case or repetition within the planned repetitions.');
+    }
     const id = JSON.stringify([row.model, row.case_id, row.run]);
     if (seen.has(id)) {
       return failed('The model eval recorded a duplicate result for ' + String(row.case_id) + '.');
     }
     seen.add(id);
+  }
+  const unplanned = rows.find(row => !models.includes(row.model));
+  if (unplanned !== undefined) {
+    return failed('The model eval recorded a result for the unplanned model ' + String(unplanned.model) + '.');
   }
   const covered = new Set(rows.map(row => row.model));
   const missing = models.filter(model => !covered.has(model));
@@ -63,10 +109,73 @@ function modelEvalOutcome(results) {
   if (failing.length > 0) {
     return failed(String(failing.length) + ' of ' + String(rows.length) + ' model eval rows did not pass.');
   }
+  const unproven = rows.filter(row => !modelRowPasses(row));
+  if (unproven.length > 0) {
+    return failed(
+      String(unproven.length) +
+        ' of ' +
+        String(rows.length) +
+        ' model eval rows claimed a pass that their checks and grades do not support.',
+    );
+  }
+  for (const model of models) {
+    const mine = rows.filter(row => row.model === model);
+    const score = scores.find(entry => entry.model === model);
+    if (score === undefined) {
+      return failed('The model eval recorded no score summary for ' + model + '.');
+    }
+    if (!Number.isInteger(score.total) || score.total < 1 || score.passed !== score.total) {
+      return failed(
+        'The score summary for ' +
+          model +
+          ' recorded ' +
+          String(score.passed ?? 0) +
+          ' of ' +
+          String(score.total ?? 0) +
+          ' cases passed.',
+      );
+    }
+    if (mine.length !== score.total) {
+      return failed(
+        'The model eval recorded ' +
+          String(mine.length) +
+          ' results for ' +
+          model +
+          ' but its score summary counted ' +
+          String(score.total) +
+          '.',
+      );
+    }
+    const cases = new Set(mine.map(row => row.case_id));
+    if (mine.length !== cases.size * runs) {
+      return failed(
+        'The model eval recorded ' +
+          String(mine.length) +
+          ' of ' +
+          String(cases.size * runs) +
+          ' planned results for ' +
+          model +
+          '.',
+      );
+    }
+  }
+  const firstModel = models[0];
+  const expectedCases = new Set(rows.filter(row => row.model === firstModel).map(row => row.case_id));
+  for (const model of models.slice(1)) {
+    const mine = new Set(rows.filter(row => row.model === model).map(row => row.case_id));
+    if (mine.size !== expectedCases.size || [...mine].some(id => !expectedCases.has(id))) {
+      return failed('The model eval recorded different cases for ' + model + '.');
+    }
+  }
   return passed(String(rows.length) + ' model eval rows passed across ' + models.join(', ') + '.');
 }
 
-/** One brief attempt per model and repetition at the tested revision, every check kept and passed. */
+/**
+ * One brief attempt per model and repetition at the tested revision, every check kept and passed.
+ * Each attempt must name the scenario this artifact is for, no model and repetition may appear
+ * twice, and the attempt's checks themselves must all pass: the row's own pass flag alone is
+ * never enough.
+ */
 function briefOutcome({ artifact, revision, scenario }) {
   if (artifact === undefined) {
     return failed('The weekly-brief-' + scenario + ' artifact was not in this run.');
@@ -78,9 +187,50 @@ function briefOutcome({ artifact, revision, scenario }) {
   if (rows.length === 0) {
     return failed('The ' + scenario + ' brief recorded no attempts.');
   }
+  const seen = new Set();
+  for (const row of rows) {
+    if (typeof row.model !== 'string' || row.model === '' || !Number.isInteger(row.run) || row.run < 1) {
+      return failed('A ' + scenario + ' brief attempt named no model or repetition.');
+    }
+    if (row.scenario !== scenario) {
+      return failed(
+        'The ' +
+          scenario +
+          ' brief artifact held a ' +
+          String(row.scenario) +
+          ' attempt instead of a ' +
+          scenario +
+          ' one.',
+      );
+    }
+    const id = JSON.stringify([row.model, row.run]);
+    if (seen.has(id)) {
+      return failed(
+        'The ' +
+          scenario +
+          ' brief recorded a duplicate attempt for ' +
+          row.model +
+          ', repetition ' +
+          String(row.run) +
+          '.',
+      );
+    }
+    seen.add(id);
+  }
   const ungraded = rows.find(row => !Array.isArray(row.checks) || row.checks.length === 0);
   if (ungraded !== undefined) {
     return failed('A ' + scenario + ' brief attempt recorded no checks.');
+  }
+  const failingChecks = rows.filter(row => row.checks.some(check => check.pass !== true));
+  if (failingChecks.length > 0) {
+    return failed(
+      String(failingChecks.length) +
+        ' of ' +
+        String(rows.length) +
+        ' ' +
+        scenario +
+        ' brief attempts had a failing check.',
+    );
   }
   const failing = rows.filter(row => row.pass !== true);
   if (failing.length > 0) {

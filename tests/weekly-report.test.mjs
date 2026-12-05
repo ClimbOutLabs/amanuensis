@@ -32,10 +32,23 @@ async function artifactsWith(write) {
   return dir;
 }
 
+const PASSING_MODEL_ROW = {
+  model: 'meta/muse-spark-1-1',
+  case_id: 'case-1',
+  run: 1,
+  status: 'done',
+  checks: [{ check: 'the rule held', pass: true }],
+  checklist: [],
+  judged: [],
+  pass: true,
+};
+
 const fullEvidence = async put => {
   await put('model-eval-results', 'results.json', {
     models: ['meta/muse-spark-1-1'],
-    rows: [{ model: 'meta/muse-spark-1-1', case_id: 'case-1', run: 1, pass: true }],
+    runs: 1,
+    scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+    rows: [PASSING_MODEL_ROW],
   });
   await put('weekly-brief-linked', 'weekly-brief.json', {
     revision: REVISION,
@@ -91,7 +104,9 @@ test('a missing brief artifact fails that journey and the run', async () => {
   const omitted = await reportWith(async put => {
     await put('model-eval-results', 'results.json', {
       models: ['meta/muse-spark-1-1'],
-      rows: [{ model: 'meta/muse-spark-1-1', case_id: 'case-1', run: 1, pass: true }],
+      runs: 1,
+      scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+      rows: [PASSING_MODEL_ROW],
     });
     await put('longmemeval-retrieval', 'scores.json', {
       mode: 'panel',
@@ -156,10 +171,9 @@ test('a duplicated model eval result fails the journey even when every row passe
     await fullEvidence(put);
     await put('model-eval-results', 'results.json', {
       models: ['meta/muse-spark-1-1'],
-      rows: [
-        { model: 'meta/muse-spark-1-1', case_id: 'case-1', run: 1, pass: true },
-        { model: 'meta/muse-spark-1-1', case_id: 'case-1', run: 1, pass: true },
-      ],
+      runs: 1,
+      scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+      rows: [PASSING_MODEL_ROW, PASSING_MODEL_ROW],
     });
   });
   const row = journeyRow(result, 'journey:model-evals');
@@ -173,12 +187,113 @@ test('a planned model with no rows fails the model eval journey', async () => {
     await fullEvidence(put);
     await put('model-eval-results', 'results.json', {
       models: ['meta/muse-spark-1-1', 'other/model'],
-      rows: [{ model: 'meta/muse-spark-1-1', case_id: 'case-1', run: 1, pass: true }],
+      runs: 1,
+      scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+      rows: [PASSING_MODEL_ROW],
     });
   });
   const row = journeyRow(result, 'journey:model-evals');
   assert.equal(row.pass, false);
   assert.match(row.evidence, /no rows for other\/model/);
+});
+
+test('duplicate ambiguous attempts under the linked artifact fail the linked journey', async () => {
+  // The probe that held this PR: two copies of one ambiguous attempt, each with a failing
+  // check, each carrying a passing row flag, filed under the linked scenario.
+  const attempt = {
+    model: 'meta/muse-spark-1-1',
+    run: 1,
+    scenario: 'ambiguous',
+    checks: [{ check: 'The brief includes the exact reference R-100001', pass: false }],
+    pass: true,
+  };
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', { revision: REVISION, rows: [attempt, attempt] });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.equal(result.pass, false);
+});
+
+test('a brief attempt whose checks failed fails the journey even when its row flag says passed', async () => {
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', {
+      revision: REVISION,
+      rows: [
+        {
+          model: 'meta/muse-spark-1-1',
+          run: 1,
+          scenario: 'linked',
+          checks: [{ check: 'The brief includes the exact reference R-100001', pass: false }],
+          pass: true,
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /failing check/);
+  assert.equal(result.pass, false);
+});
+
+test('the same brief attempt recorded twice fails the journey', async () => {
+  const attempt = {
+    model: 'meta/muse-spark-1-1',
+    run: 1,
+    scenario: 'linked',
+    checks: [{ check: 'The brief includes the exact reference R-100001', pass: true }],
+    pass: true,
+  };
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', { revision: REVISION, rows: [attempt, attempt] });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /duplicate attempt/);
+  assert.equal(result.pass, false);
+});
+
+test('a model with only one passing case while the others are absent fails the model eval journey', async () => {
+  // The score summary, recorded separately from the rows, counted three cases for the model.
+  // Only one passing row arrived, so the row list cannot stand in for the missing cases.
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('model-eval-results', 'results.json', {
+      models: ['meta/muse-spark-1-1'],
+      runs: 1,
+      scores: [{ model: 'meta/muse-spark-1-1', passed: 3, total: 3 }],
+      rows: [PASSING_MODEL_ROW],
+    });
+  });
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /recorded 1 results for meta\/muse-spark-1-1 but its score summary counted 3/);
+  assert.equal(result.pass, false);
+});
+
+test('a model eval row whose grades failed fails the journey even when its row flag says passed', async () => {
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('model-eval-results', 'results.json', {
+      models: ['meta/muse-spark-1-1'],
+      runs: 1,
+      scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+      rows: [
+        {
+          ...PASSING_MODEL_ROW,
+          checklist: ['the reply names the right request'],
+          judged: [{ pass: false, reason: 'It named the other request.' }],
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /checks and grades do not support/);
+  assert.equal(result.pass, false);
 });
 
 test('an incomplete LongMemEval panel fails retrieval, and a wrong answer fails grading', async () => {
