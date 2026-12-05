@@ -951,6 +951,118 @@ describe('Goal target, set in the create and edit forms', () => {
     expect(screen.queryByText(/December 19, 2026/)).toBeNull();
   });
 
+  it('keeps a date alone when only the time zone changes to a zone whose clock jumps at midnight (Santiago)', async () => {
+    // September 5, 2027 in Tokyo with no time: stored as the start of that
+    // date in Tokyo, which is 3 PM UTC on September 4.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2027-09-04T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2027-09-05');
+    expect(fieldValue('Target time')).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Santiago' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // Santiago jumps its clock at midnight at the start of September 5, so
+    // that date has no midnight. Its first moment is 1 AM, 4 AM UTC. The
+    // instant before it, 3 AM UTC, still reads as September 4 there.
+    expect(updates[0]?.timezone).toBe('America/Santiago');
+    expect(updates[0]?.targetAt).toBe('2027-09-05T04:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By September 5, 2027 (America/Santiago)')).toBeDefined();
+    expect(screen.getByText(/Target: September 5, 2027 \(America\/Santiago\)/)).toBeDefined();
+    expect(screen.queryByText(/September 4, 2027/)).toBeNull();
+
+    cleanup();
+    renderWithApi(
+      makeApi({}),
+      <GoalEditDialog
+        detail={{ goal: saved, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    expect(fieldValue('Target date')).toBe('2027-09-05');
+    expect(fieldValue('Target time')).toBe('');
+  });
+
+  it('keeps a date alone when only the time zone changes to a zone whose clock jumps at midnight (Havana)', async () => {
+    // March 14, 2027 in Tokyo with no time: stored as the start of that
+    // date in Tokyo, which is 3 PM UTC on March 13.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2027-03-13T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2027-03-14');
+    expect(fieldValue('Target time')).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Havana' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // Havana also jumps its clock at midnight, at the start of March 14, so
+    // that date has no midnight either. Its first moment is 1 AM, 5 AM UTC.
+    // The instant before it, 4 AM UTC, still reads as March 13 there.
+    expect(updates[0]?.timezone).toBe('America/Havana');
+    expect(updates[0]?.targetAt).toBe('2027-03-14T05:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By March 14, 2027 (America/Havana)')).toBeDefined();
+    expect(screen.getByText(/Target: March 14, 2027 \(America\/Havana\)/)).toBeDefined();
+    expect(screen.queryByText(/March 13, 2027/)).toBeNull();
+
+    cleanup();
+    renderWithApi(
+      makeApi({}),
+      <GoalEditDialog
+        detail={{ goal: saved, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    expect(fieldValue('Target date')).toBe('2027-03-14');
+    expect(fieldValue('Target time')).toBe('');
+  });
+
   it('keeps the entered time when only the time zone changes', async () => {
     // December 20 at 5 PM in Tokyo is 8 AM UTC that day.
     const draft = fundraiserGoal({

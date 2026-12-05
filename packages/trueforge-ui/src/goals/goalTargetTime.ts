@@ -58,19 +58,16 @@ export function targetWallParts({ iso, timezone }: { iso: string; timezone: stri
   };
 }
 
-/** How far the zone's wall clock sits ahead of UTC at an instant, in milliseconds. */
-function zoneOffsetMs(timezone: string, instant: Date): number {
-  const parts = zoneParts(instant, timezone);
-  if (parts === null) return 0;
-  const wallAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
-  const instantMinute = Math.floor(instant.getTime() / 60_000) * 60_000;
-  return wallAsUtc - instantMinute;
-}
-
 /**
  * The instant a wall date and time fall at in the zone, as an ISO string. The
- * offset is read twice, so a wall time near a clock change still lands on the
- * reading the zone gives it. An unknown zone falls back to UTC.
+ * candidate is corrected by how far its own wall reading sits from the wall
+ * time asked for, and that repeats until the reading matches. Two readings
+ * are kept apart on purpose: a wall time the clock skips never matches, and
+ * the correction then swings between the instants on either side of the
+ * jump. That swing settles on the later instant, the first moment of the
+ * wall time after the jump, so the date asked for is the date kept. A wall
+ * time the clock repeats matches its first occurrence, because the search
+ * reaches that one first. An unknown zone falls back to UTC.
  */
 export function targetInstant({ date, time, timezone }: { date: string; time: string; timezone: string }): string {
   const [yearText, monthText, dayText] = date.split('-');
@@ -83,7 +80,18 @@ export function targetInstant({ date, time, timezone }: { date: string; time: st
     Number(minuteText ?? '0'),
   );
   const zone = zoneParts(new Date(guess), timezone) === null ? 'UTC' : timezone;
-  const first = guess - zoneOffsetMs(zone, new Date(guess));
-  const corrected = guess - zoneOffsetMs(zone, new Date(first));
-  return new Date(corrected).toISOString();
+  let candidate = guess;
+  const seen = new Set<number>();
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const parts = zoneParts(new Date(candidate), zone);
+    if (parts === null) return new Date(guess).toISOString();
+    const wallAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+    const shift = guess - wallAsUtc;
+    if (shift === 0) return new Date(candidate).toISOString();
+    const next = candidate + shift;
+    if (seen.has(next)) return new Date(Math.max(candidate, next)).toISOString();
+    seen.add(candidate);
+    candidate = next;
+  }
+  return new Date(candidate).toISOString();
 }
