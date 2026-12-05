@@ -273,6 +273,8 @@ export interface ToolCallMemoSnapshot {
   policy_blocked_calls_this_turn: number;
   /** Actions outside the sandbox workspace that ran and succeeded in the current turn; the per-turn write cap. */
   write_calls_this_turn: number;
+  /** Reads the owner's connector read grant covered in the current turn; the per-turn granted-read budget. */
+  granted_read_calls_this_turn: number;
   /** Write calls that ran and succeeded in the current turn; decides the unbacked-claim notice. */
   successful_writes_this_turn: number;
   /** Calls that ran, succeeded and changed something in the current turn; an identical call may run again after one. */
@@ -347,6 +349,7 @@ type LegacyToolCallMemoSnapshot = Omit<
   | 'no_progress_nudge_generation'
   | 'policy_blocked_calls_this_turn'
   | 'write_calls_this_turn'
+  | 'granted_read_calls_this_turn'
   | 'successful_writes_this_turn'
   | 'changes_this_turn'
   | 'browser_page_changes_this_turn'
@@ -388,6 +391,8 @@ type LegacyToolCallMemoSnapshot = Omit<
   policy_blocked_calls_this_turn?: number | undefined;
   // Same as the policy counter: a snapshot written before the write cap omits the key.
   write_calls_this_turn?: number | undefined;
+  // Same as the write cap counter: a snapshot written before the granted-read budget omits the key.
+  granted_read_calls_this_turn?: number | undefined;
   successful_writes_this_turn?: number | undefined;
   changes_this_turn?: number | undefined;
   // Added with the browser's own page count: a snapshot written before it omits these keys.
@@ -432,6 +437,8 @@ export interface TurnToolCallLedger {
   lastCallSignature: string | undefined;
   /** Actions outside the sandbox workspace that ran and succeeded this turn (see countsTowardWriteCap). Enforces the per-turn write cap. */
   writeCallsThisTurn: number;
+  /** Reads the owner's connector read grant covered this turn (see countsTowardGrantedReadBudget). Enforces the per-turn granted-read budget. */
+  grantedReadCallsThisTurn: number;
   /** Write calls that ran and succeeded this turn. Decides the unbacked-claim note. */
   successfulWritesThisTurn: number;
   /** Calls that ran, succeeded and changed something this turn (see changesState); an identical call may run again after one. */
@@ -460,6 +467,8 @@ export interface TurnToolCallLedger {
   toolMarkupRetriesThisTurn: number;
   /** Set when the write cap stopped the turn; the turn ends whichever thread hit it. */
   stoppedForWriteCap: boolean;
+  /** Set when the granted-read budget stopped the turn; the turn ends whichever thread hit it. */
+  stoppedForGrantedReadCap: boolean;
   /** Model calls made per thread this turn. The reply's step budget is checked against each thread's own count. */
   stepsByThread: Map<string, number>;
   /** Steps handed back to each thread for landing a space write; bounded per thread by the refund cap. */
@@ -480,6 +489,7 @@ export function createTurnToolCallLedger(): TurnToolCallLedger {
     callSignatures: new Map(),
     lastCallSignature: undefined,
     writeCallsThisTurn: 0,
+    grantedReadCallsThisTurn: 0,
     successfulWritesThisTurn: 0,
     changesThisTurn: 0,
     browserPageChangesThisTurn: 0,
@@ -489,6 +499,7 @@ export function createTurnToolCallLedger(): TurnToolCallLedger {
     toolMarkupLeaksThisTurn: 0,
     toolMarkupRetriesThisTurn: 0,
     stoppedForWriteCap: false,
+    stoppedForGrantedReadCap: false,
     stepsByThread: new Map(),
     progressRefundsByThread: new Map(),
     removedTools: [],
@@ -539,6 +550,7 @@ export function mergeTurnToolCallLedgers(ledgers: readonly TurnToolCallLedger[])
       }
     }
     merged.writeCallsThisTurn = Math.max(merged.writeCallsThisTurn, ledger.writeCallsThisTurn);
+    merged.grantedReadCallsThisTurn = Math.max(merged.grantedReadCallsThisTurn, ledger.grantedReadCallsThisTurn);
     merged.successfulWritesThisTurn = Math.max(merged.successfulWritesThisTurn, ledger.successfulWritesThisTurn);
     merged.changesThisTurn = Math.max(merged.changesThisTurn, ledger.changesThisTurn);
     merged.browserPagesSeen = [...new Set([...merged.browserPagesSeen, ...ledger.browserPagesSeen])];
@@ -709,6 +721,7 @@ export function createToolCallMemoState(
   state.noProgressNudgeGeneration = snapshot.no_progress_nudge_generation ?? 0;
   state.policyBlockedCallsThisTurn = snapshot.policy_blocked_calls_this_turn ?? 0;
   state.turn.writeCallsThisTurn = snapshot.write_calls_this_turn ?? 0;
+  state.turn.grantedReadCallsThisTurn = snapshot.granted_read_calls_this_turn ?? 0;
   state.turn.successfulWritesThisTurn = snapshot.successful_writes_this_turn ?? 0;
   state.turn.changesThisTurn = snapshot.changes_this_turn ?? 0;
   state.turn.browserPageChangesThisTurn = snapshot.browser_page_changes_this_turn ?? 0;
@@ -806,6 +819,7 @@ export function toToolCallMemoSnapshot(state: ToolCallMemoState): ToolCallMemoSn
     no_progress_nudge_generation: state.noProgressNudgeGeneration,
     policy_blocked_calls_this_turn: state.policyBlockedCallsThisTurn,
     write_calls_this_turn: state.turn.writeCallsThisTurn,
+    granted_read_calls_this_turn: state.turn.grantedReadCallsThisTurn,
     successful_writes_this_turn: state.turn.successfulWritesThisTurn,
     changes_this_turn: state.turn.changesThisTurn,
     browser_page_changes_this_turn: state.turn.browserPageChangesThisTurn,
@@ -1030,6 +1044,16 @@ export const IDENTICAL_CALL_NUDGE_AT = 2;
  * the turn ends once the batch that reached the cap has resolved.
  */
 export const MAX_WRITE_CALLS_PER_TURN = 5;
+
+/**
+ * Reads covered by the owner's connector read grant (see countsTowardGrantedReadBudget) that a turn
+ * may make before the host stops it. Granted reads never count toward MAX_WRITE_CALLS_PER_TURN; this
+ * is their own budget, sized for honest aggregation (listing accounts, then reading transactions
+ * across several windows and accounts, then recurring items runs past ten calls) while still braking
+ * a runaway loop at six times the write cap. The owner can ask for a different number; this constant
+ * is the one place it lives.
+ */
+export const MAX_GRANTED_READ_CALLS_PER_TURN = 30;
 
 /**
  * Whether a call only reads and changes nothing: a host-classified inspection, a tool its server

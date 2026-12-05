@@ -42,6 +42,7 @@ export const TABLES_TO_MOVE = [
   'session_persona',
   'mcp_server',
   'mcp_tool_grant',
+  'mcp_connector_read_grant',
   'google_connection',
   'google_oauth_pending',
   'oauth_token',

@@ -350,6 +350,17 @@ export interface McpToolGrantTable {
   created_at: string;
 }
 
+/** Connector read grant: one row per covered read tool, all rows sharing the binding and moment. PRIMARY KEY (tenant_id, created_by, mcp_server_name, tool_name). */
+export interface McpConnectorReadGrantTable {
+  tenant_id: string;
+  created_by: string;
+  mcp_server_name: string;
+  tool_name: string;
+  /** What the grant binds to: the connector's setup digest (`connectorGrantBinding`), or null for a source with none. */
+  connector_binding: string | null;
+  created_at: string;
+}
+
 /** A user's Google login. PRIMARY KEY (tenant_id, created_by). `granted_scopes` is space-separated. */
 export interface GoogleConnectionTable {
   tenant_id: string;
@@ -905,6 +916,7 @@ export interface Database {
   session_persona: SessionPersonaTable;
   mcp_server: McpServerTable;
   mcp_tool_grant: McpToolGrantTable;
+  mcp_connector_read_grant: McpConnectorReadGrantTable;
   google_connection: GoogleConnectionTable;
   google_oauth_pending: GoogleOAuthPendingTable;
   oauth_token: OAuthTokenTable;

@@ -117,6 +117,7 @@ import type { IGlobalSettingsStore } from './db/globalSettingsStore';
 import { GoalStore } from './db/goalStore';
 import type { IGoogleConnectionStore } from './db/googleConnectionStore';
 import type { ILocalUserStore } from './db/localUserStore';
+import type { IMcpConnectorReadGrantStore } from './db/mcpConnectorReadGrantStore';
 import type { IMcpServerStore, IMcpServerWithAuthStore } from './db/mcpServerStore';
 import { McpServerWithAuthStore } from './db/McpServerWithAuthStore';
 import type { IMcpToolGrantStore } from './db/mcpToolGrantStore';
@@ -273,6 +274,7 @@ interface ServerPersistence<TTransaction> {
   /** Not tenant-scoped: one counter row per UTC day for this instance. */
   tokenFactoryUsageStore: ITokenFactoryUsageStore<TTransaction>;
   mcpToolGrantStore: IMcpToolGrantStore<TTransaction>;
+  mcpConnectorReadGrantStore: IMcpConnectorReadGrantStore<TTransaction>;
   googleConnectionStore: IGoogleConnectionStore;
   /** The one local user for local sign-in; the table exists in every topology, the mode decides use. */
   localUserStore: ILocalUserStore;
@@ -459,6 +461,7 @@ async function createStandalonePersistence(options: {
       import('./db/sqlite/sentinel-settings-store/SqliteSentinelSettingsStore'),
       import('./db/sqlite/approval-token-store/SqliteApprovalTokenStore'),
       import('./db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore'),
+      import('./db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore'),
       import('./db/sqlite/google-connection-store/SqliteGoogleConnectionStore'),
       import('./db/sqlite/local-user-store/SqliteLocalUserStore'),
       import('./db/sqlite/chat-deletion-store/SqliteChatDeletionStore'),
@@ -485,6 +488,7 @@ async function createStandalonePersistence(options: {
     { SqliteSentinelSettingsStore },
     { SqliteApprovalTokenStore },
     { SqliteMcpToolGrantStore },
+    { SqliteMcpConnectorReadGrantStore },
     { SqliteGoogleConnectionStore },
     { SqliteLocalUserStore },
     { SqliteChatDeletionStore },
@@ -526,6 +530,7 @@ async function createStandalonePersistence(options: {
     globalSettingsStore: new SqliteGlobalSettingsStore(db),
     tokenFactoryUsageStore: new SqliteTokenFactoryUsageStore(db),
     mcpToolGrantStore: new SqliteMcpToolGrantStore(db),
+    mcpConnectorReadGrantStore: new SqliteMcpConnectorReadGrantStore(db),
     googleConnectionStore: new SqliteGoogleConnectionStore(db),
     localUserStore: new SqliteLocalUserStore(db),
     sentinelAuditStore: new SentinelAuditStore(db as Kysely<SentinelAuditDatabase>),
@@ -596,6 +601,7 @@ async function createDistributedPersistence(options: {
       import('./db/postgres/sentinel-settings-store/PostgresSentinelSettingsStore'),
       import('./db/postgres/approval-token-store/PostgresApprovalTokenStore'),
       import('./db/postgres/mcp-tool-grant-store/PostgresMcpToolGrantStore'),
+      import('./db/postgres/mcp-connector-read-grant-store/PostgresMcpConnectorReadGrantStore'),
       import('./db/postgres/google-connection-store/PostgresGoogleConnectionStore'),
       import('./db/postgres/local-user-store/PostgresLocalUserStore'),
       import('./db/postgres/chat-deletion-store/PostgresChatDeletionStore'),
@@ -622,6 +628,7 @@ async function createDistributedPersistence(options: {
     { PostgresSentinelSettingsStore },
     { PostgresApprovalTokenStore },
     { PostgresMcpToolGrantStore },
+    { PostgresMcpConnectorReadGrantStore },
     { PostgresGoogleConnectionStore },
     { PostgresLocalUserStore },
     { PostgresChatDeletionStore },
@@ -721,6 +728,7 @@ async function createDistributedPersistence(options: {
     globalSettingsStore: new PostgresGlobalSettingsStore(db),
     tokenFactoryUsageStore: new PostgresTokenFactoryUsageStore(db),
     mcpToolGrantStore: new PostgresMcpToolGrantStore(db),
+    mcpConnectorReadGrantStore: new PostgresMcpConnectorReadGrantStore(db),
     googleConnectionStore: new PostgresGoogleConnectionStore(db),
     localUserStore: new PostgresLocalUserStore(db),
     sentinelAuditStore: new SentinelAuditStore(db as Kysely<SentinelAuditDatabase>),
@@ -774,6 +782,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     globalSettingsStore,
     tokenFactoryUsageStore,
     mcpToolGrantStore,
+    mcpConnectorReadGrantStore,
     googleConnectionStore,
     localUserStore,
     sentinelAuditStore,
@@ -1095,6 +1104,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     settings: sentinelSettingsStore,
     approvalTokens: approvalTokenStore,
     toolGrants: mcpToolGrantStore,
+    connectorReadGrants: mcpConnectorReadGrantStore,
     outboundSecrets,
     mailPolicyPath: configuration.MAIL_POLICY_FILE,
     mailPolicyStatusPath: configuration.MAIL_POLICY_STATUS_FILE,
@@ -1234,6 +1244,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     withTransaction,
     tokenStore,
     mcpToolGrantStore,
+    mcpConnectorReadGrantStore,
     googleConnectionStore,
     scheduleStore,
     agentStore,

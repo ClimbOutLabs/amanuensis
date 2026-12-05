@@ -92,6 +92,7 @@ import {
   BROWSER_OPEN_TOOL_NAME,
   BROWSER_OPEN_UNVOUCHED_REASON,
 } from './browserToolNames';
+import { CONNECTOR_READ_GRANT_REASON } from './connectorReadGrants';
 import {
   FIRST_PARTY_TOOL_REASON,
   MAIL_DRAFT_REASON,
@@ -3614,6 +3615,37 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         inspection: grantableRead,
       });
     }
+  }
+
+  // The owner's connector read grant, given in Settings for the connector as a whole: it covers a
+  // read that reaches outside this machine, which no card-minted grant may cover, while the tool
+  // was among the connector's read tools when the grant was given and still declares itself
+  // read-only now. Every escalation above still wins, a send or a sensitive or path-like read is
+  // never covered, and the setup binding is compared as for a tool grant, so a connector set up
+  // differently asks again.
+  if (
+    action.tool_type === 'mcp' &&
+    readOnlyHint &&
+    !closedWorldRead &&
+    !extraction.sends &&
+    action.mcp_search_provider !== true &&
+    !containsSecretPath(action.canonical_params) &&
+    !pathLike &&
+    action.mcp_server_name !== undefined &&
+    (await services.connector_read_grants.hasConnectorReadGrant({
+      tenant_id: ctx.tenant_id,
+      created_by: ctx.created_by,
+      mcp_server_name: action.mcp_server_name,
+      tool_name: action.tool_name,
+      connector_binding: action.mcp_grant_binding ?? null,
+    }))
+  ) {
+    return tier1Decision({
+      reason: CONNECTOR_READ_GRANT_REASON,
+      reason_detail: `Reads allowed on ${action.mcp_server_name}: \`${action.tool_name}\`.`,
+      sensitive_read: readsPrivateData,
+      inspection: true,
+    });
   }
 
   // Host built-in read-only tools: Tier 1.
