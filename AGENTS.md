@@ -22,6 +22,7 @@ Read the `AGENTS.md` files along each path you edit, even when starting at the r
 - Treat model output and connector content as untrusted input. Validate it where it enters Aman. Check owner scope at reads and writes. Keep credentials out of model input, logs and errors. Use invented data in fixtures.
 - Recheck permission and preconditions at dispatch, including after an upgrade. Stop if permission was revoked or ownership changed. A changed action, payload or destination requires fresh approval. If an older record cannot establish what was approved, ask again.
 - Preserve the distinction between absent, partial and unreadable data. When wrapping an error, pass `{ cause: caught }`. For retries or competing workers, check what happens if the effect succeeds but the acknowledgment is lost. Prevent duplicate effects.
+- When an operator must act, log what failed with the cause chain intact even if recovery succeeds.
 - Keep older backups restorable when internal fields change. Read internal enrichment, telemetry, lifecycle events, metrics and runtime state through `packages/trueforge/src/dataImport/lenient.ts`. Validate messages, visible chat events and final output strictly. When persisted user data or a visible event changes shape, include an upgrade step and an older-format fixture in the same PR.
 
 ## Keep contracts consistent
@@ -33,6 +34,8 @@ Read the `AGENTS.md` files along each path you edit, even when starting at the r
 - CI generates `packages/trueforge-sdk` and the identical OpenAPI copies in `.github/fern/openapi/openapi.json` and `docs/openapi.json`. Never edit them by hand.
 
 ## Prove the result
+
+All rules apply in review, and `pnpm check:repo-rules` is the authority on which rules the repository layout check enforces mechanically.
 
 Use the Node version in `.nvmrc` and pnpm from `package.json`. See [setup](CONTRIBUTING.md#setup) and [PR checks](CONTRIBUTING.md#pull-requests). Use `package.json` scripts for workspace tasks. Add a script for a missing repeatable workflow.
 
