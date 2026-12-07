@@ -365,4 +365,36 @@ describe('coverage matching', () => {
     );
     expect(steps.map(candidate => candidate.description)).toEqual(['Pay 50 Canadian dollars']);
   });
+
+  // An explicit currency identifier names the currency wherever it sits
+  // in the amount spelling, ahead of a generic dollar symbol: a letter
+  // code before or after the symbol, and a compound symbol, each state a
+  // Canadian dollar amount, not a US dollar one, so none of them carries
+  // a US dollar criterion.
+  const EXPLICIT_CURRENCY: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay USD 50', step: 'Pay CAD $50' },
+    { criterion: 'Pay USD 50', step: 'Pay $50 CAD' },
+    { criterion: 'Pay USD 50', step: 'Pay CA$50' },
+  ];
+  for (const { criterion, step } of EXPLICIT_CURRENCY) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // The same explicit identifier restated in another spelling is the same
+  // currency: a trailing letter code and a compound symbol each carry the
+  // criterion whose currency they name.
+  const SAME_EXPLICIT_CURRENCY: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay CAD $50', step: 'Pay CAD $50' },
+    { criterion: 'Pay USD 50', step: 'Pay $50 USD' },
+    { criterion: 'Pay CAD 50', step: 'Pay CA$50' },
+  ];
+  for (const { criterion, step } of SAME_EXPLICIT_CURRENCY) {
+    it(`keeps "${step}" as the carrier of "${criterion}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step]);
+    });
+  }
 });

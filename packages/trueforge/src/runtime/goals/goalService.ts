@@ -287,6 +287,57 @@ const COVERAGE_CURRENCY_SYMBOLS = new Map<string, string>([
   ['₩', 'krw'],
 ]);
 
+/**
+ * Compound symbols: a short prefix on a dollar symbol names one dollar
+ * currency outright, so "CA$" is Canadian dollars, not US dollars.
+ * Each compound maps to the currency it names.
+ */
+const COVERAGE_COMPOUND_SYMBOLS = new Map<string, string>([
+  ['ca$', 'cad'],
+  ['c$', 'cad'],
+  ['au$', 'aud'],
+  ['a$', 'aud'],
+  ['nz$', 'nzd'],
+  ['hk$', 'hkd'],
+  ['s$', 'sgd'],
+  ['us$', 'usd'],
+  ['r$', 'brl'],
+]);
+
+const COVERAGE_COMPOUND_SYMBOL_PATTERN = [...COVERAGE_COMPOUND_SYMBOLS.keys()]
+  .sort((a, b) => b.length - a.length)
+  .map(symbol => symbol.replace('$', String.raw`\$`))
+  .join('|');
+
+/** The three letter currency codes among the currency words. */
+const COVERAGE_CURRENCY_CODES = new Set<string>([
+  'usd',
+  'eur',
+  'gbp',
+  'chf',
+  'jpy',
+  'cny',
+  'inr',
+  'rub',
+  'aud',
+  'cad',
+  'nzd',
+  'hkd',
+  'sgd',
+  'sek',
+  'nok',
+  'dkk',
+  'pln',
+  'czk',
+  'huf',
+  'zar',
+  'brl',
+  'mxn',
+  'krw',
+  'ils',
+  'aed',
+]);
+
 const COVERAGE_CURRENCY_WORD_PATTERN = [...COVERAGE_CURRENCY_WORDS.keys()]
   .sort((a, b) => b.length - a.length)
   .join('|');
@@ -319,8 +370,8 @@ const COVERAGE_CURRENCY_QUALIFIER_PATTERN = [...COVERAGE_CURRENCY_QUALIFIERS.key
   .sort((a, b) => b.length - a.length)
   .join('|');
 
-/** A currency marker: a symbol, a letter code, a currency word, or a qualified currency word. */
-const COVERAGE_CURRENCY_MARKER = String.raw`(?:\p{Sc}|(?:${COVERAGE_CURRENCY_QUALIFIER_PATTERN})\s+(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b|(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b)`;
+/** A currency marker: a compound symbol, a symbol, a letter code, a currency word, or a qualified currency word. */
+const COVERAGE_CURRENCY_MARKER = String.raw`(?:${COVERAGE_COMPOUND_SYMBOL_PATTERN}|\p{Sc}|(?:${COVERAGE_CURRENCY_QUALIFIER_PATTERN})\s+(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b|(?:${COVERAGE_CURRENCY_WORD_PATTERN})\b)`;
 
 /**
  * A complete number: thousands groups when present, a decimal comma with
@@ -362,32 +413,92 @@ const COVERAGE_AMOUNT_PATTERN = new RegExp(
 type CoverageToken =
   { kind: 'word'; value: string } | { kind: 'amount'; negative: boolean; value: string; currency: string | null };
 
-/** The currency a piece of an amount spelling names, from its symbol or its word. */
-function coverageCurrency(text: string): string | null {
-  // A qualifier names the currency ahead of any word it qualifies, so it
-  // is checked first: "Canadian dollars" is CAD, not the USD "dollars"
-  // alone would name.
-  for (const [qualifier, currency] of COVERAGE_CURRENCY_QUALIFIERS) {
-    if (new RegExp(String.raw`\b${qualifier}\b`).test(text)) {
-      return currency;
+/**
+ * One currency a piece of an amount spelling names, with the strength of
+ * that naming. An explicit identifier (a letter code, a spelled qualifier
+ * or a compound symbol) names its currency outright, a spelled currency
+ * word or a specific symbol names its currency next, and a bare dollar
+ * symbol names its currency only weakly, because many currencies use it.
+ */
+interface CoverageCurrencyFact {
+  currency: string;
+  rank: number;
+}
+
+/** A currency fact no plain currency can equal, for spellings that name two currencies at the same strength. */
+function coverageCurrencyConflict(currencies: readonly string[]): string {
+  return `conflict:${[...new Set(currencies)].sort().join('|')}`;
+}
+
+/** The strongest currency fact a piece of an amount spelling carries, or null when it names no currency. */
+function coverageCurrencyFact(text: string): CoverageCurrencyFact | null {
+  const candidates: CoverageCurrencyFact[] = [];
+  // Compound symbols are read left to right, longest first at each spot,
+  // so "CA$" reads as one compound and not also as the shorter ones inside it.
+  const compounds = [...COVERAGE_COMPOUND_SYMBOLS].sort((a, b) => b[0].length - a[0].length);
+  for (let index = 0; index < text.length; index += 1) {
+    for (const [compound, currency] of compounds) {
+      if (text.startsWith(compound, index)) {
+        candidates.push({ currency, rank: 3 });
+        index += compound.length - 1;
+        break;
+      }
     }
   }
-  for (const char of text) {
-    const named = COVERAGE_CURRENCY_SYMBOLS.get(char);
-    if (named !== undefined) {
-      return named;
-    }
-    if (/\p{Sc}/u.test(char)) {
-      return char;
+  // A qualifier names the currency ahead of any word it qualifies:
+  // "Canadian dollars" is CAD, not the USD "dollars" alone would name.
+  for (const [qualifier, currency] of COVERAGE_CURRENCY_QUALIFIERS) {
+    if (new RegExp(String.raw`\b${qualifier}\b`).test(text)) {
+      candidates.push({ currency, rank: 3 });
     }
   }
   for (const word of text.replace(/[^a-z]+/g, ' ').split(' ')) {
     const named = COVERAGE_CURRENCY_WORDS.get(word);
     if (named !== undefined) {
-      return named;
+      candidates.push({ currency: named, rank: COVERAGE_CURRENCY_CODES.has(word) ? 3 : 2 });
     }
   }
-  return null;
+  for (const char of text) {
+    const named = COVERAGE_CURRENCY_SYMBOLS.get(char);
+    if (named !== undefined) {
+      candidates.push({ currency: named, rank: char === '$' ? 1 : 2 });
+    } else if (/\p{Sc}/u.test(char)) {
+      candidates.push({ currency: char, rank: 2 });
+    }
+  }
+  if (candidates.length === 0) {
+    return null;
+  }
+  const rank = Math.max(...candidates.map(candidate => candidate.rank));
+  const strongest = candidates.filter(candidate => candidate.rank === rank).map(candidate => candidate.currency);
+  if (new Set(strongest).size > 1) {
+    return { currency: coverageCurrencyConflict(strongest), rank };
+  }
+  const currency = strongest[0];
+  return currency === undefined ? null : { currency, rank };
+}
+
+/**
+ * The currency of one amount, from the pieces of its spelling before and
+ * after its number. An explicit identifier on either side settles the
+ * currency ahead of a generic symbol on the other side, so "$50 CAD" and
+ * "CAD $50" are both Canadian dollars. Two names of the same strength that
+ * disagree leave the currency unsettled, as a fact no plain currency can
+ * equal, so the amount matches no cleanly named currency.
+ */
+function coverageCurrency(before: string, after: string): string | null {
+  const facts = [coverageCurrencyFact(before), coverageCurrencyFact(after)].filter(
+    (fact): fact is CoverageCurrencyFact => fact !== null,
+  );
+  if (facts.length === 0) {
+    return null;
+  }
+  const rank = Math.max(...facts.map(fact => fact.rank));
+  const strongest = facts.filter(fact => fact.rank === rank).map(fact => fact.currency);
+  if (new Set(strongest).size > 1) {
+    return coverageCurrencyConflict(strongest);
+  }
+  return strongest[0] ?? null;
 }
 
 /** One matched amount spelling reduced to its complete value. */
@@ -410,7 +521,7 @@ function coverageAmount(match: string): CoverageToken {
     kind: 'amount',
     negative: /[-−–]/.test(before) || /\b(?:minus|negative)\b/.test(before),
     value: fraction === '' ? whole : `${whole}.${fraction}`,
-    currency: coverageCurrency(before) ?? coverageCurrency(after),
+    currency: coverageCurrency(before, after),
   };
 }
 
