@@ -2,7 +2,8 @@
  * What a mail approval card stored before the step stamp existed still establishes on its own.
  * Those cards hold the held call's tool name and arguments, the classifier's reason, and the card
  * itself with the message it showed. Some of those records settle the step the card presented; the
- * rest cannot, and dispatch must not guess at them from the draft state as it stands now.
+ * rest cannot, and dispatch must not guess at them from the draft state as it stands now. A record
+ * that is missing a field the step needs settles nothing: missing is unknown, never not applicable.
  */
 import type { InternalToolCallInfo } from '../../llm/LLMTypes';
 import { MAIL_DRAFT_REASON, MAIL_NEW_RECIPIENT_REASON, MAIL_SEND_REASON } from '../../permissions/connectorTrust';
@@ -13,17 +14,24 @@ export type StoredMailCardStep = { mail_step: 'keep' | 'send'; mail_draft_backed
 /**
  * The step a stored, unstamped mail card presented, read from its own record alone. Undefined when
  * the call is not a mail card this applies to (a stamped card, a draft-tool call the dispatch
- * settles by name, or no card at all). 'unknown' when the record is a mail card but cannot show
- * what was approved: a plain send card never recorded whether a draft the person approved backed
- * it, and a backed send and a send of its own are different approvals.
+ * settles by name, or a call that never asked for approval). 'unknown' when the record is an
+ * approved, unstamped mail send but cannot show what was approved: its reason is missing or is
+ * not a mail reason, or its card is missing. A plain send card also never recorded whether a
+ * draft the person approved backed it, and a backed send and a send of its own are different
+ * approvals. A card with no shown action settles nothing on its own either way: a plain listing
+ * card carries no message action, so the reason is what settles those, and a shown action that
+ * contradicts the reason makes the record unknown.
  */
 export function storedMailCardStep(info: InternalToolCallInfo): StoredMailCardStep {
-  const reason = info.tier_reason;
-  if (reason !== MAIL_DRAFT_REASON && reason !== MAIL_SEND_REASON && reason !== MAIL_NEW_RECIPIENT_REASON) {
-    return undefined;
-  }
   if (!isMailSendToolName(info.original_tool_name) || info.is_approval_required !== true) {
     return undefined;
+  }
+  if (info.mail_step !== undefined) {
+    return undefined;
+  }
+  const reason = info.tier_reason;
+  if (reason !== MAIL_DRAFT_REASON && reason !== MAIL_SEND_REASON && reason !== MAIL_NEW_RECIPIENT_REASON) {
+    return 'unknown';
   }
   const card = info.tier3_card;
   if (card === null || card === undefined) {

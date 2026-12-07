@@ -1052,6 +1052,92 @@ describe("the operator's own Email sidecar, with the annotations the mail server
     });
   });
 
+  it('sends nothing for a save-only unstamped forward card whose stored record has no tier reason, and asks afresh', async () => {
+    const forwardTool: ToolSchema = { ...sendTool, name: 'forward_email', description: 'Forwards an email.' };
+    const dispatched: string[] = [];
+    const email = makeToolSet({
+      tools: [forwardTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+      dispatched,
+    });
+    const call = { name: 'forward_email', arguments: { email_id: '41', recipients: ['dana@example.org'] } };
+
+    const stampedCard = await email.toolCallInfo(call);
+    const storedCard = storedByPreviousVersion(await email.toolCallInfo(call));
+    delete storedCard.tier_reason;
+    expect(stampedCard).toMatchObject({ tier_reason: 'mail_draft', mail_step: 'keep' });
+    expect(storedCard.mail_step).toBeUndefined();
+    expect(storedCard.tier_reason).toBeUndefined();
+
+    const first = await approveStoredCard({
+      email,
+      id: 'stored-no-reason-1',
+      name: call.name,
+      callArguments: call.arguments,
+      info: stampedCard,
+    });
+    expect(first?.message.content).toContain('kept as a draft');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+
+    const second = await approveStoredCard({
+      email,
+      id: 'stored-no-reason-2',
+      name: call.name,
+      callArguments: call.arguments,
+      info: storedCard,
+    });
+    expect(second?.message.content).toContain('Not sent');
+    expect(second?.message.content).toContain('Ask the person');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+  });
+
+  it('sends nothing for an unstamped forward card whose stored record has no card, and asks afresh', async () => {
+    const forwardTool: ToolSchema = { ...sendTool, name: 'forward_email', description: 'Forwards an email.' };
+    const dispatched: string[] = [];
+    const email = makeToolSet({
+      tools: [forwardTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+      dispatched,
+    });
+    const call = { name: 'forward_email', arguments: { email_id: '41', recipients: ['dana@example.org'] } };
+
+    const stampedCard = await email.toolCallInfo(call);
+    const storedCard = storedByPreviousVersion(await email.toolCallInfo(call));
+    delete storedCard.tier_reason;
+    storedCard.tier3_card = null;
+    expect(storedCard.tier3_card).toBeNull();
+
+    const first = await approveStoredCard({
+      email,
+      id: 'stored-no-card-1',
+      name: call.name,
+      callArguments: call.arguments,
+      info: stampedCard,
+    });
+    expect(first?.message.content).toContain('kept as a draft');
+
+    const second = await approveStoredCard({
+      email,
+      id: 'stored-no-card-2',
+      name: call.name,
+      callArguments: call.arguments,
+      info: storedCard,
+    });
+    expect(second?.message.content).toContain('Not sent');
+    expect(second?.message.content).toContain('Ask the person');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+  });
+
   it('still asks before sending, and no answer covers a send', async () => {
     const email = makeToolSet({
       tools: [sendTool],
