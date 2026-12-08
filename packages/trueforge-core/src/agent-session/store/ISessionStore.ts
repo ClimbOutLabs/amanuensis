@@ -1,6 +1,7 @@
 import type { JsonValue } from '../../core/capabilities/AgentCapability';
 import type {
   MCPServerInitInfo,
+  ModelMessageEvent,
   ThreadOverwriteContextEvent,
   ToolExecutionStartedEvent,
   ToolResponseEventV2,
@@ -472,6 +473,15 @@ export interface AppendToThreadContextInput {
  */
 export interface CommitThreadAnswerInput extends AppendToThreadContextInput {
   events: PersistedTurnEvent[];
+  /**
+   * The accepted answer's content in the durable form the caller's context
+   * sanitizer produced, when that form goes beyond the canonical durable
+   * form (citation markers removed, line ends trimmed). The caller derives
+   * it by running its own sanitizer over the accepted answer, never by
+   * restating the stored context. Null when the caller applied no sanitizer,
+   * or one whose output is the canonical form.
+   */
+  durable_answer_content: ModelMessageEvent['content'] | null;
 }
 
 export interface OverwriteThreadContextInput {
@@ -914,9 +924,12 @@ export interface ISessionStore<
    * - The stored context in the same commit must agree with that answer: it
    *   may carry at most one assistant answer message, and when it carries
    *   one, that message must be the accepted answer (same content, and no
-   *   tool calls, since a message with tool calls is an intermediate step).
+   *   tool calls, since a message with tool calls is an intermediate step),
+   *   or the answer in its durable form: the canonical form with citation
+   *   markers removed and line ends trimmed, or the form the caller declares
+   *   in durable_answer_content when its context sanitizer produced one.
    *   A commit whose context carries two assistant answers, or one that
-   *   differs from the answer event, is rejected with
+   *   matches none of those forms, is rejected with
    *   SessionStoreInvariantError and writes nothing. Other messages in the
    *   context, such as tool results, are not answers and are stored as
    *   they are.

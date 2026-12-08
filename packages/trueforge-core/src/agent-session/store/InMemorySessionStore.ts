@@ -1386,6 +1386,7 @@ export class InMemorySessionStore<
     requireContextAgreesWithFinalAnswer(input.context, incoming, {
       turn_id: input.turn_id,
       thread_id: input.thread_id,
+      durable_answer_content: input.durable_answer_content,
     });
     const list = this.events.get(turnKey(input));
     const committed = list === undefined ? undefined : findFinalAnswerEvent(list, input.thread_id);

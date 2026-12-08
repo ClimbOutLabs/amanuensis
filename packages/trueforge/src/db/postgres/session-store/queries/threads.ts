@@ -387,6 +387,7 @@ export async function commitThreadAnswer(db: Kysely<Database>, input: CommitThre
   requireContextAgreesWithFinalAnswer(input.context, incoming, {
     turn_id: input.turn_id,
     thread_id: input.thread_id,
+    durable_answer_content: input.durable_answer_content,
   });
   const keys: TurnKeys = {
     session_id: input.session_id,

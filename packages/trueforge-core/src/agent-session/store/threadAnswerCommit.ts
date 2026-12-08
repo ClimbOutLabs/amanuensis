@@ -71,14 +71,72 @@ function answerContentKey(carrier: unknown): string {
   return canonicalJson(content);
 }
 
+/** Machine citation markers the model echoes next to claims drawn from an injected passage. */
+const CITATION_MARKER_PATTERN = /⟦src:\d+⟧/g;
+
+/**
+ * One answer text in its canonical durable form: citation markers removed,
+ * and the whitespace their removal leaves at a line end trimmed. Markers are
+ * host bookkeeping, never answer prose, so this is the form of the answer
+ * the durable context is expected to hold when the host sanitizes assistant
+ * text on its way in.
+ */
+function durableAnswerText(text: string): string {
+  return text
+    .replace(CITATION_MARKER_PATTERN, '')
+    .split('\n')
+    .map(line => line.trimEnd())
+    .join('\n')
+    .trimEnd();
+}
+
+/** An answer's content reduced to its canonical durable form; non-text parts pass through. */
+function durableAnswerContent(content: unknown): unknown {
+  if (typeof content === 'string') {
+    return durableAnswerText(content);
+  }
+  if (Array.isArray(content)) {
+    return content.map((part: unknown) => {
+      const record = asRecord(part);
+      const text: unknown = record?.['text'];
+      if (record?.['type'] !== 'text' || typeof text !== 'string') {
+        return part;
+      }
+      return { ...record, text: durableAnswerText(text) };
+    });
+  }
+  return content;
+}
+
+/** The comparable form of an answer's canonical durable form. */
+function durableAnswerContentKey(carrier: unknown): string {
+  const record = asRecord(carrier);
+  if (record === undefined) {
+    return canonicalJson(null);
+  }
+  const content = durableAnswerContent(record['content']);
+  if (content === undefined || content === null || content === '') {
+    return canonicalJson(null);
+  }
+  return canonicalJson(content);
+}
+
 /**
  * The stored context a commit carries must agree with its accepted answer.
  * The context may carry at most one assistant answer message, and when it
  * carries one, that message must be the answer in the events: same content,
  * and no tool calls, because a message carrying tool calls is an
- * intermediate step, not a final answer. Any other shape means the stored
- * history would tell a different story than the accepted answer, so the
- * commit is an invariant violation and the store writes nothing for it.
+ * intermediate step, not a final answer.
+ *
+ * The one exception is the host's own sanitization of the answer on its way
+ * into the durable context. A stored message agrees with the answer when it
+ * is the answer itself, the answer's canonical durable form (citation
+ * markers removed, line ends trimmed), or the durable form the caller
+ * declares in `durable_answer_content` when its sanitizer produced a form
+ * beyond the canonical one. A stored message matching none of those forms
+ * means the stored history would tell a different story than the accepted
+ * answer, so the commit is an invariant violation and the store writes
+ * nothing for it.
  * Other messages in the context, such as tool results, are not answers and
  * are stored as they are. A context carrying no assistant message at all
  * stores no answer, so there is nothing for the event to disagree with.
@@ -87,7 +145,7 @@ function answerContentKey(carrier: unknown): string {
 export function requireContextAgreesWithFinalAnswer(
   context: readonly ContextMessage[],
   answer: PersistedTurnEvent,
-  keys: { turn_id: string; thread_id: string },
+  keys: { turn_id: string; thread_id: string; durable_answer_content: unknown },
 ): void {
   const storedAnswers = context.flatMap(message => {
     const record = asRecord(message);
@@ -103,10 +161,14 @@ export function requireContextAgreesWithFinalAnswer(
     return;
   }
   const toolCalls: unknown = storedAnswer['tool_calls'];
-  if (
-    (Array.isArray(toolCalls) && toolCalls.length > 0) ||
-    answerContentKey(storedAnswer) !== answerContentKey(answer)
-  ) {
+  const storedKey = answerContentKey(storedAnswer);
+  const agrees =
+    storedKey === answerContentKey(answer) ||
+    storedKey === durableAnswerContentKey(answer) ||
+    (keys.durable_answer_content !== null &&
+      keys.durable_answer_content !== undefined &&
+      storedKey === answerContentKey({ content: keys.durable_answer_content }));
+  if ((Array.isArray(toolCalls) && toolCalls.length > 0) || !agrees) {
     throw new SessionStoreInvariantError(
       `commitThreadAnswer for turn ${keys.turn_id} carries a stored context answer that does not match its final answer for thread ${keys.thread_id}`,
     );

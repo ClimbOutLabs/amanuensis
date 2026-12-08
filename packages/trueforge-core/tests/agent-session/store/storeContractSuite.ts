@@ -4271,6 +4271,7 @@ export function runStoreContractSuite<
         tool_call_memo: undefined,
         task_state: undefined,
         events: [input.answer],
+        durable_answer_content: null,
       });
     }
 
@@ -4298,6 +4299,91 @@ export function runStoreContractSuite<
         { role: 'assistant', content: 'the accepted answer' },
       ]);
       expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('commits an answer whose stored context is the sanitized form of the accepted answer', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer ⟦src:1⟧ rests on the passage ⟦src:2⟧');
+
+      // The host sanitizes assistant text on its way into the durable
+      // context: citation markers come out, and the trailing space a
+      // removed end marker leaves is trimmed. The stored context is that
+      // sanitized form of the same answer, not a different answer, so the
+      // commit lands: the context keeps the sanitized text and the events
+      // keep the accepted answer in its original form.
+      await commit(store, {
+        turnId: 'turn-1',
+        answer,
+        contextText: 'the accepted answer  rests on the passage',
+      });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer  rests on the passage' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('commits an answer whose stored context is the durable form the caller declares', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer ⟦src:1⟧ rests on the passage');
+
+      // A host sanitizer can do more than the canonical marker strip: this
+      // one replaces each marker with a plain tag. The caller declares the
+      // durable form it produced from the accepted answer, and the stored
+      // context in that form agrees with the answer, so the commit lands.
+      await store.commitThreadAnswer({
+        session_id: sessionId,
+        turn_id: 'turn-1',
+        thread_id: MAIN_THREAD_ID,
+        context: [{ role: 'assistant', content: 'the accepted answer [src] rests on the passage' }],
+        current_context_usage: null,
+        completion: null,
+        tool_call_memo: undefined,
+        task_state: undefined,
+        events: [answer],
+        durable_answer_content: 'the accepted answer [src] rests on the passage',
+      });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer [src] rests on the passage' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a stored context that matches neither the answer nor its declared durable form', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer ⟦src:1⟧ rests on the passage');
+
+      // Declaring a durable form does not widen the check to any text: a
+      // stored answer that is neither the accepted answer, nor its
+      // canonical durable form, nor the declared form is still a different
+      // answer, and the commit is refused whole.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [{ role: 'assistant', content: 'different words in the stored context' }],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [answer],
+          durable_answer_content: 'the accepted answer [src] rests on the passage',
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
     });
 
     it('identical replay returns the committed result and writes nothing twice', async () => {
@@ -4362,6 +4448,7 @@ export function runStoreContractSuite<
           tool_call_memo: undefined,
           task_state: undefined,
           events: [first, second],
+          durable_answer_content: null,
         }),
       ).rejects.toBeInstanceOf(SessionStoreInvariantError);
 
@@ -4400,6 +4487,7 @@ export function runStoreContractSuite<
           tool_call_memo: undefined,
           task_state: undefined,
           events: [answer],
+          durable_answer_content: null,
         }),
       ).rejects.toBeInstanceOf(SessionStoreInvariantError);
 
@@ -4465,6 +4553,7 @@ export function runStoreContractSuite<
           tool_call_memo: undefined,
           task_state: undefined,
           events: [answer],
+          durable_answer_content: null,
         }),
       ).rejects.toBeInstanceOf(SessionStoreInvariantError);
 
@@ -4494,6 +4583,7 @@ export function runStoreContractSuite<
         tool_call_memo: undefined,
         task_state: undefined,
         events: [answer],
+        durable_answer_content: null,
       });
 
       const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });

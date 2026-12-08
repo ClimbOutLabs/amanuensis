@@ -205,6 +205,7 @@ describePg('PostgresSessionStore (ISessionStore contract)', () => {
       tool_call_memo: undefined,
       task_state: undefined,
       events: [answer],
+      durable_answer_content: null,
     });
   }
 
