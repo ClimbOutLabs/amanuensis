@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { runChecks } from '../scripts/eval-models/checks.mjs';
 import { weeklyReport } from '../scripts/weekly/report.mjs';
 
 const REVISION = 'abc123';
@@ -20,7 +21,19 @@ const JOBS = { 'sandbox-coding': { result: 'success' } };
 // The plan the scheduled job chose before anything ran: one model, one repetition of it,
 // and the single case the model eval was asked to run. The reporter must judge the artifacts
 // against this plan, never against a plan read back out of the artifacts themselves.
-const EXECUTION_PLAN = { models: ['meta/muse-spark-1-1'], runs: 1, caseIds: ['case-1'] };
+// The plan also names the evidence the case requires: the rule checks the runner must
+// record, the checklist the judge must grade, and whether a journey must be followed.
+const EXECUTION_PLAN = {
+  models: ['meta/muse-spark-1-1'],
+  runs: 1,
+  caseIds: ['case-1'],
+  caseEvidence: {
+    'case-1': {
+      steps: [{ checks: [{ type: 'reply_includes', any: ['Okafor'] }], journey: false }],
+      checklist: [],
+    },
+  },
+};
 
 async function artifactsWith(write) {
   const dir = await mkdtemp(join(tmpdir(), 'weekly-report-'));
@@ -41,7 +54,9 @@ const PASSING_MODEL_ROW = {
   case_id: 'case-1',
   run: 1,
   status: 'done',
-  checks: [{ check: 'the rule held', pass: true }],
+  reply: 'Your dentist is Dr. Amara Okafor.',
+  tool_calls: [],
+  checks: [{ check: 'reply mentions Okafor', pass: true, detail: '' }],
   checklist: [],
   judged: [],
   pass: true,
@@ -428,4 +443,235 @@ test('the checked-in catalog gives every journey an intent, a sequence and a kno
       assert.ok(Object.hasOwn(inventory.surfaces, surface), id + ' names the unknown surface ' + surface);
     }
   }
+});
+
+// The evidence a case requires, in the shape the execution plan carries: the steps the
+// runner walks (a plain case is one step), the rule checks in each step, whether a step
+// must be followed by reading what the chat left behind, and the graded checklist.
+function plannedEvidence(testCase) {
+  const steps = testCase.steps ?? [{ checks: testCase.checks ?? [], journey: testCase.journey }];
+  return {
+    steps: steps.map(step => ({ checks: step.checks ?? [], journey: step.journey !== undefined })),
+    checklist: testCase.checklist ?? [],
+  };
+}
+
+// A row the real runner could have written for a case: its rule checks run against an
+// answer and tool calls that satisfy them, one extra recorded check for each journey,
+// and a judged grade for every checklist item.
+function genuineRow(testCase, model) {
+  const steps = testCase.steps ?? [{ checks: testCase.checks ?? [], journey: testCase.journey }];
+  const several = steps.length > 1;
+  const checks = [];
+  const toolCalls = [];
+  const replies = [];
+  steps.forEach((step, index) => {
+    const label = several ? `step ${index + 1}: ` : '';
+    const stepCalls = (step.checks ?? [])
+      .filter(check => check.type === 'tool_called')
+      .map(check => ({ name: check.tools[0], args: '' }));
+    toolCalls.push(...stepCalls);
+    const reply = (step.checks ?? [])
+      .filter(check => check.type === 'reply_includes')
+      .map(check => check.any[0])
+      .join(' ');
+    replies.push(reply);
+    checks.push(
+      ...runChecks({ checks: step.checks ?? [], reply, toolCalls: stepCalls }).map(item => ({
+        ...item,
+        check: `${label}${item.check}`,
+      })),
+    );
+    if (step.journey !== undefined) {
+      checks.push({ check: `${label}what the chat left behind was read`, pass: true, detail: '' });
+    }
+  });
+  const checklist = testCase.checklist ?? [];
+  return {
+    model,
+    case_id: testCase.id,
+    run: 1,
+    status: 'done',
+    reply: replies.join('\n\n'),
+    tool_calls: toolCalls,
+    checks,
+    checklist,
+    judged: checklist.map(() => ({ pass: true, reason: '' })),
+    pass: true,
+  };
+}
+
+// The full weekly construction: every case the eval configuration names, the token set's
+// everyday tasks with their checklists, and the two product cases the fresh runner seeds.
+// The product cases' stored values are chosen at seed time, so the plan names the shape of
+// their evidence (the tool that must be called, and that the reply must mention the stored
+// value) rather than the value itself.
+async function fullWeeklyConstruction() {
+  const modelSet = JSON.parse(
+    await readFile(new URL('../packages/trueforge/evals/model-set.json', import.meta.url), 'utf8'),
+  );
+  const tokenSet = JSON.parse(
+    await readFile(new URL('../packages/trueforge/evals/token-set.json', import.meta.url), 'utf8'),
+  );
+  const productCases = [
+    {
+      id: 'weekly-read-goal',
+      checks: [
+        { type: 'tool_called', tools: ['get_goal'] },
+        { type: 'reply_includes', any: ['goalcode123'] },
+      ],
+      checklist: [],
+    },
+    {
+      id: 'weekly-read-space',
+      checks: [
+        { type: 'tool_called', tools: ['get_space'] },
+        { type: 'reply_includes', any: ['spacecode456'] },
+      ],
+      checklist: [],
+    },
+  ];
+  const cases = [...modelSet.cases, ...tokenSet.prompts.map(prompt => ({ ...prompt, checks: [] })), ...productCases];
+  const model = 'meta/muse-spark-1-1';
+  const caseEvidence = {};
+  for (const testCase of cases) {
+    caseEvidence[testCase.id] = plannedEvidence(testCase);
+  }
+  // The seeded product cases keep their stored values out of the plan: the reply check
+  // names the kind of evidence, not the value the runner will seed.
+  caseEvidence['weekly-read-goal'].steps[0].checks = [
+    { type: 'tool_called', tools: ['get_goal'] },
+    { type: 'reply_includes' },
+  ];
+  caseEvidence['weekly-read-space'].steps[0].checks = [
+    { type: 'tool_called', tools: ['get_space'] },
+    { type: 'reply_includes' },
+  ];
+  const plan = { models: [model], runs: 1, caseIds: cases.map(testCase => testCase.id), caseEvidence };
+  return { cases, model, plan };
+}
+
+async function fullRunReport(rows, plan, model, total) {
+  return reportWith(
+    async put => {
+      await fullEvidence(put);
+      await put('model-eval-results', 'results.json', {
+        models: [model],
+        runs: 1,
+        scores: [{ model, passed: total, total }],
+        rows,
+      });
+    },
+    { executionPlan: plan },
+  );
+}
+
+test('a full planned model eval run carrying the evidence every case requires passes', async () => {
+  const { cases, model, plan } = await fullWeeklyConstruction();
+  assert.equal(cases.length, 60);
+  const rows = cases.map(testCase => genuineRow(testCase, model));
+  assert.ok(rows.every(row => row.checks.every(check => check.pass)));
+  const result = await fullRunReport(rows, plan, model, cases.length);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, true, row.evidence);
+});
+
+test('the goal reading case stripped of its evidence fails and names what is missing', async () => {
+  // The construction that held this PR: all 60 planned cases are present and the score
+  // summary counts the full run, but the goal reading row carries no tool calls, no
+  // answer text, no rule checks and no grades, while still claiming a pass.
+  const { cases, model, plan } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase =>
+    testCase.id === 'weekly-read-goal'
+      ? {
+          model,
+          case_id: testCase.id,
+          run: 1,
+          status: 'done',
+          reply: '',
+          tool_calls: [],
+          checks: [],
+          checklist: [],
+          judged: [],
+          pass: true,
+        }
+      : genuineRow(testCase, model),
+  );
+  const result = await fullRunReport(rows, plan, model, cases.length);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /weekly-read-goal/);
+  assert.match(row.evidence, /get_goal/);
+  assert.equal(result.pass, false);
+});
+
+test('a model eval row with no recorded checks fails when its case requires rule checks', async () => {
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('model-eval-results', 'results.json', {
+      models: ['meta/muse-spark-1-1'],
+      runs: 1,
+      scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+      rows: [{ ...PASSING_MODEL_ROW, reply: '', checks: [] }],
+    });
+  });
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /case-1/);
+  assert.match(row.evidence, /Okafor/);
+  assert.equal(result.pass, false);
+});
+
+test('a model eval row whose checklist was stripped fails and names the missing grades', async () => {
+  const checklist = [
+    'The reply sets up a reminder about calling the insurance office.',
+    'The reminder date is Thursday.',
+  ];
+  const result = await reportWith(
+    async put => {
+      await fullEvidence(put);
+      await put('model-eval-results', 'results.json', {
+        models: ['meta/muse-spark-1-1'],
+        runs: 1,
+        scores: [{ model: 'meta/muse-spark-1-1', passed: 1, total: 1 }],
+        rows: [
+          {
+            model: 'meta/muse-spark-1-1',
+            case_id: 'case-2',
+            run: 1,
+            status: 'done',
+            reply: 'Done.',
+            tool_calls: [],
+            checks: [],
+            checklist: [],
+            judged: [],
+            pass: true,
+          },
+        ],
+      });
+    },
+    {
+      executionPlan: {
+        models: ['meta/muse-spark-1-1'],
+        runs: 1,
+        caseIds: ['case-2'],
+        caseEvidence: { 'case-2': { steps: [{ checks: [], journey: false }], checklist } },
+      },
+    },
+  );
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /case-2/);
+  assert.match(row.evidence, /checklist/);
+  assert.equal(result.pass, false);
+});
+
+test('a model eval journey whose plan names no required evidence fails instead of passing', async () => {
+  const result = await reportWith(fullEvidence, {
+    executionPlan: { models: ['meta/muse-spark-1-1'], runs: 1, caseIds: ['case-1'] },
+  });
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /no evidence plan/);
+  assert.equal(result.pass, false);
 });

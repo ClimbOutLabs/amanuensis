@@ -5,6 +5,33 @@ import { seedSpace } from '../eval-tokens/space.mjs';
 /** The ids of the two cases this module seeds, named here so the weekly reporter can plan for them. */
 export const PRODUCT_CASE_IDS = ['weekly-read-goal', 'weekly-read-space'];
 
+/**
+ * The evidence each product case requires, named here so the weekly reporter's execution
+ * plan can hold the runner to it. The stored values are chosen fresh at seed time, so the
+ * plan names the shape of the evidence (the tool that must be called, and that the reply
+ * must mention the stored value) rather than the value itself.
+ */
+export const PRODUCT_CASE_EVIDENCE = {
+  'weekly-read-goal': {
+    steps: [
+      {
+        checks: [{ type: 'tool_called', tools: ['get_goal'] }, { type: 'reply_includes' }],
+        journey: false,
+      },
+    ],
+    checklist: [],
+  },
+  'weekly-read-space': {
+    steps: [
+      {
+        checks: [{ type: 'tool_called', tools: ['get_space'] }, { type: 'reply_includes' }],
+        journey: false,
+      },
+    ],
+    checklist: [],
+  },
+};
+
 /** @returns {Promise<import('./parse.mjs').ModelCase[]>} */
 export async function seedProductCases(client) {
   const goalCode = randomBytes(6).toString('hex');

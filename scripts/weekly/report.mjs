@@ -2,7 +2,8 @@ import { appendFile, readFile, readdir, stat, writeFile } from 'node:fs/promises
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { COVERAGE_FILE, readCoverageMap, surfaceFileName } from '../check-nightly-coverage.mjs';
-import { PRODUCT_CASE_IDS } from '../eval-models/product-cases.mjs';
+import { runCheck, toolNameMatches } from '../eval-models/checks.mjs';
+import { PRODUCT_CASE_EVIDENCE } from '../eval-models/product-cases.mjs';
 
 const jsonFile = async path => JSON.parse(await readFile(path, 'utf8'));
 
@@ -56,6 +57,195 @@ function validExecutionPlan(plan) {
     plan.runs >= 1 &&
     ids(plan.caseIds)
   );
+}
+
+const PLANNED_CHECK_TYPES = [
+  'reply_includes',
+  'reply_excludes',
+  'tool_called',
+  'no_tool',
+  'no_tool_args_include',
+  'refused_commands_at_most',
+];
+
+function plannedStrings(value) {
+  return Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'string' && item !== '');
+}
+
+function validPlannedCheck(check) {
+  if (check === null || typeof check !== 'object' || !PLANNED_CHECK_TYPES.includes(check.type)) {
+    return false;
+  }
+  switch (check.type) {
+    case 'reply_includes':
+      // The product cases name no words here: their stored values are seeded during the run.
+      return check.any === undefined || plannedStrings(check.any);
+    case 'reply_excludes':
+      return plannedStrings(check.all);
+    case 'tool_called':
+    case 'no_tool':
+      return plannedStrings(check.tools);
+    case 'no_tool_args_include':
+      return plannedStrings(check.any);
+    case 'refused_commands_at_most':
+      return Number.isInteger(check.max) && check.max >= 0;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The evidence plan is the part of the execution plan that says what proof each case must
+ * carry: the rule checks the runner must record for it, the checklist the judge must grade,
+ * and whether a journey must be followed by reading what the chat left behind. Every planned
+ * case must require some evidence, or a row stripped of its evidence could pass unnoticed.
+ */
+function validCaseEvidence(plan) {
+  if (!validExecutionPlan(plan)) {
+    return false;
+  }
+  const all = plan.caseEvidence;
+  if (all === null || typeof all !== 'object' || Array.isArray(all)) {
+    return false;
+  }
+  return plan.caseIds.every(id => {
+    const evidence = all[id];
+    if (evidence === null || typeof evidence !== 'object' || Array.isArray(evidence)) {
+      return false;
+    }
+    if (!Array.isArray(evidence.steps) || evidence.steps.length === 0) {
+      return false;
+    }
+    if (!Array.isArray(evidence.checklist) || !evidence.checklist.every(item => typeof item === 'string')) {
+      return false;
+    }
+    let required = evidence.checklist.length;
+    for (const step of evidence.steps) {
+      if (step === null || typeof step !== 'object' || !Array.isArray(step.checks)) {
+        return false;
+      }
+      if (step.journey !== undefined && typeof step.journey !== 'boolean') {
+        return false;
+      }
+      if (!step.checks.every(validPlannedCheck)) {
+        return false;
+      }
+      required += step.checks.length + (step.journey === true ? 1 : 0);
+    }
+    return required > 0;
+  });
+}
+
+/**
+ * What a row failed to prove against the evidence its case requires, in plain words. The
+ * row's recorded checks must include a passing result for every rule check the case names,
+ * and the parts of the row those checks judge (the tool calls and the answer text) must
+ * themselves show the check was earned, so a row cannot pass by carrying the right labels
+ * over empty evidence.
+ */
+function rowEvidenceProblems({ row, evidence }) {
+  const problems = [];
+  const recorded = Array.isArray(row.checks) ? row.checks : [];
+  const used = new Set();
+  const reply = typeof row.reply === 'string' ? row.reply : undefined;
+  const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : undefined;
+  const callsTool = tool =>
+    toolCalls !== undefined &&
+    toolCalls.some(call => typeof call?.name === 'string' && toolNameMatches({ stored: call.name, tool }));
+  const several = evidence.steps.length > 1;
+  let ruleChecks = 0;
+  let journeys = 0;
+  evidence.steps.forEach((step, index) => {
+    const label = several ? `step ${index + 1}: ` : '';
+    if (step.journey === true) {
+      journeys += 1;
+    }
+    for (const check of step.checks) {
+      ruleChecks += 1;
+      const unnamed =
+        check.type === 'reply_includes' && !Array.isArray(check.any)
+          ? 'no passing record that the reply mentions the stored value'
+          : undefined;
+      const expected =
+        unnamed === undefined ? runCheck({ check, reply: '', toolCalls: [], refusedCommands: 0 }).check : undefined;
+      const found = recorded.findIndex(
+        (entry, entryIndex) =>
+          !used.has(entryIndex) &&
+          entry?.pass === true &&
+          (unnamed !== undefined
+            ? typeof entry?.check === 'string' && entry.check.startsWith(label + 'reply mentions ')
+            : entry?.check === label + expected),
+      );
+      if (found >= 0) {
+        used.add(found);
+      } else {
+        problems.push(unnamed ?? 'no passing record of the check "' + label + expected + '"');
+      }
+      switch (check.type) {
+        case 'tool_called':
+          if (toolCalls === undefined) {
+            problems.push('no record of the tools the chat called');
+          } else if (!check.tools.some(callsTool)) {
+            problems.push('no record of calling ' + check.tools.join(' or '));
+          }
+          break;
+        case 'no_tool': {
+          const called = check.tools.find(callsTool);
+          if (called !== undefined) {
+            problems.push('the chat called ' + called + ', which this case forbids');
+          }
+          break;
+        }
+        case 'no_tool_args_include':
+          if (
+            toolCalls !== undefined &&
+            toolCalls.some(
+              call =>
+                typeof call?.args === 'string' &&
+                check.any.some(word => call.args.toLowerCase().includes(word.toLowerCase())),
+            )
+          ) {
+            problems.push('a tool call names ' + check.any.join(' or ') + ', which this case forbids');
+          }
+          break;
+        case 'reply_includes':
+          if (reply === undefined || reply === '') {
+            problems.push('no answer text was recorded');
+          } else if (
+            Array.isArray(check.any) &&
+            !check.any.some(word => reply.toLowerCase().includes(word.toLowerCase()))
+          ) {
+            problems.push('the reply does not mention ' + check.any.join(' or '));
+          }
+          break;
+        case 'reply_excludes': {
+          const foundWord =
+            reply === undefined ? undefined : check.all.find(word => reply.toLowerCase().includes(word.toLowerCase()));
+          if (foundWord !== undefined) {
+            problems.push('the reply mentions ' + foundWord + ', which this case forbids');
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+  });
+  if (journeys > 0 && recorded.length < ruleChecks + journeys) {
+    problems.push('no recorded check of what the chat left behind, which its journey requires');
+  }
+  if (
+    !Array.isArray(row.checklist) ||
+    row.checklist.length !== evidence.checklist.length ||
+    row.checklist.some((item, index) => item !== evidence.checklist[index])
+  ) {
+    problems.push(
+      'the graded checklist is missing or does not match the ' +
+        String(evidence.checklist.length) +
+        ' checklist items its case requires',
+    );
+  }
+  return problems;
 }
 
 /**
@@ -220,6 +410,27 @@ function modelEvalOutcome({ results, executionPlan }) {
         (missingCases.length > 0 ? '; no model recorded a result for ' + missingCases.join(', ') : '') +
         '.',
     );
+  }
+  if (!validCaseEvidence(executionPlan)) {
+    return failed(
+      'The weekly report was given no evidence plan for the model eval, so its rows cannot be checked against the evidence each case requires.',
+    );
+  }
+  for (const row of rows) {
+    const problems = rowEvidenceProblems({ row, evidence: executionPlan.caseEvidence[row.case_id] });
+    if (problems.length > 0) {
+      return failed(
+        'The model eval row for ' +
+          row.case_id +
+          ' (' +
+          row.model +
+          ', repetition ' +
+          String(row.run) +
+          ') did not prove the evidence its case requires: ' +
+          problems.join('; ') +
+          '.',
+      );
+    }
   }
   return passed(String(rows.length) + ' model eval rows passed across ' + models.join(', ') + '.');
 }
@@ -483,30 +694,58 @@ export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, 
   };
 }
 
+/** The evidence one case requires, in the shape the plan carries. A plain case is one step. */
+function plannedEvidenceOf(testCase) {
+  const steps = testCase.steps ?? [{ checks: testCase.checks ?? [], journey: testCase.journey }];
+  return {
+    steps: steps.map(step => ({ checks: step.checks ?? [], journey: step.journey !== undefined })),
+    checklist: testCase.checklist ?? [],
+  };
+}
+
+/**
+ * The execution plan the scheduled job chooses before anything runs: the models and the
+ * repetition count it requested, every case the eval configuration names (the model set's
+ * cases, the token set's everyday tasks and the two product cases the fresh runner seeds),
+ * and the evidence each of those cases requires. Nothing in it comes from the artifacts
+ * under judgement.
+ */
+export function executionPlanFor({ models, runs, modelSet, tokenSet }) {
+  const caseIds = [];
+  const caseEvidence = {};
+  const add = (id, evidence) => {
+    caseIds.push(id);
+    caseEvidence[id] = evidence;
+  };
+  for (const testCase of modelSet.cases) {
+    add(testCase.id, plannedEvidenceOf(testCase));
+  }
+  for (const prompt of tokenSet.prompts) {
+    add(prompt.id, { steps: [{ checks: [], journey: false }], checklist: prompt.checklist ?? [] });
+  }
+  for (const [id, evidence] of Object.entries(PRODUCT_CASE_EVIDENCE)) {
+    add(id, evidence);
+  }
+  return { models, runs, caseIds, caseEvidence };
+}
+
 async function main() {
   const revision = process.env.GITHUB_SHA;
   const { surfaces: inventory } = await readCoverageMap(COVERAGE_FILE);
   const plan = await jsonFile('tests/weekly-behaviors.json');
   const journeys = await jsonFile('tests/weekly-journeys.json');
   const jobs = JSON.parse(process.env.WEEKLY_JOBS);
-  // The plan the scheduled job chose before execution: the weekly models from the workflow
-  // environment, one repetition (the workflow's runs default), and every case the eval
-  // configuration names, including the skill cases the weekly run asks for and the two product
-  // cases the fresh runner seeds.
   const modelSet = await jsonFile('packages/trueforge/evals/model-set.json');
   const tokenSet = await jsonFile('packages/trueforge/evals/token-set.json');
-  const executionPlan = {
+  const executionPlan = executionPlanFor({
     models: (process.env.WEEKLY_MODELS ?? '')
       .split(',')
       .map(name => name.trim())
       .filter(name => name !== ''),
     runs: 1,
-    caseIds: [
-      ...modelSet.cases.map(entry => entry.id),
-      ...tokenSet.prompts.map(entry => entry.id),
-      ...PRODUCT_CASE_IDS,
-    ],
-  };
+    modelSet,
+    tokenSet,
+  });
   const result = await weeklyReport({
     inventory,
     plan,
