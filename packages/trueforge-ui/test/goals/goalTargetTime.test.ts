@@ -35,6 +35,33 @@ describe('target wall clock conversions', () => {
     });
   });
 
+  it('lands a repeated wall time on its first occurrence in Los Angeles', () => {
+    // On November 7, 2027 the Los Angeles clock falls back, so 1:30 AM
+    // happens twice. The first time is 8:30 AM UTC, while the clocks are
+    // still on daylight time. The second time is 9:30 AM UTC.
+    expect(targetInstant({ date: '2027-11-07', time: '01:30', timezone: 'America/Los_Angeles' })).toBe(
+      '2027-11-07T08:30:00.000Z',
+    );
+  });
+
+  it('lands a repeated wall time on its first occurrence in Berlin', () => {
+    // On October 31, 2027 the Berlin clock falls back, so 2:30 AM happens
+    // twice. The first time is 12:30 AM UTC, while the clocks are still on
+    // summer time. The second time is 1:30 AM UTC.
+    expect(targetInstant({ date: '2027-10-31', time: '02:30', timezone: 'Europe/Berlin' })).toBe(
+      '2027-10-31T00:30:00.000Z',
+    );
+  });
+
+  it('lands a repeated wall time on its first occurrence in Sydney', () => {
+    // On April 4, 2027 the Sydney clock falls back, so 2:30 AM happens
+    // twice. The first time is 3:30 PM UTC on April 3, while the clocks are
+    // still on daylight time. The second time is 4:30 PM UTC on April 3.
+    expect(targetInstant({ date: '2027-04-04', time: '02:30', timezone: 'Australia/Sydney' })).toBe(
+      '2027-04-03T15:30:00.000Z',
+    );
+  });
+
   it('falls back to UTC for a zone it does not know', () => {
     expect(targetInstant({ date: '2026-12-20', time: '17:00', timezone: 'Not/AZone' })).toBe(
       '2026-12-20T17:00:00.000Z',

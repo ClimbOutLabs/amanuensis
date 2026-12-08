@@ -59,6 +59,34 @@ export function targetWallParts({ iso, timezone }: { iso: string; timezone: stri
 }
 
 /**
+ * The earliest instant whose wall reading in the zone is the wall time asked
+ * for, or null when no instant near the candidate reads that way. A clock
+ * that falls back repeats a stretch of wall times, so a match can have an
+ * earlier twin one clock step before it. The steps a clock can fall back
+ * are tried largest first, and the walk back repeats while an earlier
+ * instant still reads as the wall time asked for.
+ */
+function earliestMatchingInstant(candidate: number, wallAsUtc: number, zone: string): number {
+  let earliest = candidate;
+  const fallbackSteps = [2 * 60 * 60_000, 60 * 60_000, 30 * 60_000];
+  for (let round = 0; round < 4; round += 1) {
+    let steppedBack = false;
+    for (const step of fallbackSteps) {
+      const earlier = earliest - step;
+      const parts = zoneParts(new Date(earlier), zone);
+      if (parts === null) continue;
+      if (Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) === wallAsUtc) {
+        earliest = earlier;
+        steppedBack = true;
+        break;
+      }
+    }
+    if (!steppedBack) break;
+  }
+  return earliest;
+}
+
+/**
  * The instant a wall date and time fall at in the zone, as an ISO string. The
  * candidate is corrected by how far its own wall reading sits from the wall
  * time asked for, and that repeats until the reading matches. Two readings
@@ -66,8 +94,10 @@ export function targetWallParts({ iso, timezone }: { iso: string; timezone: stri
  * the correction then swings between the instants on either side of the
  * jump. That swing settles on the later instant, the first moment of the
  * wall time after the jump, so the date asked for is the date kept. A wall
- * time the clock repeats matches its first occurrence, because the search
- * reaches that one first. An unknown zone falls back to UTC.
+ * time the clock repeats settles on its first occurrence: the correction
+ * can reach either occurrence first depending on the zone, so a match is
+ * walked back over the steps a clock can fall back until no earlier
+ * instant reads the same. An unknown zone falls back to UTC.
  */
 export function targetInstant({ date, time, timezone }: { date: string; time: string; timezone: string }): string {
   const [yearText, monthText, dayText] = date.split('-');
@@ -87,7 +117,7 @@ export function targetInstant({ date, time, timezone }: { date: string; time: st
     if (parts === null) return new Date(guess).toISOString();
     const wallAsUtc = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
     const shift = guess - wallAsUtc;
-    if (shift === 0) return new Date(candidate).toISOString();
+    if (shift === 0) return new Date(earliestMatchingInstant(candidate, guess, zone)).toISOString();
     const next = candidate + shift;
     if (seen.has(next)) return new Date(Math.max(candidate, next)).toISOString();
     seen.add(candidate);
