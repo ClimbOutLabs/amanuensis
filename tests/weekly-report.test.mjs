@@ -666,6 +666,28 @@ test('a model eval row whose checklist was stripped fails and names the missing 
   assert.equal(result.pass, false);
 });
 
+test('a product case whose answer text lacks the value its passing record names fails', async () => {
+  // The reviewer's probe: the goal reading row shows the get_goal call and a passing
+  // record named for the seeded value, but its answer text contains no code anywhere.
+  // The value in the record's own name must appear in the recorded answer text.
+  const { cases, model, plan } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'weekly-read-goal') {
+      return row;
+    }
+    assert.ok(row.tool_calls.some(call => call.name === 'get_goal'));
+    assert.ok(row.checks.some(check => check.check === 'reply mentions goalcode123' && check.pass === true));
+    return { ...row, reply: 'The goal was read and its certificate is ready.' };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /weekly-read-goal/);
+  assert.match(row.evidence, /goalcode123/);
+  assert.equal(result.pass, false);
+});
+
 test('a model eval journey whose plan names no required evidence fails instead of passing', async () => {
   const result = await reportWith(fullEvidence, {
     executionPlan: { models: ['meta/muse-spark-1-1'], runs: 1, caseIds: ['case-1'] },

@@ -181,6 +181,10 @@ function rowEvidenceProblems({ row, evidence }) {
       } else {
         problems.push(unnamed ?? 'no passing record of the check "' + label + expected + '"');
       }
+      const unnamedValue =
+        unnamed !== undefined && found >= 0
+          ? recorded[found].check.slice((label + 'reply mentions ').length)
+          : undefined;
       switch (check.type) {
         case 'tool_called':
           if (toolCalls === undefined) {
@@ -216,6 +220,15 @@ function rowEvidenceProblems({ row, evidence }) {
             !check.any.some(word => reply.toLowerCase().includes(word.toLowerCase()))
           ) {
             problems.push('the reply does not mention ' + check.any.join(' or '));
+          } else if (
+            unnamed !== undefined &&
+            unnamedValue !== undefined &&
+            unnamedValue !== '' &&
+            !reply.includes(unnamedValue)
+          ) {
+            problems.push('the reply does not mention ' + unnamedValue);
+          } else if (unnamed !== undefined && found >= 0 && unnamedValue === '') {
+            problems.push('the passing record names no stored value for the reply to mention');
           }
           break;
         case 'reply_excludes': {
