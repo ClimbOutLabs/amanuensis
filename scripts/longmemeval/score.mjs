@@ -84,6 +84,14 @@ for await (const line of lines(cases)) {
   if (id !== result.question_id || seen.has(id)) {
     throw new Error('Unmatched or duplicate question id.');
   }
+  if (
+    !Number.isSafeInteger(result.gold) ||
+    !Number.isSafeInteger(result.hits) ||
+    result.hits < 0 ||
+    result.hits > result.gold
+  ) {
+    throw new Error('Invalid session counts for ' + id + '. Run retrieval again.');
+  }
   seen.add(id);
   const group = id.endsWith('_abs') ? 'abstention' : row.question_type;
   const score = (scores[group] ??= {

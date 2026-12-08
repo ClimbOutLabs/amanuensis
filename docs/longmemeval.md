@@ -8,6 +8,8 @@ On Mondays the same panel also produces answers from the retrieved text and ques
 
 For a full run, use **Actions > LongMemEval > Run workflow** on main and select **full**. It covers all 500 questions and calls the hosted model up to 1,000 times. Weekly runs use 14 calls. A missing key or malformed judge output fails the grading job. An ungraded run reports retrieval only.
 
+Run `pnpm test:longmemeval` with Python 3.11 or newer to check the benchmark itself. These tests use invented histories and a simulated model. They check dataset selection, scoring, and which information reaches the reader and judge. They need no provider key or dataset download.
+
 To reproduce locally with Python 3.11 or newer, install the workspace dependencies and run both package build:gen scripts listed in the workflow. Download the file from the pinned workflow URL, then run from the repository root:
 
 ```sh
