@@ -422,6 +422,26 @@ describe('coverage matching', () => {
     });
   }
 
+  // A second specific indication after the number still belongs to the
+  // amount even when a first trailing marker already sits between it and
+  // the number: "50 dollars EUR" names dollars and then a euro code, so
+  // its currency is unsettled just like the indications before the number.
+  // Each step below carries two different specific indications after the
+  // number, in code and spelled forms, so it carries no cleanly named
+  // currency and the criterion is appended.
+  const SECOND_TRAILING_CONFLICT: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay USD 50', step: 'Pay 50 dollars EUR' },
+    { criterion: 'Pay USD 50', step: 'Pay 50 dollars euros' },
+    { criterion: 'Pay CAD 50', step: 'Pay 50 Canadian dollars USD' },
+    { criterion: 'Pay EUR 50', step: 'Pay 50 euros USD' },
+  ];
+  for (const { criterion, step } of SECOND_TRAILING_CONFLICT) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
   // A currency marker before the sign still belongs to the amount:
   // "CAD -$50" is a signed Canadian dollar amount, so it does not carry
   // a signed US dollar criterion, while the same signed Canadian amount

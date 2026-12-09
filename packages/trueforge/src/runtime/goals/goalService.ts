@@ -357,7 +357,7 @@ const COVERAGE_SIGN_PATTERN = String.raw`[-−–]`;
 
 /**
  * One amount as it appears in a text: an optional sign, up to two currency
- * markers, a complete number, and an optional currency marker after the
+ * markers, a complete number, and up to two currency markers after the
  * number. The sign is the word "minus" or "negative", glued to the amount
  * or standing in front of it, or a sign character standing in front of the
  * amount, before the digits, before or after a currency marker, inside
@@ -370,7 +370,7 @@ const COVERAGE_SIGN_PATTERN = String.raw`[-−–]`;
  * spaces intervene, which reads as a range or a subtraction ("50 - 60").
  */
 const COVERAGE_AMOUNT_PATTERN = new RegExp(
-  String.raw`(?<![a-z0-9])(?:(?:(?<!\d\s*)\b(?:minus|negative)\s*|(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:(?:(?<!\d\s*)\b(?:minus|negative)\s*)|(?:(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)|(?:\p{Sc}\s*(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*))(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|\p{Sc}\s*(?:(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)?(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_NUMBER_PATTERN}))(?:\s*${COVERAGE_CURRENCY_MARKER})?`,
+  String.raw`(?<![a-z0-9])(?:(?:(?<!\d\s*)\b(?:minus|negative)\s*|(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:(?:(?<!\d\s*)\b(?:minus|negative)\s*)|(?:(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)|(?:\p{Sc}\s*(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*))(?:${COVERAGE_CURRENCY_MARKER}\s*){0,2}(?:${COVERAGE_NUMBER_PATTERN})|\p{Sc}\s*(?:(?<![a-z0-9])(?<!\d\s*)${COVERAGE_SIGN_PATTERN}\s*)?(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_CURRENCY_MARKER}\s*){1,2}(?:${COVERAGE_NUMBER_PATTERN})|(?:${COVERAGE_NUMBER_PATTERN}))(?:\s*${COVERAGE_CURRENCY_MARKER}){0,2}`,
   'gu',
 );
 
