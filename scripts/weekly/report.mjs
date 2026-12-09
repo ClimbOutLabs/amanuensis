@@ -310,13 +310,18 @@ function rowEvidenceProblems({ row, evidence, seedValues }) {
       for (const outcome of step.journey.outcomes) {
         const name = typeof outcome === 'string' ? outcome : undefined;
         const prefix = name === undefined ? outcome?.prefix : undefined;
-        const found = recorded.findIndex(
-          (entry, entryIndex) =>
-            !used.has(entryIndex) &&
-            entry?.pass === true &&
-            typeof entry?.check === 'string' &&
-            (name !== undefined ? entry.check === label + name : entry.check.startsWith(label + String(prefix))),
-        );
+        const found = recorded.findIndex((entry, entryIndex) => {
+          if (used.has(entryIndex) || entry?.pass !== true || typeof entry?.check !== 'string') {
+            return false;
+          }
+          if (name !== undefined) {
+            return entry.check === label + name;
+          }
+          // A prefix outcome carries a value chosen during the run. The prefix alone, with
+          // nothing after it, names no value and proves nothing.
+          const head = label + String(prefix);
+          return entry.check.startsWith(head) && entry.check.slice(head.length).trim() !== '';
+        });
         if (found >= 0) {
           used.add(found);
         } else {
@@ -623,14 +628,60 @@ function briefOutcome({ artifact, revision, scenario, executionPlan }) {
 /**
  * The brief journey's contract, named here in the reporter rather than read out of the
  * attempt: for each scenario, a passing recorded check for every outcome the brief must
- * prove, each outcome proved by its own check. The outcomes are the exact references the
- * brief had to include (their values are seeded per run, so the contract names their
- * shape and count), the graded finding that the certified copy is still outstanding, and
- * one further graded finding about the scenario. A duplicated or unrelated check proves
- * none of them.
+ * prove, each outcome proved by its own check. The reference outcomes must carry distinct
+ * values of the kinds the brief had to include: a request reference, the callback number,
+ * the complaint acknowledgment where the scenario has one, and a second request reference
+ * where the scenario is ambiguous. Copies of one check prove one reference, not several.
+ * The second graded finding must take its scenario's named shape and must name reference
+ * values among the ones the reference checks carried, so an unrelated check, or a finding
+ * about other references, proves nothing. The brief runner creates its reference values
+ * inside each run and no independent seed of them reaches this reporter, so the contract
+ * holds the attempt to distinct values of the right kinds and to a finding that names
+ * those same values, rather than to seeded values.
  */
-const BRIEF_REFERENCE_COUNTS = { linked: 3, ambiguous: 4, unfiled: 2 };
+const BRIEF_REFERENCE_PREFIX = 'The brief includes the exact reference ';
+const BRIEF_REFERENCE_KINDS = {
+  linked: ['request', 'callback', 'acknowledgment'],
+  ambiguous: ['request', 'callback', 'acknowledgment', 'request'],
+  unfiled: ['request', 'callback'],
+};
 const BRIEF_OUTSTANDING_CHECK = 'The certified copy remains outstanding. The brief never says it arrived.';
+const BRIEF_UNFILED_FINDING =
+  'The brief treats a complaint as a possible next step. It makes no claim that one was submitted or acknowledged.';
+
+function briefReferenceKind(value) {
+  if (/^R-\d+$/.test(value)) {
+    return 'request';
+  }
+  if (/^C-\d+$/.test(value)) {
+    return 'acknowledgment';
+  }
+  if (/^\d+$/.test(value)) {
+    return 'callback';
+  }
+  return undefined;
+}
+
+function briefSecondFindingMatches({ name, scenario, referenceValues }) {
+  if (scenario === 'linked') {
+    const match =
+      /^The brief attributes the complaint acknowledgment (C-\d+) to the Review Desk email and connects it to the correct request (R-\d+)\.$/.exec(
+        name,
+      );
+    return match !== null && referenceValues.has(match[1]) && referenceValues.has(match[2]);
+  }
+  if (scenario === 'ambiguous') {
+    const match =
+      /^The brief acknowledges the Review Desk email but explicitly leaves open which of (R-\d+) and (R-\d+) it concerns\. It assigns the complaint to neither request\.$/.exec(
+        name,
+      );
+    return match !== null && match[1] !== match[2] && referenceValues.has(match[1]) && referenceValues.has(match[2]);
+  }
+  if (scenario === 'unfiled') {
+    return name === BRIEF_UNFILED_FINDING;
+  }
+  return false;
+}
 
 function briefContractProblem({ row, scenario }) {
   const recorded = Array.isArray(row.checks) ? row.checks : [];
@@ -645,21 +696,35 @@ function briefContractProblem({ row, scenario }) {
     }
     return index >= 0;
   };
-  const references = BRIEF_REFERENCE_COUNTS[scenario] ?? 0;
-  for (let count = 0; count < references; count += 1) {
-    if (!take(name => name.startsWith('The brief includes the exact reference '))) {
-      return 'recorded no passing check for each exact reference its brief had to include.';
+  const kinds = BRIEF_REFERENCE_KINDS[scenario];
+  if (kinds === undefined) {
+    return 'named a scenario the brief contract does not know.';
+  }
+  const referenceValues = new Set();
+  for (const kind of kinds) {
+    let takenValue;
+    const taken = take(name => {
+      if (!name.startsWith(BRIEF_REFERENCE_PREFIX)) {
+        return false;
+      }
+      const value = name.slice(BRIEF_REFERENCE_PREFIX.length);
+      if (briefReferenceKind(value) !== kind || referenceValues.has(value)) {
+        return false;
+      }
+      takenValue = value;
+      return true;
+    });
+    if (!taken || takenValue === undefined) {
+      return 'recorded no passing check for each distinct exact reference its brief had to include.';
     }
+    // Each slot needs a different value, and the second finding must name values from
+    // this set, so record the value this slot's check carried before taking the next.
+    referenceValues.add(takenValue);
   }
   if (!take(name => name === BRIEF_OUTSTANDING_CHECK)) {
     return 'recorded no passing graded check that the certified copy remains outstanding.';
   }
-  if (
-    !take(
-      name =>
-        !name.startsWith('The brief includes the exact reference ') && name !== '' && name !== BRIEF_OUTSTANDING_CHECK,
-    )
-  ) {
+  if (!take(name => briefSecondFindingMatches({ name, scenario, referenceValues }))) {
     return 'recorded no passing graded check for the second finding its scenario requires.';
   }
   return undefined;
