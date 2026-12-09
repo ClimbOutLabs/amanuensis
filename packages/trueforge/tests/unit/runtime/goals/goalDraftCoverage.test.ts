@@ -397,4 +397,42 @@ describe('coverage matching', () => {
       expect(steps.map(candidate => candidate.description)).toEqual([step]);
     });
   }
+
+  // Two specific currency indications that name different currencies make
+  // the amount's currency unsettled, on whichever side of the number they
+  // sit and however each is spelled, even when one spelling outranked the
+  // other before: a letter code does not discard a specific symbol, a
+  // spelled name, or another code that contradicts it. Each step below
+  // names two currencies at once, so it carries no cleanly named currency
+  // and the criterion is appended.
+  const CONFLICTING_CURRENCIES: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay USD 50', step: 'Pay USD 50 €' },
+    { criterion: 'Pay USD 50', step: 'Pay €50 USD' },
+    { criterion: 'Pay USD 50', step: 'Pay USD 50 euros' },
+    { criterion: 'Pay EUR 50', step: 'Pay £50 EUR' },
+    { criterion: 'Pay EUR 50', step: 'Pay EUR 50 pounds' },
+    { criterion: 'Pay USD 50', step: 'Pay USD 50 £' },
+    { criterion: 'Pay CAD 50', step: 'Pay CAD 50 euros' },
+    { criterion: 'Pay USD 50', step: 'Pay CA$50 euros' },
+  ];
+  for (const { criterion, step } of CONFLICTING_CURRENCIES) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // A currency marker before the sign still belongs to the amount:
+  // "CAD -$50" is a signed Canadian dollar amount, so it does not carry
+  // a signed US dollar criterion, while the same signed Canadian amount
+  // in another spelling carries its own criterion.
+  it('appends "Pay -USD 50" when the only step is "Pay CAD -$50"', async () => {
+    const steps = await draftSteps(['Pay -USD 50'], [{ description: 'Pay CAD -$50', acceptance_criteria: '' }]);
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay CAD -$50', 'Pay -USD 50']);
+  });
+
+  it('keeps a step of CAD -$50 as the carrier of a -CAD 50 criterion', async () => {
+    const steps = await draftSteps(['Pay -CAD 50'], [{ description: 'Pay CAD -$50', acceptance_criteria: '' }]);
+    expect(steps.map(candidate => candidate.description)).toEqual(['Pay CAD -$50']);
+  });
 });
