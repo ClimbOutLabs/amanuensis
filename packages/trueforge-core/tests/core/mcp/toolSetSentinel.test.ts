@@ -1138,6 +1138,153 @@ describe("the operator's own Email sidecar, with the annotations the mail server
     expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
   });
 
+  it('sends nothing for a save-only unstamped forward card whose stored record has no approval flag, and asks afresh', async () => {
+    const forwardTool: ToolSchema = { ...sendTool, name: 'forward_email', description: 'Forwards an email.' };
+    const dispatched: string[] = [];
+    const email = makeToolSet({
+      tools: [forwardTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+      dispatched,
+    });
+    const call = { name: 'forward_email', arguments: { email_id: '41', recipients: ['dana@example.org'] } };
+
+    const stampedCard = await email.toolCallInfo(call);
+    const storedCard = storedByPreviousVersion(await email.toolCallInfo(call));
+    delete storedCard.is_approval_required;
+    expect(stampedCard).toMatchObject({ tier_reason: 'mail_draft', mail_step: 'keep' });
+    expect(storedCard.mail_step).toBeUndefined();
+    expect(storedCard.is_approval_required).toBeUndefined();
+    expect(storedCard).toMatchObject({ tier_reason: 'mail_draft' });
+
+    // Another chat approves its own card first, which puts the matching draft on file.
+    const first = await approveStoredCard({
+      email,
+      id: 'stored-no-flag-1',
+      name: call.name,
+      callArguments: call.arguments,
+      info: stampedCard,
+    });
+    expect(first?.message.content).toContain('kept as a draft');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+
+    // The stored card still only ever showed a draft, and its record cannot even show that
+    // approval was required for it, so approving it now sends nothing and asks afresh.
+    const second = await approveStoredCard({
+      email,
+      id: 'stored-no-flag-2',
+      name: call.name,
+      callArguments: call.arguments,
+      info: storedCard,
+    });
+    expect(second?.message.content).toContain('Not sent');
+    expect(second?.message.content).toContain('Ask the person');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+  });
+
+  it('does not dispatch a second approved send card against one draft when its record has no draft backing field', async () => {
+    const draftTool: ToolSchema = { ...sendTool, name: 'save_draft', description: 'Saves a draft.' };
+    const dispatched: string[] = [];
+    const email = makeToolSet({
+      tools: [draftTool, sendTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+      dispatched,
+      answer: { content: [{ type: 'text', text: 'Email sent successfully to dana@example.org' }] },
+    });
+    const message = { recipients: ['dana@example.org'], subject: 'Bread order', body: 'Two loaves, please.' };
+    const saved = await email.callTool({ name: 'save_draft', arguments: message }, { status: 'allow' });
+    expect(saved).toMatchObject({
+      result: { content: [{ text: expect.stringContaining('Email sent successfully') }] },
+    });
+
+    const sendCall = { name: 'send_email', arguments: message };
+    // Both send cards are shown while the one approved draft is on file, so both show a backed send.
+    const firstCard = await email.toolCallInfo(sendCall);
+    const secondCard = await email.toolCallInfo(sendCall);
+    expect(firstCard).toMatchObject({ tier_reason: 'mail_send', mail_step: 'send', mail_draft_backed: true });
+    expect(secondCard).toMatchObject({ tier_reason: 'mail_send', mail_step: 'send', mail_draft_backed: true });
+    delete secondCard.mail_draft_backed;
+    expect(secondCard.mail_draft_backed).toBeUndefined();
+
+    const first = await approveStoredCard({
+      email,
+      id: 'stamped-no-backing-1',
+      name: 'send_email',
+      callArguments: message,
+      info: firstCard,
+    });
+    expect(first?.message.content).toContain('sent successfully');
+    expect(dispatched.filter(name => name === 'send_email')).toEqual(['send_email']);
+
+    // The second card has no backing field at all, so its record cannot show whether the send it
+    // presented was backed by the draft the first send used up. It dispatches nothing.
+    const second = await approveStoredCard({
+      email,
+      id: 'stamped-no-backing-2',
+      name: 'send_email',
+      callArguments: message,
+      info: secondCard,
+    });
+    expect(second?.message.content).toContain('Not sent');
+    expect(second?.message.content).toContain('Ask the person');
+    expect(dispatched.filter(name => name === 'send_email')).toEqual(['send_email']);
+  });
+
+  it('sends nothing for a stamped forward card whose stamp contradicts the card it stamps, and asks afresh', async () => {
+    const forwardTool: ToolSchema = { ...sendTool, name: 'forward_email', description: 'Forwards an email.' };
+    const dispatched: string[] = [];
+    const email = makeToolSet({
+      tools: [forwardTool],
+      services: {
+        ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
+        mail_listed_addresses: () => Promise.resolve(['dana@example.org']),
+      },
+      firstParty: true,
+      serverName: 'Email',
+      dispatched,
+    });
+    const call = { name: 'forward_email', arguments: { email_id: '41', recipients: ['dana@example.org'] } };
+
+    // Both cards show the forward as a draft only. One record then carries a stamp that says send,
+    // which is not the step its own card presented.
+    const stampedCard = await email.toolCallInfo(call);
+    const contradictoryCard = await email.toolCallInfo(call);
+    expect(stampedCard).toMatchObject({ tier_reason: 'mail_draft', mail_step: 'keep' });
+    expect(contradictoryCard).toMatchObject({ tier_reason: 'mail_draft', mail_step: 'keep' });
+    contradictoryCard.mail_step = 'send';
+    expect(contradictoryCard.mail_step).toBe('send');
+
+    const first = await approveStoredCard({
+      email,
+      id: 'stamped-contradiction-1',
+      name: call.name,
+      callArguments: call.arguments,
+      info: stampedCard,
+    });
+    expect(first?.message.content).toContain('kept as a draft');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+
+    const second = await approveStoredCard({
+      email,
+      id: 'stamped-contradiction-2',
+      name: call.name,
+      callArguments: call.arguments,
+      info: contradictoryCard,
+    });
+    expect(second?.message.content).toContain('Not sent');
+    expect(second?.message.content).toContain('Ask the person');
+    expect(dispatched.filter(name => name === 'forward_email')).toEqual([]);
+  });
+
   it('still asks before sending, and no answer covers a send', async () => {
     const email = makeToolSet({
       tools: [sendTool],
