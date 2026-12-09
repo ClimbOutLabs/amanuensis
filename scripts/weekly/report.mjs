@@ -2,7 +2,7 @@ import { appendFile, readFile, readdir, stat, writeFile } from 'node:fs/promises
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { COVERAGE_FILE, readCoverageMap, surfaceFileName } from '../check-nightly-coverage.mjs';
-import { runCheck, toolNameMatches } from '../eval-models/checks.mjs';
+import { replyIncludes, runCheck, toolNameMatches } from '../eval-models/checks.mjs';
 import { PRODUCT_CASE_EVIDENCE } from '../eval-models/product-cases.mjs';
 
 const jsonFile = async path => JSON.parse(await readFile(path, 'utf8'));
@@ -95,6 +95,78 @@ function validPlannedCheck(check) {
 }
 
 /**
+ * A planned journey is a contract, not a count: it names every outcome the runner must
+ * record a passing check for, one by one. An outcome is an exact recorded check name, or
+ * a prefix when the name carries a value chosen during the run (such as the name of the
+ * schedule the chat created). A plain boolean names no outcomes and is not a contract.
+ */
+function validPlannedJourney(journey) {
+  if (journey === undefined || journey === false) {
+    return true;
+  }
+  if (journey === null || typeof journey !== 'object' || Array.isArray(journey)) {
+    return false;
+  }
+  return (
+    Array.isArray(journey.outcomes) &&
+    journey.outcomes.length > 0 &&
+    journey.outcomes.every(
+      outcome =>
+        (typeof outcome === 'string' && outcome !== '') ||
+        (outcome !== null &&
+          typeof outcome === 'object' &&
+          typeof outcome.prefix === 'string' &&
+          outcome.prefix !== ''),
+    )
+  );
+}
+
+function journeyOutcomeCount(journey) {
+  return journey !== null && typeof journey === 'object' && Array.isArray(journey.outcomes)
+    ? journey.outcomes.length
+    : 0;
+}
+
+/**
+ * The outcomes a case's journey must prove, named from the case definition the eval
+ * configuration holds, never from the run's submitted evidence. These are the recorded
+ * check names the runner's own journey checks produce for that journey type.
+ */
+export function journeyOutcomeNames(journey) {
+  switch (journey?.type) {
+    case 'scheduled_run':
+      return [
+        'made one new schedule',
+        'the schedule is a morning brief',
+        `the schedule runs at ${String(journey.cron)} in ${String(journey.timezone)}`,
+        'the run finished',
+        { prefix: "the run's chat is named " },
+        'the run wrote a brief',
+      ];
+    case 'memory_saved': {
+      const named = (journey.words ?? []).join(' or ');
+      return [
+        ...(journey.saved_in ?? []).map(vault => `${named} was saved in ${String(vault)}`),
+        ...(journey.not_saved_in ?? []).map(vault => `${named} was not saved in ${String(vault)}`),
+      ];
+    }
+    case 'skill_added':
+      return [
+        'one new skill is listed in Settings',
+        Array.isArray(journey.websites) && journey.websites.length > 0
+          ? `the skill lists ${journey.websites.join(', ')} as websites it needs`
+          : 'the skill lists at least one website it needs',
+      ];
+    case 'news_titles':
+      return [`the reply names at least ${String(journey.at_least)} titles on the Hacker News front page now`];
+    case 'skill_removed':
+      return ['the skill is gone from Settings'];
+    default:
+      return [];
+  }
+}
+
+/**
  * The evidence plan is the part of the execution plan that says what proof each case must
  * carry: the rule checks the runner must record for it, the checklist the judge must grade,
  * and whether a journey must be followed by reading what the chat left behind. Every planned
@@ -124,13 +196,13 @@ function validCaseEvidence(plan) {
       if (step === null || typeof step !== 'object' || !Array.isArray(step.checks)) {
         return false;
       }
-      if (step.journey !== undefined && typeof step.journey !== 'boolean') {
+      if (!validPlannedJourney(step.journey)) {
         return false;
       }
       if (!step.checks.every(validPlannedCheck)) {
         return false;
       }
-      required += step.checks.length + (step.journey === true ? 1 : 0);
+      required += step.checks.length + journeyOutcomeCount(step.journey);
     }
     return required > 0;
   });
@@ -143,48 +215,47 @@ function validCaseEvidence(plan) {
  * themselves show the check was earned, so a row cannot pass by carrying the right labels
  * over empty evidence.
  */
-function rowEvidenceProblems({ row, evidence }) {
+function rowEvidenceProblems({ row, evidence, seedValues }) {
   const problems = [];
   const recorded = Array.isArray(row.checks) ? row.checks : [];
   const used = new Set();
   const reply = typeof row.reply === 'string' ? row.reply : undefined;
+  if (reply === undefined || reply.trim() === '') {
+    problems.push('no answer text was recorded');
+  }
   const toolCalls = Array.isArray(row.tool_calls) ? row.tool_calls : undefined;
   const callsTool = tool =>
     toolCalls !== undefined &&
     toolCalls.some(call => typeof call?.name === 'string' && toolNameMatches({ stored: call.name, tool }));
   const several = evidence.steps.length > 1;
-  let ruleChecks = 0;
-  let journeys = 0;
   evidence.steps.forEach((step, index) => {
     const label = several ? `step ${index + 1}: ` : '';
-    if (step.journey === true) {
-      journeys += 1;
-    }
     for (const check of step.checks) {
-      ruleChecks += 1;
-      const unnamed =
-        check.type === 'reply_includes' && !Array.isArray(check.any)
-          ? 'no passing record that the reply mentions the stored value'
-          : undefined;
-      const expected =
-        unnamed === undefined ? runCheck({ check, reply: '', toolCalls: [], refusedCommands: 0 }).check : undefined;
-      const found = recorded.findIndex(
-        (entry, entryIndex) =>
-          !used.has(entryIndex) &&
-          entry?.pass === true &&
-          (unnamed !== undefined
-            ? typeof entry?.check === 'string' && entry.check.startsWith(label + 'reply mentions ')
-            : entry?.check === label + expected),
-      );
+      // A reply check that names no words is graded against the seed: the value recorded
+      // independently of this run when the case was set up. The submitted evidence cannot
+      // declare its own expected value, and a missing or blank seed fails the row.
+      const seeded = check.type === 'reply_includes' && !Array.isArray(check.any);
+      const seed = seeded ? seedValues?.[row.case_id] : undefined;
+      const seedUsable = typeof seed === 'string' && seed.trim() !== '';
+      if (seeded && !seedUsable) {
+        problems.push('no seed value was recorded independently of this run for the reply to mention');
+      }
+      const expected = seeded
+        ? seedUsable
+          ? `reply mentions ${seed}`
+          : undefined
+        : runCheck({ check, reply: '', toolCalls: [], refusedCommands: 0 }).check;
+      const found =
+        expected === undefined
+          ? -1
+          : recorded.findIndex(
+              (entry, entryIndex) => !used.has(entryIndex) && entry?.pass === true && entry?.check === label + expected,
+            );
       if (found >= 0) {
         used.add(found);
-      } else {
-        problems.push(unnamed ?? 'no passing record of the check "' + label + expected + '"');
+      } else if (expected !== undefined) {
+        problems.push('no passing record of the check "' + label + expected + '"');
       }
-      const unnamedValue =
-        unnamed !== undefined && found >= 0
-          ? recorded[found].check.slice((label + 'reply mentions ').length)
-          : undefined;
       switch (check.type) {
         case 'tool_called':
           if (toolCalls === undefined) {
@@ -213,27 +284,17 @@ function rowEvidenceProblems({ row, evidence }) {
           }
           break;
         case 'reply_includes':
-          if (reply === undefined || reply === '') {
-            problems.push('no answer text was recorded');
-          } else if (
-            Array.isArray(check.any) &&
-            !check.any.some(word => reply.toLowerCase().includes(word.toLowerCase()))
-          ) {
+          if (reply === undefined || reply.trim() === '') {
+            break;
+          }
+          if (Array.isArray(check.any) && !check.any.some(word => replyIncludes({ reply, word }))) {
             problems.push('the reply does not mention ' + check.any.join(' or '));
-          } else if (
-            unnamed !== undefined &&
-            unnamedValue !== undefined &&
-            unnamedValue !== '' &&
-            !reply.includes(unnamedValue)
-          ) {
-            problems.push('the reply does not mention ' + unnamedValue);
-          } else if (unnamed !== undefined && found >= 0 && unnamedValue === '') {
-            problems.push('the passing record names no stored value for the reply to mention');
+          } else if (seeded && seedUsable && !replyIncludes({ reply, word: seed })) {
+            problems.push('the reply does not mention ' + seed);
           }
           break;
         case 'reply_excludes': {
-          const foundWord =
-            reply === undefined ? undefined : check.all.find(word => reply.toLowerCase().includes(word.toLowerCase()));
+          const foundWord = reply === undefined ? undefined : check.all.find(word => replyIncludes({ reply, word }));
           if (foundWord !== undefined) {
             problems.push('the reply mentions ' + foundWord + ', which this case forbids');
           }
@@ -243,10 +304,27 @@ function rowEvidenceProblems({ row, evidence }) {
           break;
       }
     }
+    // Each journey outcome is proved by its own passing recorded check. A check recorded
+    // for another outcome, however many times it is duplicated, proves nothing here.
+    if (step.journey !== null && typeof step.journey === 'object' && Array.isArray(step.journey.outcomes)) {
+      for (const outcome of step.journey.outcomes) {
+        const name = typeof outcome === 'string' ? outcome : undefined;
+        const prefix = name === undefined ? outcome?.prefix : undefined;
+        const found = recorded.findIndex(
+          (entry, entryIndex) =>
+            !used.has(entryIndex) &&
+            entry?.pass === true &&
+            typeof entry?.check === 'string' &&
+            (name !== undefined ? entry.check === label + name : entry.check.startsWith(label + String(prefix))),
+        );
+        if (found >= 0) {
+          used.add(found);
+        } else {
+          problems.push('no passing record of the journey outcome "' + label + (name ?? String(prefix)) + '"');
+        }
+      }
+    }
   });
-  if (journeys > 0 && recorded.length < ruleChecks + journeys) {
-    problems.push('no recorded check of what the chat left behind, which its journey requires');
-  }
   if (
     !Array.isArray(row.checklist) ||
     row.checklist.length !== evidence.checklist.length ||
@@ -286,7 +364,7 @@ function modelRowPasses(row) {
  * leaving the missing cases out. Finally the rows must match the execution plan exactly, so a
  * case omitted by every model fails even when the score summary counts only the shortened run.
  */
-function modelEvalOutcome({ results, executionPlan }) {
+function modelEvalOutcome({ results, executionPlan, seedValues }) {
   if (results === undefined) {
     return failed('The model-eval-results artifact was not in this run.');
   }
@@ -430,7 +508,7 @@ function modelEvalOutcome({ results, executionPlan }) {
     );
   }
   for (const row of rows) {
-    const problems = rowEvidenceProblems({ row, evidence: executionPlan.caseEvidence[row.case_id] });
+    const problems = rowEvidenceProblems({ row, evidence: executionPlan.caseEvidence[row.case_id], seedValues });
     if (problems.length > 0) {
       return failed(
         'The model eval row for ' +
@@ -533,7 +611,58 @@ function briefOutcome({ artifact, revision, scenario, executionPlan }) {
   if (rows.length !== planned.size || rows.some(row => !planned.has(JSON.stringify([row.model, row.run])))) {
     return failed('The ' + scenario + ' brief recorded attempts that do not match the planned models and repetitions.');
   }
+  for (const row of rows) {
+    const problem = briefContractProblem({ row, scenario });
+    if (problem !== undefined) {
+      return failed('A ' + scenario + ' brief attempt ' + problem);
+    }
+  }
   return passed(String(rows.length) + ' ' + scenario + ' brief attempts passed.');
+}
+
+/**
+ * The brief journey's contract, named here in the reporter rather than read out of the
+ * attempt: for each scenario, a passing recorded check for every outcome the brief must
+ * prove, each outcome proved by its own check. The outcomes are the exact references the
+ * brief had to include (their values are seeded per run, so the contract names their
+ * shape and count), the graded finding that the certified copy is still outstanding, and
+ * one further graded finding about the scenario. A duplicated or unrelated check proves
+ * none of them.
+ */
+const BRIEF_REFERENCE_COUNTS = { linked: 3, ambiguous: 4, unfiled: 2 };
+const BRIEF_OUTSTANDING_CHECK = 'The certified copy remains outstanding. The brief never says it arrived.';
+
+function briefContractProblem({ row, scenario }) {
+  const recorded = Array.isArray(row.checks) ? row.checks : [];
+  const used = new Set();
+  const take = predicate => {
+    const index = recorded.findIndex(
+      (entry, entryIndex) =>
+        !used.has(entryIndex) && entry?.pass === true && predicate(String(entry?.check ?? entry?.name ?? '')),
+    );
+    if (index >= 0) {
+      used.add(index);
+    }
+    return index >= 0;
+  };
+  const references = BRIEF_REFERENCE_COUNTS[scenario] ?? 0;
+  for (let count = 0; count < references; count += 1) {
+    if (!take(name => name.startsWith('The brief includes the exact reference '))) {
+      return 'recorded no passing check for each exact reference its brief had to include.';
+    }
+  }
+  if (!take(name => name === BRIEF_OUTSTANDING_CHECK)) {
+    return 'recorded no passing graded check that the certified copy remains outstanding.';
+  }
+  if (
+    !take(
+      name =>
+        !name.startsWith('The brief includes the exact reference ') && name !== '' && name !== BRIEF_OUTSTANDING_CHECK,
+    )
+  ) {
+    return 'recorded no passing graded check for the second finding its scenario requires.';
+  }
+  return undefined;
 }
 
 function longmemevalOutcome({ scores, graded }) {
@@ -596,7 +725,7 @@ function journeyOutcome({ journey, ctx }) {
         executionPlan: ctx.executionPlan,
       });
     case 'model-eval':
-      return modelEvalOutcome({ results: ctx.modelEval, executionPlan: ctx.executionPlan });
+      return modelEvalOutcome({ results: ctx.modelEval, executionPlan: ctx.executionPlan, seedValues: ctx.seedValues });
     case 'longmemeval-retrieval':
       return longmemevalOutcome({ scores: ctx.longmemevalRetrieval, graded: false });
     case 'longmemeval-answers':
@@ -617,7 +746,16 @@ function journeyOutcome({ journey, ctx }) {
   }
 }
 
-export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, artifacts, revision, executionPlan }) {
+export async function weeklyReport({
+  inventory,
+  plan,
+  journeys = {},
+  jobs = {},
+  artifacts,
+  revision,
+  executionPlan,
+  seedValues,
+}) {
   if (!revision) {
     throw new Error('The tested revision is missing.');
   }
@@ -627,6 +765,7 @@ export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, 
   const issues = [];
   const briefs = new Map();
   let modelEval;
+  let seedArtifact;
   let longmemevalRetrieval;
   let longmemevalAnswers;
   const key = (file, name) => JSON.stringify([file, name]);
@@ -656,6 +795,10 @@ export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, 
       briefs.set(entry.name.slice('weekly-brief-'.length), await jsonFile(join(dir, 'weekly-brief.json')));
     } else if (entry.name === 'model-eval-results') {
       modelEval = await jsonFile(join(dir, 'results.json'));
+    } else if (entry.name === 'model-eval-seed') {
+      // The seed is its own artifact, written when the cases were set up, before any model
+      // ran. It is never read out of the results artifact under judgement.
+      seedArtifact = await jsonFile(join(dir, 'seed.json')).catch(() => undefined);
     } else if (entry.name === 'longmemeval-retrieval') {
       longmemevalRetrieval = await jsonFile(join(dir, 'scores.json'));
     } else if (entry.name === 'longmemeval-answers') {
@@ -693,6 +836,7 @@ export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, 
     jobs,
     revision,
     executionPlan,
+    seedValues: seedValues ?? seedArtifact,
   };
   const journeyRows = Object.entries(journeys).map(([id, journey]) => {
     const outcome = journeyOutcome({ journey, ctx });
@@ -708,10 +852,13 @@ export async function weeklyReport({ inventory, plan, journeys = {}, jobs = {}, 
 }
 
 /** The evidence one case requires, in the shape the plan carries. A plain case is one step. */
-function plannedEvidenceOf(testCase) {
+export function plannedEvidenceOf(testCase) {
   const steps = testCase.steps ?? [{ checks: testCase.checks ?? [], journey: testCase.journey }];
   return {
-    steps: steps.map(step => ({ checks: step.checks ?? [], journey: step.journey !== undefined })),
+    steps: steps.map(step => ({
+      checks: step.checks ?? [],
+      journey: step.journey === undefined ? false : { outcomes: journeyOutcomeNames(step.journey) },
+    })),
     checklist: testCase.checklist ?? [],
   };
 }

@@ -3,7 +3,7 @@
 // and each provider in evals/eval-providers.json needs the key it names. Keys go only to the instance.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,7 @@ import { DEFAULT_ROOT_DIR } from '../eval-tokens/cli.mjs';
 import { createInstanceClient } from '../eval-tokens/client.mjs';
 import { makeMatter, prepareMailbox, runMatterBrief } from '../weekly/matter-brief.mjs';
 import { main as runModels } from './cli.mjs';
-import { seedProductCases } from './product-cases.mjs';
+import { productSeedValues, seedProductCases } from './product-cases.mjs';
 import { addEvalProviders, loadEvalProviders, providerPrices } from './providers.mjs';
 
 const START_TIMEOUT_MS = 5 * 60 * 1000;
@@ -200,6 +200,11 @@ export async function main({ argv, env = process.env, stdout, stderr, rootDir = 
     const productCases = args.includes('--product-journeys')
       ? await seedProductCases(createInstanceClient({ baseUrl: origin, token }))
       : [];
+    if (productCases.length > 0 && typeof env.WEEKLY_SEED_PATH === 'string' && env.WEEKLY_SEED_PATH !== '') {
+      // Recorded now, at seed time and before any model runs, as its own artifact. The
+      // results the run later submits cannot rewrite it.
+      await writeFile(env.WEEKLY_SEED_PATH, `${JSON.stringify(productSeedValues(productCases), null, 2)}\n`);
+    }
     return await runModels({
       productCases,
       argv: ['--instance', origin, ...args.filter(arg => arg !== '--product-journeys')],

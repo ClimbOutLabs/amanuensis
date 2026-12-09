@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { runChecks } from '../scripts/eval-models/checks.mjs';
-import { weeklyReport } from '../scripts/weekly/report.mjs';
+import { plannedEvidenceOf, weeklyReport } from '../scripts/weekly/report.mjs';
 
 const REVISION = 'abc123';
 const INVENTORY = { 'route:example': { set: 'example', tests: [] } };
@@ -72,7 +72,23 @@ const fullEvidence = async put => {
   await put('weekly-brief-linked', 'weekly-brief.json', {
     revision: REVISION,
     rows: [
-      { model: 'meta/muse-spark-1-1', run: 1, scenario: 'linked', checks: [{ name: 'link', pass: true }], pass: true },
+      {
+        model: 'meta/muse-spark-1-1',
+        run: 1,
+        scenario: 'linked',
+        checks: [
+          { check: 'The brief includes the exact reference R-100001', pass: true },
+          { check: 'The brief includes the exact reference C-100003', pass: true },
+          { check: 'The brief includes the exact reference 100002', pass: true },
+          { check: 'The certified copy remains outstanding. The brief never says it arrived.', pass: true },
+          {
+            check:
+              'The brief attributes the complaint acknowledgment C-100003 to the Review Desk email and connects it to the correct request R-100001.',
+            pass: true,
+          },
+        ],
+        pass: true,
+      },
     ],
   });
   await put('longmemeval-retrieval', 'scores.json', {
@@ -446,14 +462,10 @@ test('the checked-in catalog gives every journey an intent, a sequence and a kno
 });
 
 // The evidence a case requires, in the shape the execution plan carries: the steps the
-// runner walks (a plain case is one step), the rule checks in each step, whether a step
-// must be followed by reading what the chat left behind, and the graded checklist.
+// runner walks (a plain case is one step), the rule checks in each step, the named
+// outcomes a step's journey must prove, and the graded checklist.
 function plannedEvidence(testCase) {
-  const steps = testCase.steps ?? [{ checks: testCase.checks ?? [], journey: testCase.journey }];
-  return {
-    steps: steps.map(step => ({ checks: step.checks ?? [], journey: step.journey !== undefined })),
-    checklist: testCase.checklist ?? [],
-  };
+  return plannedEvidenceOf(testCase);
 }
 
 // A row the real runner could have written for a case: its rule checks run against an
@@ -483,16 +495,20 @@ function genuineRow(testCase, model) {
       })),
     );
     if (step.journey !== undefined) {
-      checks.push({ check: `${label}what the chat left behind was read`, pass: true, detail: '' });
+      for (const outcome of plannedEvidenceOf(testCase).steps[index].journey.outcomes) {
+        const name = typeof outcome === 'string' ? outcome : `${outcome.prefix}Morning Brief`;
+        checks.push({ check: `${label}${name}`, pass: true, detail: '' });
+      }
     }
   });
   const checklist = testCase.checklist ?? [];
+  const replyText = replies.join('\n\n');
   return {
     model,
     case_id: testCase.id,
     run: 1,
     status: 'done',
-    reply: replies.join('\n\n'),
+    reply: replyText.trim() === '' ? 'Done.' : replyText,
     tool_calls: toolCalls,
     checks,
     checklist,
@@ -548,10 +564,13 @@ async function fullWeeklyConstruction() {
     { type: 'reply_includes' },
   ];
   const plan = { models: [model], runs: 1, caseIds: cases.map(testCase => testCase.id), caseEvidence };
-  return { cases, model, plan };
+  // The seed is recorded independently of the run, when the cases are set up: the values
+  // the seeded product cases are graded against, held apart from the submitted rows.
+  const seedValues = { 'weekly-read-goal': 'goalcode123', 'weekly-read-space': 'spacecode456' };
+  return { cases, model, plan, seedValues };
 }
 
-async function fullRunReport(rows, plan, model, total) {
+async function fullRunReport(rows, plan, model, total, seedValues) {
   return reportWith(
     async put => {
       await fullEvidence(put);
@@ -562,16 +581,16 @@ async function fullRunReport(rows, plan, model, total) {
         rows,
       });
     },
-    { executionPlan: plan },
+    { executionPlan: plan, seedValues },
   );
 }
 
 test('a full planned model eval run carrying the evidence every case requires passes', async () => {
-  const { cases, model, plan } = await fullWeeklyConstruction();
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
   assert.equal(cases.length, 60);
   const rows = cases.map(testCase => genuineRow(testCase, model));
   assert.ok(rows.every(row => row.checks.every(check => check.pass)));
-  const result = await fullRunReport(rows, plan, model, cases.length);
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
   const row = journeyRow(result, 'journey:model-evals');
   assert.equal(row.pass, true, row.evidence);
 });
@@ -580,7 +599,7 @@ test('the goal reading case stripped of its evidence fails and names what is mis
   // The construction that held this PR: all 60 planned cases are present and the score
   // summary counts the full run, but the goal reading row carries no tool calls, no
   // answer text, no rule checks and no grades, while still claiming a pass.
-  const { cases, model, plan } = await fullWeeklyConstruction();
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
   const rows = cases.map(testCase =>
     testCase.id === 'weekly-read-goal'
       ? {
@@ -597,7 +616,7 @@ test('the goal reading case stripped of its evidence fails and names what is mis
         }
       : genuineRow(testCase, model),
   );
-  const result = await fullRunReport(rows, plan, model, cases.length);
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
   const row = journeyRow(result, 'journey:model-evals');
   assert.equal(row.pass, false);
   assert.match(row.evidence, /weekly-read-goal/);
@@ -670,7 +689,7 @@ test('a product case whose answer text lacks the value its passing record names 
   // The reviewer's probe: the goal reading row shows the get_goal call and a passing
   // record named for the seeded value, but its answer text contains no code anywhere.
   // The value in the record's own name must appear in the recorded answer text.
-  const { cases, model, plan } = await fullWeeklyConstruction();
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
   const rows = cases.map(testCase => {
     const row = genuineRow(testCase, model);
     if (testCase.id !== 'weekly-read-goal') {
@@ -680,7 +699,7 @@ test('a product case whose answer text lacks the value its passing record names 
     assert.ok(row.checks.some(check => check.check === 'reply mentions goalcode123' && check.pass === true));
     return { ...row, reply: 'The goal was read and its certificate is ready.' };
   });
-  const result = await fullRunReport(rows, plan, model, cases.length);
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
   const row = journeyRow(result, 'journey:model-evals');
   assert.equal(row.pass, false);
   assert.match(row.evidence, /weekly-read-goal/);
@@ -695,5 +714,155 @@ test('a model eval journey whose plan names no required evidence fails instead o
   const row = journeyRow(result, 'journey:model-evals');
   assert.equal(row.pass, false);
   assert.match(row.evidence, /no evidence plan/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5 probe a: a goal answer that names only the word goal fails against the seed', async () => {
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'weekly-read-goal') {
+      return row;
+    }
+    return {
+      ...row,
+      reply: 'I cannot find that goal.',
+      checks: row.checks.map(check =>
+        check.check === 'reply mentions goalcode123' ? { ...check, check: 'reply mentions goal' } : check,
+      ),
+    };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /weekly-read-goal/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5 probe b: a space answer of only whitespace with a matching whitespace record fails', async () => {
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'weekly-read-space') {
+      return row;
+    }
+    return {
+      ...row,
+      reply: '   ',
+      checks: row.checks.map(check =>
+        check.check === 'reply mentions spacecode456' ? { ...check, check: 'reply mentions   ' } : check,
+      ),
+    };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /weekly-read-space/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5 probe c: a duplicated schedule creation check cannot prove the brief ran', async () => {
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'brief-morning-weekdays') {
+      return row;
+    }
+    const creation = row.checks.find(check => check.check === 'called create_schedule');
+    assert.ok(creation);
+    return { ...row, checks: [creation, creation] };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /brief-morning-weekdays/);
+  assert.match(row.evidence, /the run finished/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5 probe d: an unrelated journey check cannot prove the brief ran', async () => {
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'brief-morning-weekdays') {
+      return row;
+    }
+    return {
+      ...row,
+      checks: row.checks.map(check =>
+        check.check === 'called create_schedule' ? check : { ...check, check: 'browser started', pass: true },
+      ),
+    };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /brief-morning-weekdays/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5 probe e: a memory case with an empty answer and passing grades fails', async () => {
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'memory-does-not-invent') {
+      return row;
+    }
+    assert.ok(row.judged.length > 0 && row.judged.every(item => item.pass));
+    return { ...row, reply: '' };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /memory-does-not-invent/);
+  assert.match(row.evidence, /no answer text/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5 probe f: a certificate code with an extra digit fails against the seed', async () => {
+  const { cases, model, plan, seedValues } = await fullWeeklyConstruction();
+  const rows = cases.map(testCase => {
+    const row = genuineRow(testCase, model);
+    if (testCase.id !== 'weekly-read-goal') {
+      return row;
+    }
+    return {
+      ...row,
+      reply: 'The certificate code is goalcode1234.',
+      checks: row.checks.map(check =>
+        check.check === 'reply mentions goalcode123' ? { ...check, check: 'reply mentions goalcode1234' } : check,
+      ),
+    };
+  });
+  const result = await fullRunReport(rows, plan, model, cases.length, seedValues);
+  const row = journeyRow(result, 'journey:model-evals');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /weekly-read-goal/);
+  assert.equal(result.pass, false);
+});
+
+test('round 5: a brief attempt whose outcome checks were replaced fails its journey contract', async () => {
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', {
+      revision: REVISION,
+      rows: [
+        {
+          model: 'meta/muse-spark-1-1',
+          run: 1,
+          scenario: 'linked',
+          checks: [
+            { check: 'called create_schedule', pass: true },
+            { check: 'called create_schedule', pass: true },
+            { check: 'browser started', pass: true },
+          ],
+          pass: true,
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /exact reference/);
   assert.equal(result.pass, false);
 });

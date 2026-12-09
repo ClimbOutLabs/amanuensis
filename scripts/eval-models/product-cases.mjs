@@ -32,6 +32,23 @@ export const PRODUCT_CASE_EVIDENCE = {
   },
 };
 
+/**
+ * The seeded value each product case is graded against, keyed by case id. The fresh runner
+ * records this as the seed artifact when the cases are set up, before any model runs, so
+ * the weekly reporter grades the reply against a record the run's own evidence cannot
+ * rewrite.
+ */
+export function productSeedValues(cases) {
+  const values = {};
+  for (const testCase of cases) {
+    const check = (testCase.checks ?? []).find(item => item.type === 'reply_includes' && Array.isArray(item.any));
+    if (check !== undefined && typeof check.any[0] === 'string' && check.any[0] !== '') {
+      values[testCase.id] = check.any[0];
+    }
+  }
+  return values;
+}
+
 /** @returns {Promise<import('./parse.mjs').ModelCase[]>} */
 export async function seedProductCases(client) {
   const goalCode = randomBytes(6).toString('hex');
