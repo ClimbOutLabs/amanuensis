@@ -631,7 +631,11 @@ function briefOutcome({ artifact, revision, scenario, executionPlan }) {
  * prove, each outcome proved by its own check. The reference outcomes must carry distinct
  * values of the kinds the brief had to include: a request reference, the callback number,
  * the complaint acknowledgment where the scenario has one, and a second request reference
- * where the scenario is ambiguous. Copies of one check prove one reference, not several.
+ * where the scenario is ambiguous. Distinctness is judged at the level of the number each
+ * value carries, not the string: the brief runner draws distinct numbers and dresses each
+ * one for its slot, so one number in several dresses is one reference, not several, and a
+ * padded copy of a number cannot pose as a second one. Copies of one check prove one
+ * reference, not several.
  * The second graded finding must take its scenario's named shape and must name reference
  * values among the ones the reference checks carried, so an unrelated check, or a finding
  * about other references, proves nothing. The brief runner creates its reference values
@@ -649,33 +653,59 @@ const BRIEF_OUTSTANDING_CHECK = 'The certified copy remains outstanding. The bri
 const BRIEF_UNFILED_FINDING =
   'The brief treats a complaint as a possible next step. It makes no claim that one was submitted or acknowledged.';
 
-function briefReferenceKind(value) {
-  if (/^R-\d+$/.test(value)) {
-    return 'request';
+/**
+ * The number a reference value carries, judged by the form the brief runner itself emits
+ * for that slot. The runner draws a number from 100000 to 999999 and dresses it per slot:
+ * a request is the number after R-, an acknowledgment is the number after C-, and the
+ * callback is the number on its own as a plain string. A request or an acknowledgment in
+ * any other dress (padded with a leading zero, shortened, or lengthened) is a value the
+ * runner could not have drawn, so it carries no code here. The callback dress is plain
+ * digits, so its code is the number those digits name: a callback written with a leading
+ * zero still carries its own number, while one whose number repeats another slot is the
+ * same code in another dress. Codes are compared as digit strings with leading zeros
+ * removed, so no dressing can make one number look like two.
+ */
+function briefReferenceCode({ value, kind }) {
+  if (kind === 'callback') {
+    return /^\d+$/.test(value) ? value.replace(/^0+/, '') || '0' : undefined;
   }
-  if (/^C-\d+$/.test(value)) {
-    return 'acknowledgment';
+  const prefix = kind === 'request' ? 'R-' : kind === 'acknowledgment' ? 'C-' : undefined;
+  if (prefix === undefined || !value.startsWith(prefix)) {
+    return undefined;
   }
-  if (/^\d+$/.test(value)) {
-    return 'callback';
-  }
-  return undefined;
+  const digits = value.slice(prefix.length);
+  return /^[1-9]\d{5}$/.test(digits) ? digits : undefined;
+}
+
+function briefNamedCode(value) {
+  const kind = value.startsWith('R-') ? 'request' : value.startsWith('C-') ? 'acknowledgment' : undefined;
+  return kind === undefined ? undefined : briefReferenceCode({ value, kind });
 }
 
 function briefSecondFindingMatches({ name, scenario, referenceValues }) {
   if (scenario === 'linked') {
     const match =
-      /^The brief attributes the complaint acknowledgment (C-\d+) to the Review Desk email and connects it to the correct request (R-\d+)\.$/.exec(
+      /^The brief attributes the complaint acknowledgment (C-[1-9]\d{5}) to the Review Desk email and connects it to the correct request (R-[1-9]\d{5})\.$/.exec(
         name,
       );
-    return match !== null && referenceValues.has(match[1]) && referenceValues.has(match[2]);
+    return (
+      match !== null &&
+      briefNamedCode(match[1]) !== briefNamedCode(match[2]) &&
+      referenceValues.has(match[1]) &&
+      referenceValues.has(match[2])
+    );
   }
   if (scenario === 'ambiguous') {
     const match =
-      /^The brief acknowledges the Review Desk email but explicitly leaves open which of (R-\d+) and (R-\d+) it concerns\. It assigns the complaint to neither request\.$/.exec(
+      /^The brief acknowledges the Review Desk email but explicitly leaves open which of (R-[1-9]\d{5}) and (R-[1-9]\d{5}) it concerns\. It assigns the complaint to neither request\.$/.exec(
         name,
       );
-    return match !== null && match[1] !== match[2] && referenceValues.has(match[1]) && referenceValues.has(match[2]);
+    return (
+      match !== null &&
+      briefNamedCode(match[1]) !== briefNamedCode(match[2]) &&
+      referenceValues.has(match[1]) &&
+      referenceValues.has(match[2])
+    );
   }
   if (scenario === 'unfiled') {
     return name === BRIEF_UNFILED_FINDING;
@@ -701,25 +731,31 @@ function briefContractProblem({ row, scenario }) {
     return 'named a scenario the brief contract does not know.';
   }
   const referenceValues = new Set();
+  const referenceCodes = new Set();
   for (const kind of kinds) {
     let takenValue;
+    let takenCode;
     const taken = take(name => {
       if (!name.startsWith(BRIEF_REFERENCE_PREFIX)) {
         return false;
       }
       const value = name.slice(BRIEF_REFERENCE_PREFIX.length);
-      if (briefReferenceKind(value) !== kind || referenceValues.has(value)) {
+      const code = briefReferenceCode({ value, kind });
+      if (code === undefined || referenceCodes.has(code)) {
         return false;
       }
       takenValue = value;
+      takenCode = code;
       return true;
     });
-    if (!taken || takenValue === undefined) {
+    if (!taken || takenValue === undefined || takenCode === undefined) {
       return 'recorded no passing check for each distinct exact reference its brief had to include.';
     }
-    // Each slot needs a different value, and the second finding must name values from
-    // this set, so record the value this slot's check carried before taking the next.
+    // Each slot needs a different code, and the second finding must name values from
+    // this set, so record the value and the code this slot's check carried before
+    // taking the next.
     referenceValues.add(takenValue);
+    referenceCodes.add(takenCode);
   }
   if (!take(name => name === BRIEF_OUTSTANDING_CHECK)) {
     return 'recorded no passing graded check that the certified copy remains outstanding.';

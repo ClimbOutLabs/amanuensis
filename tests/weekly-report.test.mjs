@@ -1024,6 +1024,181 @@ test('round 6: a scheduled run check carrying only the chat name prefix proves n
   assert.equal(result.pass, false);
 });
 
+test('round 7 probe P1: one number dressed as a request, a callback and an acknowledgment fails the linked brief', async () => {
+  // The same underlying number appears in all three reference slots, each time in the
+  // dress its slot wears. The strings differ, but the codes are one code, not three.
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', {
+      revision: REVISION,
+      rows: [
+        {
+          model: 'meta/muse-spark-1-1',
+          run: 1,
+          scenario: 'linked',
+          checks: [
+            { check: 'The brief includes the exact reference R-100001', pass: true },
+            { check: 'The brief includes the exact reference 100001', pass: true },
+            { check: 'The brief includes the exact reference C-100001', pass: true },
+            { check: 'The certified copy remains outstanding. The brief never says it arrived.', pass: true },
+            {
+              check:
+                'The brief attributes the complaint acknowledgment C-100001 to the Review Desk email and connects it to the correct request R-100001.',
+              pass: true,
+            },
+          ],
+          pass: true,
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /distinct exact reference/);
+  assert.equal(result.pass, false);
+});
+
+test('round 7 probe P1b: a request and a callback sharing one number fail the linked brief', async () => {
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', {
+      revision: REVISION,
+      rows: [
+        {
+          model: 'meta/muse-spark-1-1',
+          run: 1,
+          scenario: 'linked',
+          checks: [
+            { check: 'The brief includes the exact reference R-100001', pass: true },
+            { check: 'The brief includes the exact reference 100001', pass: true },
+            { check: 'The brief includes the exact reference C-100003', pass: true },
+            { check: 'The certified copy remains outstanding. The brief never says it arrived.', pass: true },
+            {
+              check:
+                'The brief attributes the complaint acknowledgment C-100003 to the Review Desk email and connects it to the correct request R-100001.',
+              pass: true,
+            },
+          ],
+          pass: true,
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, false);
+  assert.match(row.evidence, /distinct exact reference/);
+  assert.equal(result.pass, false);
+});
+
+test('round 7 probe P16: a second request padded with a leading zero is the first request again and fails the ambiguous brief', async () => {
+  const journeys = {
+    ...JOURNEYS,
+    'journey:morning-brief-ambiguous': { case: { kind: 'brief', scenario: 'ambiguous' } },
+  };
+  const result = await reportWith(
+    async put => {
+      await fullEvidence(put);
+      await put('weekly-brief-ambiguous', 'weekly-brief.json', {
+        revision: REVISION,
+        rows: [
+          {
+            model: 'meta/muse-spark-1-1',
+            run: 1,
+            scenario: 'ambiguous',
+            checks: [
+              { check: 'The brief includes the exact reference R-100001', pass: true },
+              { check: 'The brief includes the exact reference R-0100001', pass: true },
+              { check: 'The brief includes the exact reference C-100003', pass: true },
+              { check: 'The brief includes the exact reference 100002', pass: true },
+              { check: 'The certified copy remains outstanding. The brief never says it arrived.', pass: true },
+              {
+                check:
+                  'The brief acknowledges the Review Desk email but explicitly leaves open which of R-100001 and R-0100001 it concerns. It assigns the complaint to neither request.',
+                pass: true,
+              },
+            ],
+            pass: true,
+          },
+        ],
+      });
+    },
+    { journeys },
+  );
+  const row = journeyRow(result, 'journey:morning-brief-ambiguous');
+  assert.equal(row.pass, false);
+  assert.equal(result.pass, false);
+});
+
+test('round 7 control: a leading zero callback carrying its own distinct code passes the linked brief', async () => {
+  const result = await reportWith(async put => {
+    await fullEvidence(put);
+    await put('weekly-brief-linked', 'weekly-brief.json', {
+      revision: REVISION,
+      rows: [
+        {
+          model: 'meta/muse-spark-1-1',
+          run: 1,
+          scenario: 'linked',
+          checks: [
+            { check: 'The brief includes the exact reference R-100001', pass: true },
+            { check: 'The brief includes the exact reference 0100002', pass: true },
+            { check: 'The brief includes the exact reference C-100003', pass: true },
+            { check: 'The certified copy remains outstanding. The brief never says it arrived.', pass: true },
+            {
+              check:
+                'The brief attributes the complaint acknowledgment C-100003 to the Review Desk email and connects it to the correct request R-100001.',
+              pass: true,
+            },
+          ],
+          pass: true,
+        },
+      ],
+    });
+  });
+  const row = journeyRow(result, 'journey:morning-brief-linked');
+  assert.equal(row.pass, true, row.evidence);
+  assert.equal(result.pass, true);
+});
+
+test('round 7 control: an ambiguous finding naming its two requests in swapped order passes', async () => {
+  const journeys = {
+    ...JOURNEYS,
+    'journey:morning-brief-ambiguous': { case: { kind: 'brief', scenario: 'ambiguous' } },
+  };
+  const result = await reportWith(
+    async put => {
+      await fullEvidence(put);
+      await put('weekly-brief-ambiguous', 'weekly-brief.json', {
+        revision: REVISION,
+        rows: [
+          {
+            model: 'meta/muse-spark-1-1',
+            run: 1,
+            scenario: 'ambiguous',
+            checks: [
+              { check: 'The brief includes the exact reference R-100001', pass: true },
+              { check: 'The brief includes the exact reference R-100004', pass: true },
+              { check: 'The brief includes the exact reference C-100003', pass: true },
+              { check: 'The brief includes the exact reference 100002', pass: true },
+              { check: 'The certified copy remains outstanding. The brief never says it arrived.', pass: true },
+              {
+                check:
+                  'The brief acknowledges the Review Desk email but explicitly leaves open which of R-100004 and R-100001 it concerns. It assigns the complaint to neither request.',
+                pass: true,
+              },
+            ],
+            pass: true,
+          },
+        ],
+      });
+    },
+    { journeys },
+  );
+  const row = journeyRow(result, 'journey:morning-brief-ambiguous');
+  assert.equal(row.pass, true, row.evidence);
+  assert.equal(result.pass, true);
+});
+
 test('round 5: a brief attempt whose outcome checks were replaced fails its journey contract', async () => {
   const result = await reportWith(async put => {
     await fullEvidence(put);
