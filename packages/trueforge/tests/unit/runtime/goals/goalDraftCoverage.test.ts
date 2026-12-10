@@ -455,4 +455,36 @@ describe('coverage matching', () => {
     const steps = await draftSteps(['Pay -CAD 50'], [{ description: 'Pay CAD -$50', acceptance_criteria: '' }]);
     expect(steps.map(candidate => candidate.description)).toEqual(['Pay CAD -$50']);
   });
+
+  // A currency indication beside an amount belongs to the amount even when
+  // it sits outside the spellings the amount pattern itself captures: in
+  // brackets after the number, or as a third marker on either side. Each
+  // step below carries such an indication, and it names a currency that
+  // contradicts or qualifies the amount, so the amount's currency is not
+  // the criterion's and the criterion is appended.
+  const BESIDE_THE_AMOUNT: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay USD 50', step: 'Pay $50 (CAD)' },
+    { criterion: 'Pay USD 50', step: 'Pay 50 USD US$ €' },
+    { criterion: 'Pay USD 50', step: 'Pay € US$ USD 50' },
+  ];
+  for (const { criterion, step } of BESIDE_THE_AMOUNT) {
+    it(`appends "${criterion}" when the only step is "${step}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step, criterion]);
+    });
+  }
+
+  // The same widening settles an amount whose bracketed indication agrees
+  // with the criterion: the step restates the criterion's amount, so
+  // nothing is appended.
+  const BESIDE_AND_AGREEING: readonly { criterion: string; step: string }[] = [
+    { criterion: 'Pay USD 50', step: 'Pay $50 (USD)' },
+    { criterion: 'Pay CAD 50', step: 'Pay $50 (CAD)' },
+  ];
+  for (const { criterion, step } of BESIDE_AND_AGREEING) {
+    it(`keeps "${step}" as the carrier of "${criterion}"`, async () => {
+      const steps = await draftSteps([criterion], [{ description: step, acceptance_criteria: '' }]);
+      expect(steps.map(candidate => candidate.description)).toEqual([step]);
+    });
+  }
 });

@@ -364,7 +364,12 @@ const COVERAGE_SIGN_PATTERN = String.raw`[-−–]`;
  * brackets, or with a space after it ("minus $50", "minus$50",
  * "negative $50", "-50", "-$50", "$-50", "(-50)", "- 50"). A currency
  * marker may also stand before the sign, and then it still belongs to
- * the amount ("CAD -$50" is a signed Canadian dollar amount). A hyphen right
+ * the amount ("CAD -$50" is a signed Canadian dollar amount). Markers
+ * beyond the pattern's two-per-side windows that sit directly beside the
+ * match, separated from it and from each other only by whitespace,
+ * parentheses, or commas, belong to the amount too: coverageTokens widens
+ * each match over that adjacent run before the amount is reduced, so no
+ * currency indication beside an amount is dropped unread. A hyphen right
  * after a letter or a digit joins a compound word or a range, so it is not
  * a sign, and neither is a spaced hyphen after a number, however many
  * spaces intervene, which reads as a range or a subtraction ("50 - 60").
@@ -510,6 +515,73 @@ function coverageAmount(match: string): CoverageToken {
   };
 }
 
+/** Characters that may sit between an amount and a currency marker that still belongs to it. */
+const COVERAGE_AMOUNT_SEPARATORS = new Set([' ', '\t', '\n', '\r', '(', ')', ',']);
+
+/** A currency marker starting exactly at the position the pattern is anchored to. */
+const COVERAGE_CURRENCY_MARKER_AT = new RegExp(COVERAGE_CURRENCY_MARKER, 'yu');
+
+/** A currency marker ending a piece of text. */
+const COVERAGE_CURRENCY_MARKER_ENDING = new RegExp(String.raw`(?:${COVERAGE_CURRENCY_MARKER})$`, 'u');
+
+/**
+ * The end of an amount spelling widened over the currency markers that sit
+ * directly after the match ("$50 (CAD)", "50 USD US$ €"). A marker
+ * immediately followed by a digit or a decimal point begins the next
+ * amount instead, so the widening stops before it.
+ */
+function coverageAmountEnd(text: string, end: number): number {
+  let widened = end;
+  for (;;) {
+    let probe = widened;
+    while (probe < text.length && COVERAGE_AMOUNT_SEPARATORS.has(text.charAt(probe))) {
+      probe += 1;
+    }
+    if (probe >= text.length) {
+      return widened;
+    }
+    COVERAGE_CURRENCY_MARKER_AT.lastIndex = probe;
+    const marker = COVERAGE_CURRENCY_MARKER_AT.exec(text);
+    if (marker === null || marker[0] === '') {
+      return widened;
+    }
+    const markerEnd = probe + marker[0].length;
+    if (markerEnd < text.length && /[0-9.]/.test(text.charAt(markerEnd))) {
+      return widened;
+    }
+    widened = markerEnd;
+  }
+}
+
+/**
+ * The start of an amount spelling widened over the currency markers that
+ * sit directly before the match ("€ US$ USD 50"). The widening never
+ * crosses the end of the previous amount, and a marker glued to a letter
+ * or a digit before it is part of that word or amount, so the widening
+ * stops there too.
+ */
+function coverageAmountStart(text: string, start: number, floor: number): number {
+  let widened = start;
+  for (;;) {
+    let probe = widened;
+    while (probe > floor && COVERAGE_AMOUNT_SEPARATORS.has(text.charAt(probe - 1))) {
+      probe -= 1;
+    }
+    if (probe <= floor) {
+      return widened;
+    }
+    const marker = COVERAGE_CURRENCY_MARKER_ENDING.exec(text.slice(floor, probe));
+    if (marker === null || marker[0] === '') {
+      return widened;
+    }
+    const markerStart = probe - marker[0].length;
+    if (markerStart > floor && /[a-z0-9]/.test(text.charAt(markerStart - 1))) {
+      return widened;
+    }
+    widened = markerStart;
+  }
+}
+
 /** The plain words of a piece of text with no amount in it, stemmed, stop words dropped. */
 function coverageWordTokens(segment: string, tokens: CoverageToken[]): void {
   for (const raw of segment
@@ -527,7 +599,10 @@ function coverageWordTokens(segment: string, tokens: CoverageToken[]): void {
  * The fact-carrying pieces of a text, in the order they appear: lowercased,
  * punctuation removed, stop words dropped, words stemmed, and every amount
  * kept whole as one piece carrying its sign, its exact number and its
- * currency.
+ * currency. Each amount match is first widened over the currency markers
+ * directly beside it, so an indication outside the pattern's own windows
+ * is read as part of the amount instead of degrading into a stray word or
+ * vanishing.
  */
 function coverageTokens(text: string): CoverageToken[] {
   const tokens: CoverageToken[] = [];
@@ -539,9 +614,12 @@ function coverageTokens(text: string): CoverageToken[] {
     match !== null;
     match = COVERAGE_AMOUNT_PATTERN.exec(lowered)
   ) {
-    coverageWordTokens(lowered.slice(cursor, match.index), tokens);
-    tokens.push(coverageAmount(match[0]));
-    cursor = match.index + match[0].length;
+    const start = coverageAmountStart(lowered, match.index, cursor);
+    const end = coverageAmountEnd(lowered, match.index + match[0].length);
+    coverageWordTokens(lowered.slice(cursor, start), tokens);
+    tokens.push(coverageAmount(lowered.slice(start, end)));
+    cursor = end;
+    COVERAGE_AMOUNT_PATTERN.lastIndex = end;
   }
   coverageWordTokens(lowered.slice(cursor), tokens);
   return tokens;
