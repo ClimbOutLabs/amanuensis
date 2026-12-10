@@ -24,6 +24,7 @@ import {
   StaleApprovalContinuationError,
   StaleTaskChecklistError,
   TurnAlreadyExistsError,
+  TurnAnswerConflictError,
   TurnNotFoundError,
   TurnNotRunningError,
 } from '../../../src/agent-session/store/SessionStoreErrors';
@@ -4251,6 +4252,419 @@ export function runStoreContractSuite<
       expect(mustGet(turn).snapshot.mcp_servers).toEqual({
         svc: { id: 'svc', name: 'svc', transport_type: 'sse' },
       });
+    });
+  });
+
+  describe('commitThreadAnswer', () => {
+    function finalAnswer(content: string): ReturnType<typeof makeModelMessageEvent> {
+      return { ...makeModelMessageEvent(), content };
+    }
+
+    function commit(store: Store, input: { turnId: string; answer: PersistedTurnEvent; contextText: string }) {
+      return store.commitThreadAnswer({
+        session_id: sessionId,
+        turn_id: input.turnId,
+        thread_id: MAIN_THREAD_ID,
+        context: [{ role: 'assistant', content: input.contextText }],
+        current_context_usage: null,
+        completion: null,
+        tool_call_memo: undefined,
+        task_state: undefined,
+        events: [input.answer],
+        durable_answer_content: null,
+      });
+    }
+
+    async function committedFinals(store: Store, turnId: string): Promise<PersistedTurnEvent[]> {
+      const { data } = await store.listTurnEvents({
+        session_id: sessionId,
+        turn_id: turnId,
+        limit: 50,
+        page_token: undefined,
+        order: undefined,
+      });
+      return data.filter(event => event.type === EventType.MODEL_MESSAGE);
+    }
+
+    it('commits the context append and the answer event as one unit', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('commits an answer whose stored context is the sanitized form of the accepted answer', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer ⟦src:1⟧ rests on the passage ⟦src:2⟧');
+
+      // The host sanitizes assistant text on its way into the durable
+      // context: citation markers come out, and the trailing space a
+      // removed end marker leaves is trimmed. The stored context is that
+      // sanitized form of the same answer, not a different answer, so the
+      // commit lands: the context keeps the sanitized text and the events
+      // keep the accepted answer in its original form.
+      await commit(store, {
+        turnId: 'turn-1',
+        answer,
+        contextText: 'the accepted answer  rests on the passage',
+      });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer  rests on the passage' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('commits an answer whose stored context is the durable form the caller declares', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer ⟦src:1⟧ rests on the passage');
+
+      // A host sanitizer can do more than the canonical marker strip: this
+      // one replaces each marker with a plain tag. The caller declares the
+      // durable form it produced from the accepted answer, and the stored
+      // context in that form agrees with the answer, so the commit lands.
+      await store.commitThreadAnswer({
+        session_id: sessionId,
+        turn_id: 'turn-1',
+        thread_id: MAIN_THREAD_ID,
+        context: [{ role: 'assistant', content: 'the accepted answer [src] rests on the passage' }],
+        current_context_usage: null,
+        completion: null,
+        tool_call_memo: undefined,
+        task_state: undefined,
+        events: [answer],
+        durable_answer_content: 'the accepted answer [src] rests on the passage',
+      });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer [src] rests on the passage' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a stored context that matches neither the answer nor its declared durable form', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer ⟦src:1⟧ rests on the passage');
+
+      // Declaring a durable form does not widen the check to any text: a
+      // stored answer that is neither the accepted answer, nor its
+      // canonical durable form, nor the declared form is still a different
+      // answer, and the commit is refused whole.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [{ role: 'assistant', content: 'different words in the stored context' }],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [answer],
+          durable_answer_content: 'the accepted answer [src] rests on the passage',
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+    });
+
+    it('identical replay returns the committed result and writes nothing twice', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      // The acknowledgment was lost; the caller retries the same accepted write.
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('identical replay still returns success after the turn has gone terminal', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      await finishTurn(store, 'turn-1');
+
+      // The acknowledgment was lost before the turn finished, so the retry
+      // lands after the turn went terminal. The replay decision comes before
+      // the running fence, so it still reads as success.
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a first commit whose events carry two finals and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const first = finalAnswer('the first answer in the batch');
+      const second = finalAnswer('the second answer in the batch');
+
+      // One commit must carry exactly one accepted answer. A batch holding
+      // two finals for the thread is rejected whole: selecting the first
+      // final and writing the entire batch would persist both answers.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [
+            { role: 'assistant', content: 'the first answer in the batch' },
+            { role: 'assistant', content: 'the second answer in the batch' },
+          ],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [first, second],
+          durable_answer_content: null,
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+
+      // The rejected batch left nothing behind, so a well-formed commit for
+      // the same turn still lands as the one accepted answer.
+      const answer = finalAnswer('the accepted answer');
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a commit whose context carries two assistant answers beside one final event and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      // The events carry one final, but the stored context carries two
+      // assistant answers. Read back, the turn would hold both answers, so
+      // the context and the accepted answer disagree and the whole commit
+      // is refused: neither answer message and no event is stored.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [
+            { role: 'assistant', content: 'the accepted answer' },
+            { role: 'assistant', content: 'a second answer in the stored context' },
+          ],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [answer],
+          durable_answer_content: null,
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+
+      // The refused commit left nothing behind, so a commit whose context
+      // agrees with its answer still lands as the one accepted answer.
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a commit whose stored context answer differs from its final event and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      await expect(
+        commit(store, { turnId: 'turn-1', answer, contextText: 'different words in the stored context' }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+    });
+
+    it('rejects a commit whose stored context answer carries tool calls and writes nothing', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      // A stored message carrying tool calls is an intermediate step, not
+      // the final answer the events carry, so the two disagree.
+      await expect(
+        store.commitThreadAnswer({
+          session_id: sessionId,
+          turn_id: 'turn-1',
+          thread_id: MAIN_THREAD_ID,
+          context: [
+            {
+              role: 'assistant',
+              content: 'the accepted answer',
+              tool_calls: [
+                {
+                  id: 'call-1',
+                  type: 'function',
+                  function: { name: 'lookup', arguments: '{}' },
+                  tool_info: {
+                    type: 'truefoundry-system',
+                    mcp_server_id: '',
+                    mcp_server_name: '',
+                    original_tool_name: 'lookup',
+                  },
+                },
+              ],
+            },
+          ],
+          current_context_usage: null,
+          completion: null,
+          tool_call_memo: undefined,
+          task_state: undefined,
+          events: [answer],
+          durable_answer_content: null,
+        }),
+      ).rejects.toBeInstanceOf(SessionStoreInvariantError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
+    });
+
+    it('stores tool messages riding beside the accepted answer as they are', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+
+      // Tool messages are not answers, so they do not count against the one
+      // accepted answer: the commit lands and every message is read back.
+      await store.commitThreadAnswer({
+        session_id: sessionId,
+        turn_id: 'turn-1',
+        thread_id: MAIN_THREAD_ID,
+        context: [
+          { role: 'tool', tool_call_id: 'call-1', content: 'the tool result' },
+          { role: 'assistant', content: 'the accepted answer' },
+        ],
+        current_context_usage: null,
+        completion: null,
+        tool_call_memo: undefined,
+        task_state: undefined,
+        events: [answer],
+        durable_answer_content: null,
+      });
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'tool', tool_call_id: 'call-1', content: 'the tool result' },
+        { role: 'assistant', content: 'the accepted answer' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([answer]);
+    });
+
+    it('rejects a competing final and leaves the accepted answer intact', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const accepted = finalAnswer('the accepted answer');
+      await commit(store, { turnId: 'turn-1', answer: accepted, contextText: 'the accepted answer' });
+
+      const competing = finalAnswer('a second, different answer');
+      await expect(
+        commit(store, { turnId: 'turn-1', answer: competing, contextText: 'a second, different answer' }),
+      ).rejects.toBeInstanceOf(TurnAnswerConflictError);
+      await expect(
+        commit(store, { turnId: 'turn-1', answer: competing, contextText: 'a second, different answer' }),
+      ).rejects.toBeInstanceOf(SessionStoreConflictError);
+
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      expect(turn?.snapshot.threads[MAIN_THREAD_ID]?.context).toEqual([
+        { role: 'assistant', content: 'the accepted answer' },
+      ]);
+      expect(await committedFinals(store, 'turn-1')).toEqual([accepted]);
+    });
+
+    it('rejects the same answer id carrying different content', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const accepted = finalAnswer('the accepted answer');
+      await commit(store, { turnId: 'turn-1', answer: accepted, contextText: 'the accepted answer' });
+
+      const rewritten: PersistedTurnEvent = { ...accepted, content: 'rewritten after the fact' };
+      await expect(
+        commit(store, { turnId: 'turn-1', answer: rewritten, contextText: 'rewritten after the fact' }),
+      ).rejects.toBeInstanceOf(TurnAnswerConflictError);
+
+      expect(await committedFinals(store, 'turn-1')).toEqual([accepted]);
+    });
+
+    it('a reconnecting client reads back the one accepted answer', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      const answer = finalAnswer('the accepted answer');
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+      // Retry after the lost acknowledgment, as a resumed worker would.
+      await commit(store, { turnId: 'turn-1', answer, contextText: 'the accepted answer' });
+
+      const finals = await committedFinals(store, 'turn-1');
+      expect(finals).toEqual([answer]);
+      const turn = await store.getTurn({ session_id: sessionId, turn_id: 'turn-1' });
+      const context = turn?.snapshot.threads[MAIN_THREAD_ID]?.context ?? [];
+      expect(context[context.length - 1]).toEqual({ role: 'assistant', content: 'the accepted answer' });
+    });
+
+    it('rejects a commit for a missing turn', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await expect(
+        commit(store, { turnId: missingTurnId, answer: finalAnswer('orphan'), contextText: 'orphan' }),
+      ).rejects.toBeInstanceOf(TurnNotFoundError);
+    });
+
+    it('rejects a first commit once the turn is already terminal', async () => {
+      const store = createStore();
+      await seedSession(store);
+      await store.createTurn(makeCreateTurnInput({ sessionId, turnId: 'turn-1' }));
+      await finishTurn(store, 'turn-1');
+
+      await expect(
+        commit(store, { turnId: 'turn-1', answer: finalAnswer('too late'), contextText: 'too late' }),
+      ).rejects.toBeInstanceOf(TurnNotRunningError);
+      expect(await committedFinals(store, 'turn-1')).toEqual([]);
     });
   });
 

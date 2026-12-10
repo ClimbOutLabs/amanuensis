@@ -23,7 +23,7 @@ import {
 import { getEmptyCurrentContextUsage } from '../core/runtime/contextUsage';
 import type { AgentThreadMetrics } from '../core/runtime/metrics';
 import type { ITurnResourceResolver } from './ITurnResourceResolver';
-import type { TurnRecord } from './models/TurnRecord';
+import { MAIN_THREAD_ID, type TurnRecord } from './models/TurnRecord';
 import { EventType, type PersistedTurnEvent, type TurnCreatedEvent, type TurnDoneEvent } from './schemas/events';
 import type { TokenPagination } from './schemas/pagination';
 import {
@@ -35,6 +35,7 @@ import {
 } from './schemas/turn';
 import type { ISessionStore } from './store/ISessionStore';
 import { TurnNotRunningError } from './store/SessionStoreErrors';
+import { findFinalAnswerEvent } from './store/threadAnswerCommit';
 
 /** Streaming yield union — deltas pass through; never persisted. No sequence_number. */
 export type TurnStreamingEvent = PersistedTurnEvent | ModelMessageDeltaEvent;
@@ -725,6 +726,42 @@ export class TurnHandle<TTurnCustom extends object = Record<string, never>> {
   }
 
   /**
+   * The accepted answer's content in the durable form the context sanitizer
+   * produces, derived by running the sanitizer over the answer event itself:
+   * the store compares the stored context answer against the answer event
+   * and against this form, so a sanitized answer still agrees with its
+   * accepted original. Null when no sanitizer is configured. A throwing
+   * sanitizer keeps the original content, matching sanitizeAppendedContext.
+   */
+  private durableAnswerContent(answer: PersistedTurnEvent): ModelMessageEvent['content'] | null {
+    const sanitize = this.resolver?.sanitizeAssistantTextForContext;
+    if (sanitize === undefined || answer.type !== EventType.MODEL_MESSAGE) {
+      return null;
+    }
+    const content: ModelMessageEvent['content'] = answer.content;
+    try {
+      if (typeof content === 'string') {
+        return sanitize(content);
+      }
+      if (Array.isArray(content)) {
+        return content.map(part => {
+          if (part.type !== 'text') {
+            return part;
+          }
+          const cleaned = sanitize(part.text);
+          return cleaned === part.text ? part : { ...part, text: cleaned };
+        });
+      }
+      return content;
+    } catch (error) {
+      this.resolver?.logger.warn('sanitizeAssistantTextForContext hook threw; keeping original answer content', {
+        error: error instanceof Error ? error.message : 'unknown error',
+      });
+      return content;
+    }
+  }
+
+  /**
    * Persist side effects for one execution event; return a streaming yield when
    * the event should be emitted to the consumer (null = side-effect only / skip).
    */
@@ -825,7 +862,7 @@ export class TurnHandle<TTurnCustom extends object = Record<string, never>> {
       }
 
       case InternalEventType.AGENT_CONTEXT_APPEND: {
-        await this.store.appendToThreadContext({
+        const contextInput = {
           ...scope,
           thread_id: event.thread_id,
           context: this.sanitizeAppendedContext(event.context),
@@ -833,7 +870,25 @@ export class TurnHandle<TTurnCustom extends object = Record<string, never>> {
           completion: event.completion ?? null,
           tool_call_memo: event.tool_call_memo,
           task_state: event.task_state,
-        });
+        };
+        // The append that publishes the root thread's final answer commits
+        // through the store's one-answer operation: the context append and
+        // the answer event land together, and a second, different final for
+        // the turn is refused there instead of overwriting the accepted one.
+        // The context above is sanitized while the events keep the accepted
+        // answer in its original form, so the commit also declares the
+        // answer's durable form for the store's agreement check.
+        const answerEvent =
+          event.thread_id === MAIN_THREAD_ID ? findFinalAnswerEvent(event.output, MAIN_THREAD_ID) : undefined;
+        if (answerEvent !== undefined) {
+          await this.store.commitThreadAnswer({
+            ...contextInput,
+            events: event.output,
+            durable_answer_content: this.durableAnswerContent(answerEvent),
+          });
+          return null;
+        }
+        await this.store.appendToThreadContext(contextInput);
         if (event.output.length > 0) {
           await this.store.appendToEvents({
             ...scope,

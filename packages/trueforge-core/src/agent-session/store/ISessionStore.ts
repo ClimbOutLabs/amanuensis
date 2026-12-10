@@ -1,6 +1,7 @@
 import type { JsonValue } from '../../core/capabilities/AgentCapability';
 import type {
   MCPServerInitInfo,
+  ModelMessageEvent,
   ThreadOverwriteContextEvent,
   ToolExecutionStartedEvent,
   ToolResponseEventV2,
@@ -466,6 +467,23 @@ export interface AppendToThreadContextInput {
   task_state: TaskStateSnapshot | undefined;
 }
 
+/**
+ * A thread context append bundled with the output events it publishes, where
+ * the events carry the thread's final answer. See commitThreadAnswer.
+ */
+export interface CommitThreadAnswerInput extends AppendToThreadContextInput {
+  events: PersistedTurnEvent[];
+  /**
+   * The accepted answer's content in the durable form the caller's context
+   * sanitizer produced, when that form goes beyond the canonical durable
+   * form (citation markers removed, line ends trimmed). The caller derives
+   * it by running its own sanitizer over the accepted answer, never by
+   * restating the stored context. Null when the caller applied no sanitizer,
+   * or one whose output is the canonical form.
+   */
+  durable_answer_content: ModelMessageEvent['content'] | null;
+}
+
 export interface OverwriteThreadContextInput {
   session_id: string;
   turn_id: string;
@@ -885,6 +903,42 @@ export interface ISessionStore<
 
   /** Appends messages to a thread's context; optionally updates usage / completion marker. */
   appendToThreadContext(input: AppendToThreadContextInput): Promise<void>;
+
+  /**
+   * Commits a thread's accepted answer: the context append and its output
+   * events land as one transaction, so a crash can never persist one without
+   * the other. Store contract, **first final wins**, mirroring the terminal
+   * state rule on updateTurnState:
+   * - The events carry exactly one final model message for the thread (a
+   *   model message with no tool calls); that message is the turn's accepted
+   *   answer for the thread.
+   * - Repeating the same commit (same answer event, same content) returns
+   *   success and writes nothing twice, even after the turn has gone
+   *   terminal: a caller whose acknowledgment was lost can retry safely.
+   * - A commit carrying a different answer for the same turn and thread, or
+   *   the same answer event id with different content, is rejected with
+   *   TurnAnswerConflictError and leaves the accepted answer intact.
+   * - A single commit whose events carry more than one final model message
+   *   for the thread is rejected with SessionStoreInvariantError and writes
+   *   nothing: one commit accepts exactly one answer, never a batch of them.
+   * - The stored context in the same commit must agree with that answer: it
+   *   may carry at most one assistant answer message, and when it carries
+   *   one, that message must be the accepted answer (same content, and no
+   *   tool calls, since a message with tool calls is an intermediate step),
+   *   or the answer in its durable form: the canonical form with citation
+   *   markers removed and line ends trimmed, or the form the caller declares
+   *   in durable_answer_content when its context sanitizer produced one.
+   *   A commit whose context carries two assistant answers, or one that
+   *   matches none of those forms, is rejected with
+   *   SessionStoreInvariantError and writes nothing. Other messages in the
+   *   context, such as tool results, are not answers and are stored as
+   *   they are.
+   * - A first commit for a missing turn is rejected as not found, and for a
+   *   turn that is no longer running as not running, under the same
+   *   concurrency control as the write itself, never as a racy read-then-write
+   *   outside the critical section.
+   */
+  commitThreadAnswer(input: CommitThreadAnswerInput): Promise<void>;
 
   /** Replaces a thread's context wholesale (context-overwrite event). */
   overwriteThreadContext(input: OverwriteThreadContextInput): Promise<void>;
