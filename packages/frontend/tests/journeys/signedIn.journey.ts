@@ -13,6 +13,8 @@ import { FINAL_TEXT, startScriptedModelServer } from '../../../trueforge/tests/f
 import { featureShotPath, saveFailureShots } from '../support/featureShots.ts';
 import { findChromiumExecutable } from '../support/findChromiumExecutable.ts';
 import { startBuiltApp } from './support/builtApp.ts';
+import { reviewOlderNotes } from './support/olderNotes.ts';
+import { checkSavedSettings } from './support/savedSettings.ts';
 
 const STEP_TIMEOUT_MS = 30_000;
 const PROVIDER_NAME = 'scripted';
@@ -39,7 +41,7 @@ function signInButton(page: Page) {
   return page.getByRole('button', { name: 'Sign in' });
 }
 
-test('a person signs in on the built app, adds a model, chats and signs out', { timeout: 300_000 }, async () => {
+test('a person signs in on the built app, adds a model, chats and signs out', { timeout: 300_000 }, async t => {
   const model = await startScriptedModelServer();
   let app: Awaited<ReturnType<typeof startBuiltApp>> | undefined;
   let browser: Browser | undefined;
@@ -152,6 +154,12 @@ test('a person signs in on the built app, adds a model, chats and signs out', { 
       expect: 'Still signed in, and the chat shows the message and the answer.',
     });
 
+    const chatId = new URL(page.url()).pathname.split('/').at(-1);
+    assert.ok(chatId);
+    await checkSavedSettings({ t, api: page.request, origin: app.origin, chatId });
+
+    await reviewOlderNotes({ page, origin: app.origin, chatId, memoryDir: app.memoryDir });
+
     // Signing out ends it: the way in shows again and the API refuses.
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('button', { name: 'Sign out' }).click();
@@ -174,5 +182,50 @@ test('a person signs in on the built app, adds a model, chats and signs out', { 
     await browser?.close();
     await app?.close();
     await model.close();
+  }
+});
+
+test('changing the local password in Settings changes which password signs in', { timeout: 120000 }, async () => {
+  const email = 'owner@example.test';
+  const password = 'initial synthetic password';
+  const changed = 'changed synthetic password';
+  const app = await startBuiltApp({ localModelEndpoints: [], localAccount: { email, password } });
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch({ executablePath: findChromiumExecutable(chromium.executablePath()) });
+    const page = await browser.newPage();
+    async function signIn(secret: string) {
+      await page.goto(app.origin + '/api/v1/auth/login');
+      await page.getByLabel('Email').fill(email);
+      await page.getByLabel('Password', { exact: true }).fill(secret);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+    }
+    await signIn(password);
+    await page.waitForURL(app.origin + '/');
+    await page.goto(app.origin + '/settings');
+    await page.getByRole('tab', { name: 'Account', exact: true }).click();
+    await page.getByLabel('Current password').fill(password);
+    await page.getByLabel('New password', { exact: true }).fill(changed);
+    await page.getByLabel('Type the new password again').fill(changed);
+    await page.getByRole('button', { name: 'Change password' }).click();
+    await page.getByText('Your password is changed. Other devices are signed out.').waitFor();
+    await shot({
+      page,
+      surface: 'settings:account',
+      step: 'password-changed',
+      did: 'Changed the local password on the Account tab.',
+      expect: 'The change is confirmed and only the new password signs in.',
+    });
+    // The request context sends no Origin of its own; without the app's own origin here the
+    // server's cross-origin guard refuses the sign-out and the session stays alive.
+    await page.request.post(app.origin + '/api/v1/auth/logout', { headers: { Origin: app.origin } });
+    await signIn(password);
+    await page.getByText('That email or password is not right').waitFor();
+    await signIn(changed);
+    await page.waitForURL(app.origin + '/');
+    assert.equal((await page.request.get(app.origin + '/api/v1/auth/me')).status(), 200);
+  } finally {
+    await browser?.close();
+    await app.close();
   }
 });

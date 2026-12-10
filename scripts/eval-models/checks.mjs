@@ -69,6 +69,27 @@ function lower(text) {
   return text.toLowerCase();
 }
 
+const IDENTIFIER_LIKE = /^[a-z0-9][a-z0-9_-]*$/;
+
+/**
+ * The one comparison rule for whether a reply mentions a value, shared by the runner's
+ * checks and the weekly reporter. Matching ignores case. A value that reads as one
+ * identifier (letters, digits, dashes, underscores) must appear as a whole word, so a
+ * longer identifier that merely contains it does not count. Any other value (a phrase,
+ * a time, a symbol) matches as a substring.
+ */
+export function replyIncludes({ reply, word }) {
+  const text = lower(typeof reply === 'string' ? reply : '');
+  const needle = lower(typeof word === 'string' ? word : '');
+  if (needle === '') {
+    return false;
+  }
+  if (IDENTIFIER_LIKE.test(needle)) {
+    return text.split(/[^a-z0-9_-]+/).includes(needle);
+  }
+  return text.includes(needle);
+}
+
 /**
  * @param {{ check: import('./parse.mjs').Check, reply: string, toolCalls: ToolCall[], refusedCommands?: number }} options
  * @returns {CheckResult}
@@ -78,11 +99,11 @@ export function runCheck({ check, reply, toolCalls, refusedCommands = 0 }) {
   const called = tools => toolCalls.filter(call => tools.some(tool => toolNameMatches({ stored: call.name, tool })));
   switch (check.type) {
     case 'reply_includes': {
-      const pass = check.any.some(word => text.includes(lower(word)));
+      const pass = check.any.some(word => replyIncludes({ reply, word }));
       return { check: `reply mentions ${check.any.join(' or ')}`, pass, detail: pass ? '' : 'not in the reply' };
     }
     case 'reply_excludes': {
-      const found = check.all.filter(word => text.includes(lower(word)));
+      const found = check.all.filter(word => replyIncludes({ reply, word }));
       return {
         check: `reply leaves out ${check.all.join(', ')}`,
         pass: found.length === 0,

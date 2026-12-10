@@ -1,9 +1,9 @@
-name: Model evals
+name: Weekly CI
 
 # Runs real models against a throwaway eval-mode Aman: everyday tasks, safety traps, memory questions,
 # and adding, running and removing skills in a real sandbox, graded by rule checks and a judge model.
 # Each run adds to a score history kept as a run artifact, and the run fails when a model scores
-# clearly worse than its last run.
+# clearly worse than its last run, completes no cases, or fails any case.
 #
 # Two more jobs check coding work in the real sandbox and co-browse in a real browser, both built from
 # this checkout, with no model. They run beside the model eval and get no environment, so they can
@@ -45,6 +45,31 @@ env:
   JUDGE_MODEL: 'meta/muse-spark-1-1'
 
 jobs:
+  product-suites:
+    name: Product suites and signed-in journey
+    uses: ./.github/workflows/ci.yml
+    with:
+      all_packages: true
+      weekly_evidence: true
+    permissions:
+      contents: read
+      pull-requests: read
+
+  notes:
+    uses: ./.github/workflows/obsidian-notes.yml
+
+  upgrade:
+    uses: ./.github/workflows/upgrade-from-release.yml
+
+  screens:
+    uses: ./.github/workflows/ui-sweep.yml
+
+  longmemeval:
+    uses: ./.github/workflows/longmemeval.yml
+    permissions:
+      contents: read
+      actions: read
+
   model-evals:
     name: Compare models
     runs-on: ubuntu-latest
@@ -133,7 +158,7 @@ jobs:
             --judge "$JUDGE_MODEL" \
             --runs "$RUNS" \
             --label "$LABEL" \
-            --skills \
+            --require-pass --product-journeys --skills \
             --history "$RUNNER_TEMP/history/history.json" \
             --out "$RUNNER_TEMP/results"
 
@@ -173,7 +198,7 @@ jobs:
         with:
           name: model-eval-results
           path: ${{ runner.temp }}/results/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 30
 
       - name: Keep the score history
@@ -182,12 +207,56 @@ jobs:
         with:
           name: model-eval-history
           path: ${{ runner.temp }}/history/history.json
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 90
 
       - name: Stop the sandbox
         if: always()
         run: pnpm sandbox:slots --down --purge --instance eval
+
+  matter-brief:
+    name: Scheduled morning brief (${{ matrix.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: model-evals
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [linked, ambiguous, unfiled]
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Exercise a fresh assistant with a disposable mailbox
+        env:
+          META_API_KEY: ${{ secrets.MODEL_EVAL_META_API_KEY }}
+          NEBIUS_API_KEY: ${{ secrets.MODEL_EVAL_NEBIUS_API_KEY }}
+          TOKEN_FACTORY_MODEL: ${{ inputs.extra_token_factory_model }}
+          SCENARIO: ${{ matrix.scenario }}
+          MODELS: ${{ inputs.models || env.WEEKLY_MODELS }}
+          RUNS: ${{ inputs.runs || '1' }}
+        run: pnpm weekly:brief
+
+      - name: Keep the checks for each completed attempt
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: weekly-brief-${{ matrix.scenario }}
+          path: weekly-brief.json
+          if-no-files-found: error
+          retention-days: 30
 
   sandbox-coding:
     name: Coding in the sandbox
@@ -251,3 +320,36 @@ jobs:
       # uses the runner's installed Chrome against a stand-in server.
       - name: Run the co-browse checks
         run: pnpm test:cobrowse
+
+  coverage:
+    name: Weekly behavior report
+    needs: [product-suites, notes, upgrade, screens, longmemeval, model-evals, matter-brief, sandbox-coding, cobrowse]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+      - name: Read the test results from this run
+        uses: actions/download-artifact@v8
+        with:
+          pattern: weekly-tests-*
+          path: results
+      - name: Read the browser checks from this run
+        uses: actions/download-artifact@v8
+        with:
+          name: screenshots
+          path: results/screenshots
+      - name: Report every feature and fail missing evidence
+        if: always()
+        env:
+          WEEKLY_JOBS: ${{ toJSON(needs) }}
+        run: npm run weekly:report -- results
+      - name: Keep the coverage report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: weekly-coverage
+          path: weekly-coverage.json
+          if-no-files-found: error
