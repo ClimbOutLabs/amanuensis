@@ -2,11 +2,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { GoalCreateDialog } from '@/atoms/goals/GoalCreateDialog.js';
 import { GoalDetailPage } from '@/atoms/goals/GoalDetailPage.js';
+import { GoalEditDialog } from '@/atoms/goals/GoalEditDialog.js';
 import { GoalsListPage } from '@/atoms/goals/GoalsListPage.js';
 import { GoalsProvider } from '@/goals/GoalsContext.js';
 import {
   GoalSetupChangedError,
+  type CreateGoalInput,
   type GoalActivationPreview,
   type GoalCheckResult,
   type GoalDetail,
@@ -14,6 +17,7 @@ import {
   type GoalItem,
   type GoalStep,
   type GoalsApi,
+  type UpdateGoalInput,
 } from '@/goals/types.js';
 
 const shell = {
@@ -56,6 +60,7 @@ function fundraiserGoal(overrides: Partial<GoalItem>): GoalItem {
     outcome: 'Hold a community fundraiser with the venue, equipment, and volunteers confirmed',
     successCriteria: ['Venue confirmed in writing', 'Equipment booked'],
     targetAt: '2026-06-20T17:00:00.000Z',
+    targetHasTime: false,
     timezone: 'America/Los_Angeles',
     lifecycle: 'draft',
     revision: 1,
@@ -233,6 +238,61 @@ describe('Goal page, draft and activation card', () => {
     expect(await screen.findByText(/Next check: June 17, 2026/)).toBeDefined();
     expect(screen.queryByText(/Next check: June 16, 2026/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Check now' })).toBeDefined();
+  });
+
+  it('shows the whole card for a chat-created draft, and the target as a date with no time of day', async () => {
+    // A draft made in chat: one step, no chosen sources, and a target stored as
+    // the instant the model produced for the date the person named. That instant
+    // falls at 2:00 AM in the goal's own zone, a time of day no one picked.
+    const draft = fundraiserGoal({
+      title: 'Garage sale',
+      outcome: 'Hold a garage sale with the driveway cleared and the tables booked',
+      successCriteria: ['Driveway cleared', 'Tables booked', 'Signs printed'],
+      targetAt: '2027-03-15T09:00:00.000Z',
+      selectedSources: [],
+    });
+    const steps = [venueStep({ description: 'Book the tables', status: 'ready' })];
+    const api = makeApi({
+      getGoal: () => Promise.resolve({ goal: draft, steps, nextStepId: null }),
+      getActivationPreview: () => Promise.resolve({ goal: draft, steps, setup: { ...SETUP } }),
+    });
+    renderWithApi(api, <GoalDetailPage goalId="goal-1" />);
+
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    // The deadline is a date. The card and the page header both read it as one.
+    expect(screen.getByText('By March 15, 2027 (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: March 15, 2027 \(America\/Los_Angeles\)/)).toBeDefined();
+    expect(screen.queryByText(/By March 15, 2027 at/)).toBeNull();
+    expect(screen.queryByText(/Target: March 15, 2027 at/)).toBeNull();
+    // The card keeps the promise its own first lines make: the check schedule,
+    // the work budgets, and the activate control are all on it.
+    expect(screen.getByText('Who does the work')).toBeDefined();
+    expect(screen.getByText('Sources it may read')).toBeDefined();
+    expect(screen.getByText('What happens on its own, and what waits for you')).toBeDefined();
+    expect(screen.getByLabelText('Routine checks')).toBeDefined();
+    expect(screen.getByText(/A check may work for up to about 15 minutes at a time/)).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Advanced: work limits' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Activate goal' })).toBeDefined();
+    expect(screen.getAllByText('Ready').length).toBeGreaterThan(0);
+  });
+
+  it('keeps a deadline time the person set, on the card and the page', async () => {
+    // December 20 at 5 PM in the goal's zone is 1 AM UTC the next day. The
+    // goal records that this target carries a time, so the time survives.
+    const draft = fundraiserGoal({
+      targetAt: '2026-12-21T01:00:00.000Z',
+      targetHasTime: true,
+    });
+    const steps = [venueStep({}), equipmentStep({})];
+    const api = makeApi({
+      getGoal: () => Promise.resolve({ goal: draft, steps, nextStepId: null }),
+      getActivationPreview: () => Promise.resolve({ goal: draft, steps, setup: { ...SETUP } }),
+    });
+    renderWithApi(api, <GoalDetailPage goalId="goal-1" />);
+
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 at 5:00 PM (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 at 5:00 PM \(America\/Los_Angeles\)/)).toBeDefined();
   });
 
   it('reads a comma-grouped daily allowance at its full value when activating', async () => {
@@ -678,5 +738,397 @@ describe('Goal page, editing a draft', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Activate goal' }));
     await waitFor(() => expect(activateGoal).toHaveBeenCalledTimes(1));
     expect(activateGoal).toHaveBeenCalledWith('goal-1', { expectedRevision: 2, setupDigest: 'digest-1' });
+  });
+});
+
+describe('Goal target, set in the create and edit forms', () => {
+  function fieldValue(label: string): string {
+    const field = screen.getByLabelText(label);
+    return field instanceof HTMLInputElement ? field.value : '';
+  }
+
+  // Drives the create form for the winter market stall and returns what the
+  // form handed the API, plus the detail the API answered, so each test can
+  // follow the deadline from the form to the screens that show it.
+  async function createThroughForm({ date, time }: { date: string; time?: string }) {
+    const inputs: CreateGoalInput[] = [];
+    const createdDetails: GoalDetail[] = [];
+    const api = makeApi({
+      createGoal: input => {
+        inputs.push(input);
+        const detail: GoalDetail = {
+          goal: fundraiserGoal({
+            title: input.title,
+            outcome: input.outcome,
+            successCriteria: input.successCriteria,
+            targetAt: input.targetAt,
+            targetHasTime: input.targetHasTime ?? false,
+            timezone: input.timezone,
+            selectedSources: input.selectedSources,
+          }),
+          steps: [],
+          nextStepId: null,
+        };
+        createdDetails.push(detail);
+        return Promise.resolve(detail);
+      },
+    });
+    renderWithApi(api, <GoalCreateDialog open onClose={() => undefined} onCreated={() => undefined} />);
+    // The agent list loads on open and the first agent is picked for the form.
+    expect(await screen.findByText('Fundraiser helper')).toBeDefined();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Winter market stall' } });
+    fireEvent.change(screen.getByLabelText('Outcome'), { target: { value: 'Run a stall at the winter market' } });
+    fireEvent.change(screen.getByLabelText('Target date'), { target: { value: date } });
+    if (time !== undefined) {
+      fireEvent.change(screen.getByLabelText('Target time'), { target: { value: time } });
+    }
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.change(screen.getByLabelText('Step 1'), { target: { value: 'Book the stall' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+    await waitFor(() => expect(inputs).toHaveLength(1));
+    const input = inputs[0];
+    const detail = createdDetails[0];
+    if (input === undefined || detail === undefined) {
+      throw new Error('The create form did not save the goal.');
+    }
+    return { input, detail };
+  }
+
+  function showCreated(detail: GoalDetail) {
+    cleanup();
+    const api = makeApi({
+      getGoal: () => Promise.resolve(detail),
+      getActivationPreview: () => Promise.resolve({ goal: detail.goal, steps: [], setup: { ...SETUP } }),
+    });
+    renderWithApi(api, <GoalDetailPage goalId="goal-1" />);
+  }
+
+  it('sends a date alone as a date alone, and the card and page show the date alone', async () => {
+    const { input, detail } = await createThroughForm({ date: '2026-12-20' });
+
+    // December 20 with no time is stored as the start of that date in the
+    // goal's zone, and recorded as carrying no time.
+    expect(input.targetAt).toBe('2026-12-20T08:00:00.000Z');
+    expect(input.targetHasTime).toBe(false);
+
+    showCreated(detail);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 \(America\/Los_Angeles\)/)).toBeDefined();
+    expect(screen.queryByText(/December 20, 2026 at \d/)).toBeNull();
+  });
+
+  it('sends a date with a 5 PM time as a timed deadline, and the card and page keep 5 PM', async () => {
+    const { input, detail } = await createThroughForm({ date: '2026-12-20', time: '17:00' });
+
+    // 5 PM on December 20 in Los Angeles is 1 AM UTC on December 21.
+    expect(input.targetAt).toBe('2026-12-21T01:00:00.000Z');
+    expect(input.targetHasTime).toBe(true);
+
+    showCreated(detail);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 at 5:00 PM (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 at 5:00 PM \(America\/Los_Angeles\)/)).toBeDefined();
+  });
+
+  it('opens the edit form on the stored target in the goal zone, and clearing the time makes it a date alone', async () => {
+    const draft = fundraiserGoal({ targetAt: '2026-12-21T01:00:00.000Z', targetHasTime: true });
+    const updates: UpdateGoalInput[] = [];
+    const api = makeApi({
+      updateGoal: (_goalId, input) => {
+        updates.push(input);
+        return Promise.resolve({ goal: draft, steps: [], nextStepId: null });
+      },
+    });
+    renderWithApi(
+      api,
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    // 1 AM UTC on December 21 reads in Los Angeles as December 20 at 17:00.
+    expect(fieldValue('Target date')).toBe('2026-12-20');
+    expect(fieldValue('Target time')).toBe('17:00');
+
+    fireEvent.change(screen.getByLabelText('Target time'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+    expect(updates[0]?.targetAt).toBe('2026-12-20T08:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+  });
+
+  it('opens the edit form with an empty time for a date-alone target, whatever hour it is stored at', async () => {
+    // The chat-created shape: the stored instant falls at 2 AM in the zone,
+    // and no time was ever picked, so the time field stays empty.
+    const draft = fundraiserGoal({ targetAt: '2027-03-15T09:00:00.000Z', targetHasTime: false });
+    const api = makeApi({});
+    renderWithApi(
+      api,
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2027-03-15');
+    expect(fieldValue('Target time')).toBe('');
+  });
+
+  // A fake API whose update applies the patch the way the server does: a
+  // field the form did not send keeps its stored value, so a test can reopen
+  // the goal exactly as the save left it.
+  function makeApplyingApi(goal: GoalItem, updates: UpdateGoalInput[], savedGoals: GoalItem[]): GoalsApi {
+    return makeApi({
+      updateGoal: (_goalId, input) => {
+        updates.push(input);
+        const saved: GoalItem = {
+          ...goal,
+          ...(input.targetAt !== undefined ? { targetAt: input.targetAt } : {}),
+          ...(input.targetHasTime !== undefined ? { targetHasTime: input.targetHasTime } : {}),
+          ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+        };
+        savedGoals.push(saved);
+        return Promise.resolve({ goal: saved, steps: [], nextStepId: null });
+      },
+    });
+  }
+
+  function showEdited(goal: GoalItem) {
+    cleanup();
+    const detail: GoalDetail = { goal, steps: [], nextStepId: null };
+    const api = makeApi({
+      getGoal: () => Promise.resolve(detail),
+      getActivationPreview: () => Promise.resolve({ goal, steps: [], setup: { ...SETUP } }),
+    });
+    renderWithApi(api, <GoalDetailPage goalId="goal-1" />);
+  }
+
+  it('keeps the entered date when only the time zone changes', async () => {
+    // December 20 in Tokyo with no time: stored as the start of that date in
+    // Tokyo, which is 3 PM UTC on December 19.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2026-12-19T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2026-12-20');
+    expect(fieldValue('Target time')).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // The zone change re-sends the target as the start of December 20 in the
+    // new zone, 8 AM UTC, instead of carrying the Tokyo instant into the new
+    // zone, where it would read as December 19.
+    expect(updates[0]?.timezone).toBe('America/Los_Angeles');
+    expect(updates[0]?.targetAt).toBe('2026-12-20T08:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 \(America\/Los_Angeles\)/)).toBeDefined();
+    expect(screen.queryByText(/December 19, 2026/)).toBeNull();
+  });
+
+  it('keeps a date alone when only the time zone changes to a zone whose clock jumps at midnight (Santiago)', async () => {
+    // September 5, 2027 in Tokyo with no time: stored as the start of that
+    // date in Tokyo, which is 3 PM UTC on September 4.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2027-09-04T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2027-09-05');
+    expect(fieldValue('Target time')).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Santiago' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // Santiago jumps its clock at midnight at the start of September 5, so
+    // that date has no midnight. Its first moment is 1 AM, 4 AM UTC. The
+    // instant before it, 3 AM UTC, still reads as September 4 there.
+    expect(updates[0]?.timezone).toBe('America/Santiago');
+    expect(updates[0]?.targetAt).toBe('2027-09-05T04:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By September 5, 2027 (America/Santiago)')).toBeDefined();
+    expect(screen.getByText(/Target: September 5, 2027 \(America\/Santiago\)/)).toBeDefined();
+    expect(screen.queryByText(/September 4, 2027/)).toBeNull();
+
+    cleanup();
+    renderWithApi(
+      makeApi({}),
+      <GoalEditDialog
+        detail={{ goal: saved, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    expect(fieldValue('Target date')).toBe('2027-09-05');
+    expect(fieldValue('Target time')).toBe('');
+  });
+
+  it('keeps a date alone when only the time zone changes to a zone whose clock jumps at midnight (Havana)', async () => {
+    // March 14, 2027 in Tokyo with no time: stored as the start of that
+    // date in Tokyo, which is 3 PM UTC on March 13.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2027-03-13T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2027-03-14');
+    expect(fieldValue('Target time')).toBe('');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Havana' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // Havana also jumps its clock at midnight, at the start of March 14, so
+    // that date has no midnight either. Its first moment is 1 AM, 5 AM UTC.
+    // The instant before it, 4 AM UTC, still reads as March 13 there.
+    expect(updates[0]?.timezone).toBe('America/Havana');
+    expect(updates[0]?.targetAt).toBe('2027-03-14T05:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By March 14, 2027 (America/Havana)')).toBeDefined();
+    expect(screen.getByText(/Target: March 14, 2027 \(America\/Havana\)/)).toBeDefined();
+    expect(screen.queryByText(/March 13, 2027/)).toBeNull();
+
+    cleanup();
+    renderWithApi(
+      makeApi({}),
+      <GoalEditDialog
+        detail={{ goal: saved, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+    expect(fieldValue('Target date')).toBe('2027-03-14');
+    expect(fieldValue('Target time')).toBe('');
+  });
+
+  it('keeps the entered time when only the time zone changes', async () => {
+    // December 20 at 5 PM in Tokyo is 8 AM UTC that day.
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2026-12-20T08:00:00.000Z',
+      targetHasTime: true,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    expect(fieldValue('Target date')).toBe('2026-12-20');
+    expect(fieldValue('Target time')).toBe('17:00');
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // The target is re-sent as 5 PM on December 20 in the new zone, 1 AM UTC
+    // on December 21, so the wall time the person picked survives the move.
+    expect(updates[0]?.timezone).toBe('America/Los_Angeles');
+    expect(updates[0]?.targetAt).toBe('2026-12-21T01:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(true);
+
+    const saved = savedGoals[0];
+    if (saved === undefined) {
+      throw new Error('The edit form did not save the goal.');
+    }
+    showEdited(saved);
+    expect(await screen.findByText('Review and activate')).toBeDefined();
+    expect(screen.getByText('By December 20, 2026 at 5:00 PM (America/Los_Angeles)')).toBeDefined();
+    expect(screen.getByText(/Target: December 20, 2026 at 5:00 PM \(America\/Los_Angeles\)/)).toBeDefined();
+  });
+
+  it('reads a date entered alongside a new time zone in that zone', async () => {
+    const draft = fundraiserGoal({
+      timezone: 'Asia/Tokyo',
+      targetAt: '2026-12-19T15:00:00.000Z',
+      targetHasTime: false,
+    });
+    const updates: UpdateGoalInput[] = [];
+    const savedGoals: GoalItem[] = [];
+    renderWithApi(
+      makeApplyingApi(draft, updates, savedGoals),
+      <GoalEditDialog
+        detail={{ goal: draft, steps: [], nextStepId: null }}
+        onClose={() => undefined}
+        onSaved={() => undefined}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'America/Los_Angeles' } });
+    fireEvent.change(screen.getByLabelText('Target date'), { target: { value: '2026-12-22' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(updates).toHaveLength(1));
+
+    // The entered date governs, read in the new zone: the start of
+    // December 22 in Los Angeles, 8 AM UTC.
+    expect(updates[0]?.targetAt).toBe('2026-12-22T08:00:00.000Z');
+    expect(updates[0]?.targetHasTime).toBe(false);
   });
 });
