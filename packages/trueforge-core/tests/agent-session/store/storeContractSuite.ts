@@ -103,6 +103,7 @@ function toolCallMemoSnapshot(overrides: Partial<ToolCallMemoSnapshot> = {}): To
     no_progress_nudge_generation: 0,
     policy_blocked_calls_this_turn: 0,
     write_calls_this_turn: 0,
+    granted_read_calls_this_turn: 0,
     successful_writes_this_turn: 0,
     changes_this_turn: 0,
     browser_page_changes_this_turn: 0,

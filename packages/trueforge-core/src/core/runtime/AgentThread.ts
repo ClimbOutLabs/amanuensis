@@ -121,6 +121,7 @@ import {
   IDENTICAL_CALL_STOP_AT,
   IDENTICAL_MOVE_STOP_AT,
   isReadOnlyCall,
+  MAX_GRANTED_READ_CALLS_PER_TURN,
   MAX_TOOL_MARKUP_RETRIES_PER_TURN,
   MAX_WRITE_CALLS_PER_TURN,
   NO_PROGRESS_NUDGE_AT,
@@ -300,8 +301,12 @@ import {
   browserPageSeen,
   changesSeenBy,
   changesState,
+  countsTowardGrantedReadBudget,
   countsTowardWriteCap,
   findUnbackedClaim,
+  GRANTED_READ_CAP_BLOCKED_RESULT,
+  GRANTED_READ_CAP_OWNER_MESSAGE,
+  GRANTED_READ_CAP_STOP_MESSAGE,
   isSandboxFileEditTool,
   OUTSIDE_ACTION_RETRY_RESULT,
   REPEATED_ACTION_OWNER_MESSAGE,
@@ -4167,6 +4172,11 @@ export class AgentThread {
       yield this.generateErrorEvent(WRITE_CAP_STOP_MESSAGE, undefined, 'model_stream_fault');
       return { outcome: 'exit', modelMessageEventId, retryModelMessageEventId: undefined };
     }
+    // The granted-read budget is the same kind of hard stop, with its own message.
+    if (this.toolCallMemo.turn.stoppedForGrantedReadCap) {
+      yield this.generateErrorEvent(GRANTED_READ_CAP_STOP_MESSAGE, undefined, 'model_stream_fault');
+      return { outcome: 'exit', modelMessageEventId, retryModelMessageEventId: undefined };
+    }
 
     // Captured before any preLLM context processor runs (see executeContextProcessors('preLLM')
     // below): ContextCompaction can rewrite `this.context` and drop the exact durable nudge
@@ -5176,7 +5186,9 @@ export class AgentThread {
    * Host-owned per-turn loop guard, run before dispatch, on counts shared by the whole turn. A call
    * whose exact arguments already ran or were refused earlier in the turn is not run again, unless a
    * change has run since. An action outside the sandbox workspace past MAX_WRITE_CALLS_PER_TURN is not
-   * run either (countsTowardWriteCap). Both end the turn after their batch resolves, and the repeat also
+   * run either (countsTowardWriteCap), and a read the owner's connector read grant covers past
+   * MAX_GRANTED_READ_CALLS_PER_TURN is not run either (countsTowardGrantedReadBudget); the two budgets
+   * are separate counts. Both end the turn after their batch resolves, and the repeat also
    * ends it when the same call comes straight after the one before.
    */
   private applyToolCallLoopGuard({
@@ -5190,6 +5202,7 @@ export class AgentThread {
   }): {
     calls: InternalEnrichedToolCall[];
     writeCapHit: boolean;
+    grantedReadCapHit: boolean;
     repeatStop: boolean;
     repeatedCallIds: ReadonlySet<string>;
   } {
@@ -5198,6 +5211,8 @@ export class AgentThread {
     let previous = turn.lastCallSignature;
     let writeCapBlocked = 0;
     let admittedCappedInBatch = 0;
+    let grantedReadCapBlocked = 0;
+    let admittedGrantedReadsInBatch = 0;
     let repeatedBlocked = 0;
     let repeatStop = false;
     const blocked = ({
@@ -5268,20 +5283,37 @@ export class AgentThread {
         }
         admittedCappedInBatch += 1;
       }
+      // Reads the owner's connector read grant covers draw on their own budget instead (see
+      // countsTowardGrantedReadBudget), reserved in the batch the same way, so an aggregation can
+      // run past the write cap without touching it and still stops at its own limit.
+      if (countsTowardGrantedReadBudget(call.tool_info)) {
+        if (turn.grantedReadCallsThisTurn + admittedGrantedReadsInBatch >= MAX_GRANTED_READ_CALLS_PER_TURN) {
+          grantedReadCapBlocked += 1;
+          return blocked({
+            call,
+            message: GRANTED_READ_CAP_BLOCKED_RESULT,
+            ownerMessage: GRANTED_READ_CAP_OWNER_MESSAGE,
+          });
+        }
+        admittedGrantedReadsInBatch += 1;
+      }
       return call;
     });
     turn.lastCallSignature = previous;
     const writeCapHit = writeCapBlocked > 0;
-    if (repeatedBlocked > 0 || writeCapHit) {
+    const grantedReadCapHit = grantedReadCapBlocked > 0;
+    if (repeatedBlocked > 0 || writeCapHit || grantedReadCapHit) {
       this.logger.info('Blocked tool calls in this turn', {
         threadId: this.threadId,
         repeatedBlocked,
         writeCallsThisTurn: turn.writeCallsThisTurn,
         writeCapHit,
+        grantedReadCallsThisTurn: turn.grantedReadCallsThisTurn,
+        grantedReadCapHit,
         repeatStop,
       });
     }
-    return { calls: guarded, writeCapHit, repeatStop, repeatedCallIds };
+    return { calls: guarded, writeCapHit, grantedReadCapHit, repeatStop, repeatedCallIds };
   }
 
   /**
@@ -5621,6 +5653,15 @@ export class AgentThread {
       // still answer with an error. Only a call that never ran (refused, blocked, never sent) is free.
       if (countsTowardCap && toolCallWasAttempted(result.disposition)) {
         nextToolCallMemo.turn.writeCallsThisTurn += 1;
+      }
+      // A granted read counts the same way against its own budget: attempted is enough, because the
+      // connector was reached whether or not the read came back clean.
+      if (
+        toolCall !== undefined &&
+        countsTowardGrantedReadBudget(toolCall.tool_info) &&
+        toolCallWasAttempted(result.disposition)
+      ) {
+        nextToolCallMemo.turn.grantedReadCallsThisTurn += 1;
       }
       if (result.disposition === 'executed_ok' && !result.failure) {
         if (writes) {
@@ -6269,6 +6310,12 @@ export class AgentThread {
       yield this.generateErrorEvent(WRITE_CAP_STOP_MESSAGE, undefined, 'model_stream_fault');
       // Set after the yield: the orchestrator reads it once this thread's terminal event arrives.
       nextToolCallMemo.turn.stoppedForWriteCap = true;
+      return 'exit';
+    }
+    if (loopGuard.grantedReadCapHit) {
+      yield this.generateErrorEvent(GRANTED_READ_CAP_STOP_MESSAGE, undefined, 'model_stream_fault');
+      // Set after the yield: the orchestrator reads it once this thread's terminal event arrives.
+      nextToolCallMemo.turn.stoppedForGrantedReadCap = true;
       return 'exit';
     }
     if (loopGuard.repeatStop) {

@@ -4,6 +4,11 @@ import { join } from 'node:path';
 import { actionIdFor } from '../../../src/core/permissions/approvalTokens';
 import type { AuditRecordInput } from '../../../src/core/permissions/audit';
 import { classifyHostToolCall, classifyTier } from '../../../src/core/permissions/classifier';
+import {
+  CONNECTOR_READ_GRANT_REASON,
+  type ConnectorReadGrantRecord,
+  type ConnectorReadGrantStore,
+} from '../../../src/core/permissions/connectorReadGrants';
 import { FIRST_PARTY_TOOL_REASON, isStandingTrustDecision } from '../../../src/core/permissions/connectorTrust';
 import {
   createSentinelHostContext,
@@ -769,6 +774,237 @@ describe('classifyTier connector tools and standing grants', () => {
 
     expect(decision.reason).toBe(TOOL_GRANT_REASON);
     expect(recorded).toEqual([]);
+  });
+});
+
+/** A connector read grant store the test can record into and revoke from, keyed like the server store. */
+class RevocableReadGrantStore implements ConnectorReadGrantStore {
+  private readonly grants = new Map<string, { connector_binding: string | null; tool_names: Set<string> }>();
+
+  private static id(input: { tenant_id: string; created_by: string; mcp_server_name: string }): string {
+    return JSON.stringify([input.tenant_id, input.created_by, input.mcp_server_name]);
+  }
+
+  hasConnectorReadGrant(key: ToolGrantKey): Promise<boolean> {
+    const grant = this.grants.get(RevocableReadGrantStore.id(key));
+    return Promise.resolve(
+      grant !== undefined && grant.connector_binding === key.connector_binding && grant.tool_names.has(key.tool_name),
+    );
+  }
+
+  recordConnectorReadGrant(record: ConnectorReadGrantRecord): Promise<void> {
+    this.grants.set(RevocableReadGrantStore.id(record), {
+      connector_binding: record.connector_binding,
+      tool_names: new Set(record.tool_names),
+    });
+    return Promise.resolve();
+  }
+
+  revoke(input: { tenant_id: string; created_by: string; mcp_server_name: string }): void {
+    this.grants.delete(RevocableReadGrantStore.id(input));
+  }
+}
+
+describe('classifyTier connector read grants', () => {
+  const openAbsent: SentinelAction['mcp_hints'] = { read_only_hint: true };
+  const openDeclared: SentinelAction['mcp_hints'] = { read_only_hint: true, open_world_hint: true };
+  const grantedTools = ['get_transactions', 'list_accounts'];
+
+  function plaidAction(input?: {
+    tool_name?: string;
+    mcp_grant_binding?: string | null;
+    mcp_hints?: SentinelAction['mcp_hints'];
+    canonical_params?: Record<string, unknown>;
+  }): SentinelAction {
+    return {
+      tool_name: input?.tool_name ?? 'get_transactions',
+      canonical_params: input?.canonical_params ?? { account_id: 'acc-1' },
+      tool_type: 'mcp',
+      mcp_server_name: 'plaid',
+      ...(input?.mcp_grant_binding == null ? {} : { mcp_grant_binding: input.mcp_grant_binding }),
+      mcp_hints: input?.mcp_hints ?? openAbsent,
+    };
+  }
+
+  function readGrantedServices(binding: string | null = null): {
+    services: SentinelServices;
+    grants: RevocableReadGrantStore;
+  } {
+    const grants = new RevocableReadGrantStore();
+    void grants.recordConnectorReadGrant({
+      tenant_id: 't1',
+      created_by: 'u1',
+      mcp_server_name: 'plaid',
+      connector_binding: binding,
+      tool_names: grantedTools,
+    });
+    const services = defaultSentinelServices({ pinned_path: '/usr/bin:/bin' });
+    services.connector_read_grants = grants;
+    return { services, grants };
+  }
+
+  test('an open-world read on an ungranted connector asks, with or without the open-world hint stated', async () => {
+    for (const mcp_hints of [openAbsent, openDeclared]) {
+      const decision = await classifyTier(plaidAction({ mcp_hints }), makeCtx());
+      expect(decision.tier).toBe(3);
+      expect(decision.card).not.toBeNull();
+      expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+    }
+  });
+
+  test('after the owner grant, the same read runs at Tier 1 without a card, and the decision names the grant', async () => {
+    const { services } = readGrantedServices();
+    for (const mcp_hints of [openAbsent, openDeclared]) {
+      const decision = await classifyTier(plaidAction({ mcp_hints }), makeCtx({ services }));
+      expect(decision.tier).toBe(1);
+      expect(decision.reason).toBe(CONNECTOR_READ_GRANT_REASON);
+      expect(decision.reason_detail).toContain('plaid');
+      expect(decision.card).toBeNull();
+      expect(decision.approval_token_id).toBeNull();
+    }
+  });
+
+  test('a grant-covered call counts as standing trust, so its run lands in the activity record', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(plaidAction(), makeCtx({ services }));
+    expect(decision.tier).toBe(1);
+    expect(isStandingTrustDecision(decision)).toBe(true);
+  });
+
+  test('a non-read tool on the granted connector still asks', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(
+      plaidAction({
+        tool_name: 'create_transfer',
+        mcp_hints: { read_only_hint: false, open_world_hint: true },
+        canonical_params: { account_id: 'acc-1', amount: '10' },
+      }),
+      makeCtx({ services }),
+    );
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+  });
+
+  test('a read tool that was not in the granted set still asks', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(plaidAction({ tool_name: 'get_investments' }), makeCtx({ services }));
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+  });
+
+  test('a renamed read tool still asks: the grant names the tools as they were', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(plaidAction({ tool_name: 'fetch_transactions' }), makeCtx({ services }));
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+  });
+
+  test('after revocation, the granted read asks again', async () => {
+    const { services, grants } = readGrantedServices();
+    expect((await classifyTier(plaidAction(), makeCtx({ services }))).tier).toBe(1);
+    grants.revoke({ tenant_id: 't1', created_by: 'u1', mcp_server_name: 'plaid' });
+    const decision = await classifyTier(plaidAction(), makeCtx({ services }));
+    expect(decision.tier).toBe(3);
+    expect(decision.card).not.toBeNull();
+  });
+
+  test('a tool that stops declaring itself read-only falls back to asking while the grant stands', async () => {
+    const { services } = readGrantedServices();
+    for (const mcp_hints of [{ open_world_hint: true }, { read_only_hint: false, open_world_hint: true }]) {
+      const decision = await classifyTier(plaidAction({ mcp_hints }), makeCtx({ services }));
+      expect(decision.tier).toBe(3);
+      expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+    }
+  });
+
+  test('the grant binds to the connector setup it was given for', async () => {
+    const { services } = readGrantedServices('setup-a');
+    const same = await classifyTier(plaidAction({ mcp_grant_binding: 'setup-a' }), makeCtx({ services }));
+    expect(same.tier).toBe(1);
+    expect(same.reason).toBe(CONNECTOR_READ_GRANT_REASON);
+
+    const changed = await classifyTier(plaidAction({ mcp_grant_binding: 'setup-b' }), makeCtx({ services }));
+    expect(changed.tier).toBe(3);
+
+    const unbound = await classifyTier(plaidAction(), makeCtx({ services }));
+    expect(unbound.tier).toBe(3);
+  });
+
+  test('a send on the granted connector still asks, even annotated read-only and named in the grant', async () => {
+    const grants = new RevocableReadGrantStore();
+    void grants.recordConnectorReadGrant({
+      tenant_id: 't1',
+      created_by: 'u1',
+      mcp_server_name: 'plaid',
+      connector_binding: null,
+      tool_names: ['send_email'],
+    });
+    const services = defaultSentinelServices({ pinned_path: '/usr/bin:/bin' });
+    services.connector_read_grants = grants;
+    const decision = await classifyTier(
+      plaidAction({
+        tool_name: 'send_email',
+        canonical_params: { to: 'someone@example.com', subject: 'hi' },
+      }),
+      makeCtx({ services }),
+    );
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+  });
+
+  test('a destructive hint escalates over the read grant', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(
+      plaidAction({ mcp_hints: { read_only_hint: true, destructive_hint: true } }),
+      makeCtx({ services }),
+    );
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).toBe('mcp_destructive_hint');
+  });
+
+  test('a granted read of a sensitive path still asks', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(
+      plaidAction({ canonical_params: { path: '/home/someone/.ssh/id_ed25519' } }),
+      makeCtx({ services }),
+    );
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+  });
+
+  test('a granted read with a path-like argument still asks', async () => {
+    const { services } = readGrantedServices();
+    const decision = await classifyTier(
+      plaidAction({ canonical_params: { path: '/work/notes.md' } }),
+      makeCtx({ services }),
+    );
+    expect(decision.tier).toBe(3);
+    expect(decision.reason).not.toBe(CONNECTOR_READ_GRANT_REASON);
+  });
+
+  test('the grant does not cross connectors or users', async () => {
+    const { services } = readGrantedServices();
+    const otherUser = await classifyTier(plaidAction(), makeCtx({ services, created_by: 'u2' }));
+    expect(otherUser.tier).toBe(3);
+    const otherConnector = await classifyTier({ ...plaidAction(), mcp_server_name: 'tracker' }, makeCtx({ services }));
+    expect(otherConnector.tier).toBe(3);
+  });
+
+  test('classifying a call never records a grant: the model has no path to one', async () => {
+    const grants = new RevocableReadGrantStore();
+    const services = defaultSentinelServices({ pinned_path: '/usr/bin:/bin' });
+    services.connector_read_grants = grants;
+    const decision = await classifyTier(plaidAction(), makeCtx({ services }));
+    expect(decision.tier).toBe(3);
+    expect(
+      await grants.hasConnectorReadGrant({
+        tenant_id: 't1',
+        created_by: 'u1',
+        mcp_server_name: 'plaid',
+        tool_name: 'get_transactions',
+        connector_binding: null,
+      }),
+    ).toBe(false);
   });
 });
 

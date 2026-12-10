@@ -37,6 +37,7 @@ import { SqliteChatImageStore } from '../src/db/sqlite/chat-image-store/SqliteCh
 import { createSqliteDb } from '../src/db/sqlite/client';
 import { SqliteGlobalSettingsStore } from '../src/db/sqlite/global-settings-store/SqliteGlobalSettingsStore';
 import { SqliteGoogleConnectionStore } from '../src/db/sqlite/google-connection-store/SqliteGoogleConnectionStore';
+import { SqliteMcpConnectorReadGrantStore } from '../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpServerStore } from '../src/db/sqlite/mcp-server-store/SqliteMcpServerStore';
 import { SqliteMcpToolGrantStore } from '../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteModelProviderStore } from '../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
@@ -124,6 +125,7 @@ const app = createServerApp({
   agentStore,
   skillStore,
   mcpToolGrantStore: new SqliteMcpToolGrantStore(db),
+  mcpConnectorReadGrantStore: new SqliteMcpConnectorReadGrantStore(db),
   googleConnectionStore: new SqliteGoogleConnectionStore(db),
   personalizationStore: new SqlitePersonalizationStore(db),
   personaStore,

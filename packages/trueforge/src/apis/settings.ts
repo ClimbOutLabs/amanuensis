@@ -12,6 +12,7 @@ import type { McpCatalog } from '../catalog/McpCatalog';
 import type { SkillCatalog } from '../catalog/SkillCatalog';
 import configuration from '../config';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
+import type { IMcpConnectorReadGrantStore } from '../db/mcpConnectorReadGrantStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
 import type { IMcpToolGrantStore } from '../db/mcpToolGrantStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
@@ -50,6 +51,7 @@ export interface SettingsRouterDeps<TTransaction> {
   resolveMcpServerStore: (c: Context) => IMcpServerWithAuthStore<TTransaction>;
   tokenStore: IOAuthTokenStore<TTransaction>;
   toolGrantStore: IMcpToolGrantStore<TTransaction>;
+  connectorReadGrantStore: IMcpConnectorReadGrantStore<TTransaction>;
   resolveSkillStore: ResolveSkillStore<TTransaction>;
   /** The starter skills, taken as shipped when one is added. */
   skillCatalog: Pick<SkillCatalog, 'list'>;
@@ -94,6 +96,7 @@ export function createSettingsRouter<TTransaction>(deps: SettingsRouterDeps<TTra
       resolveMcpServerStore: deps.resolveMcpServerStore,
       tokenStore: deps.tokenStore,
       toolGrantStore: deps.toolGrantStore,
+      connectorReadGrantStore: deps.connectorReadGrantStore,
       withTransaction: deps.withTransaction,
       logger: deps.logger,
       resolveRequestContext: deps.resolveRequestContext,
