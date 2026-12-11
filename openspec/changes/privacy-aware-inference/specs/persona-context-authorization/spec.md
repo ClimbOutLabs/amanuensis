@@ -70,7 +70,12 @@ Each persona's General Memory, Learned Profile and shared-vault authorizations S
 
 ### Requirement: CTX-06 — Vault sharing retained
 
-General cross-persona and topic vault sharing SHALL remain supported, and SHALL NOT be retired or designated experimental. Sharing SHALL remain explicit, scoped, read-only and revocable. New or expanded grants to external personas SHALL require contextual disclosure warnings and explicit confirmation, covering current and future memory contents. Memory access SHALL follow established sharing grants irrespective of the originating conversation's inference classification. Existing explicit sharing grants SHALL be preserved. Aman SHALL NOT introduce per-memory privacy classifications or provenance-based retrieval restrictions.
+General cross-persona and topic vault sharing SHALL remain supported, and SHALL NOT be retired or designated experimental. Sharing SHALL remain explicit, scoped, read-only and revocable. New or expanded grants to external personas SHALL require contextual disclosure warnings and explicit confirmation, covering current and future memory contents. Memory access SHALL follow established sharing grants irrespective of the originating conversation's inference classification. Existing explicit sharing grants SHALL be preserved. A vault grant SHALL cover summaries and derived facts, not raw retained exchanges; raw retained exchanges SHALL be accessible only under PRIV-09 eligibility and scope, regardless of vault grants. Aman SHALL NOT introduce per-memory privacy classifications or provenance-based retrieval restrictions.
+
+#### Scenario: Granted vault containing a raw exchange
+
+- **WHEN** an external persona with a vault grant recalls memories and the vault contains a raw retained exchange
+- **THEN** the exchange is withheld, while summaries and derived facts follow the grant
 
 #### Scenario: Private origin, granted vault
 
