@@ -33,7 +33,7 @@ Requirement IDs trace to the approved SPECs at `75f2da88e`.
 ## Wave 4 — Docs and full verification
 
 - [ ] Update `docs/privacy.md`, `docs/models.mdx`, `docs/model-roles.mdx`, guide topics (personas/memory/privacy/local-model/chats) + coverage if routes added. (root AGENTS.md)
-- [ ] Run focused suites: trueforge unit (touched areas), store sqlite contracts, trueforge-ui touched tests; then `test:trueforge` + `test:trueforge-ui` if time/environment allow, recording actual results.
+- [ ] Run focused suites: trueforge unit (touched areas), store contracts on all three backends (SQLite required; Postgres required or recorded BLOCKED with reason), both production DB migration suites (required or BLOCKED), trueforge-ui touched tests; then `test:trueforge` + `test:trueforge-ui`, recording actual results either way. Optional wording may not swallow a required check (DR-09).
 - [ ] Independent design review (before build) and implementation review (after), fresh qualified sessions, records in `reviews/`.
 - [ ] `verification.md`: exact candidate, requirement-to-evidence map, gaps, residuals, readiness verdict.
 
@@ -48,6 +48,17 @@ Requirement IDs trace to the approved SPECs at `75f2da88e`.
 - [ ] Entry points: shared model-selection helper (session + Telegram), centralized memory-scope construction (HTTP + schedules), voice 422 message passthrough, guarded phone dispatch + binding. Tests: outbound-boundary per entry point with permitted controls. (DR-07)
 - [ ] Restore contract: designation/decision/grant round trips (same vs changed destination, missing model), older-archive fixtures for all new fields, rollback runbook in verification.md. (DR-08)
 - [ ] Banner copy rewrite ("external / not marked private"), InMemory chat-search parity + contract cases on all three stores, explicit zero-call/unchanged-state assertions beside every negative. (DR-09)
+
+## Round-2 recheck corrections (DR-01 to DR-10, candidate 4b1ca9578)
+
+- [ ] Send-time guard wrapper on every `llm()` client (recheck sticky state + actual destination immediately before dispatch, incl. after slot wait/retry) + `authorizeDispatch` inside `askModelOnce`. Barrier tests: reclassify during slot wait for judge/foreground/delegation/compaction. (DR-01, DR-03)
+- [ ] Atomic compare-and-commit: `safeguard_revision` on designation/provider safeguards, `authorization_revision` CAS on persona writes, sharing PUT CAS + atomic rename, classification-bearing grant fingerprints, legacy-grant stamping at first boot, `reconcileDesignations` on PUT/DELETE/boot/import. Tests: concurrent writes, delete/recreate, import revival attempts. (DR-02)
+- [ ] `rawAccessFor` gains chat-search setting input for past-chat delivery; hit titles only when matched-message persona in scope else null. (DR-04)
+- [ ] Delayed-work authority snapshots rechecked at actual send (cascade, nightly gate + visible skip, noticing boundary). (DR-05)
+- [ ] Screen self-authorization token immediately before POST; tool-output screening only non-memory outputs in non-private conversations. Mock-capture zero-byte tests. (DR-06)
+- [ ] Phone: per-reply reclassification, delivery-input guard (owner fork A), actionable refusal preservation. Import: verbatim persona models, no fallback remap (owner fork B). Rollback runbook prohibition (owner fork D). (DR-07, DR-08)
+- [ ] Self-contained design/tasks (no v1 references); explicit cases: card dismissal writes nothing, mixed independent decisions, approve-neither records two denials, unchanged legacy data/grants, local-only examples with current+future and non-retraction notices, assignment-only isolation, read-only sharing enforcement, unchanged sidebar. (DR-09)
+- [ ] Record coordinator checks accurately (strict specs FAIL on pre-existing long-requirement warnings incl. Email; non-strict PASS) — already in design section 13. (DR-10)
 
 ## Stop conditions
 

@@ -24,12 +24,17 @@ Core predicates:
 - `personaContextGate(persona)` → both decisions recorded, else fail (CTX-03).
 - `readPlan({actor, decisions, sharing, foregroundDesignation})` → namespaces,
   `includeRaw`, `includeMainHistory`, and per-source fingerprint validity for
-  granted dispatch (DR-02): a grant confirmed for one destination fingerprint
-  withholds that source when the persona's current model fingerprint differs,
-  until re-confirmed. Legacy vault grants (pre-v2 sharing file, no fingerprint)
-  remain valid per DEC-14 continuity and are documented as such.
-- `rawAccessFor({designation, scopeKind})` — the single raw-delivery decision
-  used by recall, past-chat, import tagging, and nightly tidy (DR-04).
+  granted dispatch (DR-02): a grant fingerprint covers destination (type +
+  base_url + model_id) **and** classification at confirmation time. A grant
+  withholds its source when the grantee persona's current fingerprint
+  (destination + classification) differs, until re-confirmed. Legacy v1
+  sharing-file grants are stamped with current fingerprints at first boot on
+  the new binary, so unchanged-grant continuity holds after upgrade while
+  later destination changes invalidate (DEC-14 preserved, not portable).
+- `rawAccessFor({designation, scopeKind, chatSearchEnabled})` — the single
+  raw-delivery decision used by recall, past-chat, import tagging, and
+  nightly tidy (DR-04). Past-chat delivery additionally requires the search
+  switch on at delivery time.
 - `classifyEntryKind(entry)` — explicit trailer, else legacy rules (section 6).
 
 ## 2. Model designation storage (PRIV-01, PRIV-04, PRIV-07, DR-02)
@@ -40,18 +45,23 @@ destination_fingerprint, designated_private, updated_at)`, PK
 migrations in both DBs. Separate from the manifest so env-managed boot
 rebuilds and manifest replace cannot lose or revive designations.
 
-Invalidation at write time: provider PUT (type/base_url/model-set change) and
-env boot rebuild delete designation rows whose fingerprint no longer matches
-the new manifest, in the same transaction. Classification is then a plain row
-lookup (no lazy writes on read paths).
+Invalidation at write time: one reconciliation function
+(`reconcileDesignations`) runs on provider PUT, provider DELETE (rows for the
+provider are deleted), env boot rebuild, and import upsert: rows whose
+fingerprint no longer matches the resulting manifest are deleted in the same
+transaction, so delete/recreate cannot revive a designation (DR-02).
 
 API: `PUT /api/v1/settings/model-providers/{name}/models/{model_id}/privacy`
-body `{designated_private, confirmed?}`. Server computes the fingerprint.
-Removing a designation, or a provider PUT that would delete designation rows
-for models used by personas, requires the PRIV-04 safeguard: without
-`confirmed`, respond 409 listing each affected persona and its context access
-(General Memory / Learned Profile / shared vaults, with decision states);
-confirmed retries apply the change. Declining changes nothing.
+body `{designated_private, confirmed?, safeguard_revision?}`. Removing a
+designation, or a provider PUT that would delete rows for models used by
+personas, requires the PRIV-04 safeguard as an atomic compare-and-commit:
+without confirmation the server responds 409 listing each affected persona
+and its context access (General Memory / Learned Profile / shared vaults,
+with decision states) plus a `safeguard_revision` hash of the exact affected
+set, destinations, and classifications; the confirmed retry must present that
+revision — any intervening change (model reassignment, destination edit,
+another persona affected) makes it stale and returns a fresh 409.
+Declining writes nothing.
 
 Read path: provider list and `GET /models` flatten expose
 `privacy_designated_private: boolean` per model.
@@ -71,24 +81,27 @@ Full chain: schema, domain type, `normalizePersonaContent`, both stores,
 wire map, frontend parser, UI types (the mail/calendar drop trap in the trace).
 
 Write surface: `PATCH /api/v1/personas/{id}/context-authorization`
-`{general_memory?, learned_profile?, confirmed?}` — partial, one record.
-Granting to a persona whose model is external requires `confirmed: true` and
-stamps `destination_fingerprint` with the persona model's current
-fingerprint; the UI sets `confirmed` only after the CTX-04 disclosure dialog,
-which is bound to the examples response (section 9): the examples endpoint
-returns a short-lived `disclosure_revision` (hash of persona decisions +
-destination fingerprint + example set); a grant PATCH whose
-`disclosure_revision` is stale or mismatched is rejected 409. Denying/revoking
-needs no confirmation. The card approves both at once (CTX-02); the sharing
-panel changes one source against the same record (CTX-05).
+`{general_memory?, learned_profile?, confirmed?, expected_authorization_revision}`
+— partial, one record. Persona rows gain `authorization_revision` (integer,
+incremented on every decision or model change). Granting to a persona whose
+model is external requires `confirmed: true`, the current
+`expected_authorization_revision`, and a `disclosure_revision` from the
+examples endpoint binding persona, source, destination fingerprint including
+classification, decision states, and example set (section 9); the server
+stamps `destination_fingerprint` (destination + classification) at commit.
+Stale or mismatched → 409, nothing written. Denying/revoking needs no
+confirmation (revision CAS still applies). The card approves both at once
+(CTX-02); the sharing panel changes one source against the same record (CTX-05).
 
 Vault sharing file v2: `{version:2, revision:n, shares, grant_fingerprints}`.
-GET returns the revision. PUT requires `expected_revision` (stale → 409) and,
-for any newly added grant to an external persona, `confirmed: true` plus the
-disclosure revision for that persona/vault; the server stamps the grantee's
-current fingerprint per namespace. Legacy v1 grants keep validity with no
-fingerprint (DEC-14). Every writer goes through the server endpoint — there is
-no direct-file writer in product code besides this API.
+GET returns the revision (and fingerprints). PUT requires
+`expected_revision` and, for any newly added grant to an external persona,
+`confirmed: true` plus matching disclosure revisions; the server stamps the
+grantee's current fingerprint (destination + classification) per namespace.
+Writes are atomic tmp-file-plus-rename under the revision check, replacing
+the plain file replacement (DR-02). First boot on the new binary stamps
+legacy v1 grants with current fingerprints (section 1). Every writer goes
+through the server endpoint.
 
 ## 4. Conversation privacy storage (PRIV-02, PRIV-08, DR-08)
 
@@ -111,26 +124,35 @@ the turn then refuses — binding runs before the CTX-03 eligibility refusal.
 4. `llm()` backstop: role `chat` + designated private → bind before build;
    private conversation + external designation → visible refusal.
 5. Session creation with designated private initial model binds at create.
-6. Phone (DR-07): call sessions bind the same way in the answerer path —
-   designated-private default model binds on first answer; private session +
-   external default model refuses to answer. Phone keeps main-assistant
-   scope: no persona, memory, or LP context enters the call path (asserted by
-   construction test). The feature is preserved with guarded dispatch; no
-   silent exception is carved out.
+6. Phone (DR-07, owner decision A): call sessions bind the same way in the
+   answerer path — designated-private default model binds on first answer;
+   private session + external default model refuses to answer, and the
+   refusal is preserved as an actionable failure (call log/activity), not
+   collapsed to a generic answer. The actual answerer model is reclassified
+   on every reply. Delivery-derived input (linked reminder/schedule text and
+   chat links) enters the call prompt only when the originating schedule is
+   not persona-bound or the call model is designated private; otherwise the
+   linked text is withheld and the call still answers (owner-approved
+   guard). Phone otherwise keeps main-assistant scope: no persona, memory,
+   or LP context enters the call path (asserted by construction test).
 
-Import/export (DR-08): `is_private` preserved on import (visible behavior);
-older archives without it upgrade to false (fixture test). Designation rows
-export/import with model providers: imported only when the fingerprint
-matches the imported destination (same-destination round trip); changed
-destinations start external. Persona decisions and grants import as recorded;
-fingerprint mismatches after importer model remapping withhold granted
-dispatch until re-confirmed (section 1), and an unavailable persona model
-still refuses visibly with no substitution (PRIV-06) — the importer's
-existing fallback remap, where it applies, therefore cannot silently widen a
-grant. Binary-only rollback across these columns is prohibited: verification
-records the runbook (restore the pre-upgrade backup, or remain on the new
-binary); an enforcement flag row set by migration lets the new binary detect
-a half-restored database.
+Import/export (DR-08, owner decisions B and D): `is_private` preserved on
+import (visible behavior); older archives without it upgrade to false
+(fixture test). Designation rows export/import with model providers,
+reconciled through the same write-time function (section 2): imported only
+when the fingerprint matches the imported destination (same-destination
+round trip); changed destinations start external. The importer's silent
+fallback remap for persona models is removed (owner decision B): persona
+model names import verbatim; an unavailable archived model refuses visibly
+(PRIV-06) until explicit safeguarded reassignment in settings — no
+substitute recipient ever receives persona-owned data by import. Persona
+decisions and grants import as recorded; fingerprint mismatches withhold
+granted dispatch until re-confirmed (section 1). Rollback (owner decision D):
+binary-only rollback over upgraded data is prohibited — rollback is
+forward-fix, or restore the pre-upgrade backup and re-import newer data
+through the protected importer; verification records the runbook. An
+enforcement flag row set by migration lets the new binary detect a
+half-restored database and refuse protected inference until consistent.
 
 ## 5. Turn gate, resolvers, delayed work (CTX-03, PRIV-02/03/06/07, LP-02, DR-01/05/07)
 
@@ -161,6 +183,21 @@ event (DR-01/DR-03). PRIV-06 is exercised by new tests per entry path
 (conflicting session selection, unavailable persona model, Telegram,
 schedule, phone).
 
+Send-time guard (DR-01/DR-03): every client returned by the host `llm()`
+resolver is wrapped in a privacy guard (outside the usage recorder) that,
+immediately before each dispatch — including after any model-slot wait and
+on retry — re-reads current sticky session privacy and reclassifies the
+client's actual model destination/fingerprint. Ineligible → refuse that
+dispatch with a visible error (chat/delegation) or the typed skip signal
+(compaction processor converts it to its skipped event). No client hot-swap:
+refusal, not substitution. One-shot helpers get the same final check:
+`askModelOnce` invokes a caller-supplied `authorizeDispatch` callback
+immediately before constructing/calling the client (judge: persona-model
+designation + sticky state; cascade: source-turn authority, section 5
+delayed work; noticing: construction-boundary assertion, no callback).
+Barrier tests reclassify between assembly and send for judge, foreground,
+delegation, and compaction.
+
 Unavailable-capability surfacing: deterministic post-pass lines (one per
 omitted capability; plain words + next step), including memory saving when
 no eligible summarization rung remains.
@@ -172,12 +209,15 @@ Delayed/background work carries its originating authority (DR-05):
   turn snapshot; each rung is classification-checked for private sources.
   Persona turns create no learning member at all (LP-02), so delayed drain
   processing cannot relabel persona input as main-assistant learning.
-- Nightly tidy runs per vault with the vault owner's scope: for a persona
-  vault the read plan uses that persona's decisions (own vault always serves
-  tidy; General Memory/LP are not tidy inputs), and `includeRaw` follows the
-  actually chosen rung's designation — an external rung tidies summaries
-  only, with an audit line when raw entries were excluded. Shared-vault tidy
-  uses main-assistant scope.
+- Nightly tidy runs per vault with the vault owner's scope and model gate:
+  tidy is unattended persona-bound work for a persona vault (OD-2), so its
+  model rung must be the persona's model, a designated-private model, or an
+  external rung receiving summaries-only input (`includeRaw` follows the
+  actually chosen rung's designation; raw entries excluded for an external
+  rung, with audit/activity lines naming the skip). General Memory/LP are
+  not tidy inputs. No eligible rung → vault skipped visibly (audit +
+  nightly report), deterministic work elsewhere continues. Shared-vault
+  tidy uses main-assistant scope. Manual tidy takes the same path.
 - Noticing: boundary documented and tested — judge inputs are watcher event
   facts only (no conversation, memory, or profile text by construction);
   no behavior change.
@@ -203,29 +243,37 @@ trailer, so kind survives round trips (DR-04); legacy exports without it fall
 through the same classification. Recall filtering happens at scan time,
 before ranking and before the screen sidecar.
 
-Final-send revalidation (CTX-04, DR-03): the memory capability caches
-structured items (namespace + kind per item, pages with vault identity).
-`processPreLLM` re-reads decisions, fingerprints, and the sharing file every
-iteration and filters/reformats when the allowed set shrank; the synchronous
-ephemeral hook splices the current block. LP uses the same pattern: a
-host preLLM guard refreshes a mutable visibility holder from the persona
-record each iteration (decision + fingerprint), and the personalization
-instruction builder reads the holder at request build. Build task verifies
-builders run per request; if they do not, the guard refuses the turn visibly
-when LP was revoked mid-turn rather than sending it (fail visible, never
-fail silent). Conversation history already exchanged in the thread is not
-host-added context: it stays governed by PRIV-02 recipient binding and the
-shared-history product rule, while all host-added gated context (memory
-block, LP section, tracked-items block) is removable at final send. This
-boundary is stated for recheck rather than assumed.
+Final-send revalidation (CTX-04, DR-03, owner decision C): the memory
+capability caches structured items (namespace + kind per item, pages with
+vault identity). `processPreLLM` re-reads decisions, fingerprints, and the
+sharing file every iteration and filters/reformats when the allowed set
+shrank; the synchronous ephemeral hook splices the current block. LP uses
+the same pattern: a host preLLM guard refreshes a mutable visibility holder
+from the persona record each iteration (decision + fingerprint), and the
+personalization instruction builder reads the holder at request build.
+Build task verifies builders run per request; if they do not, the guard
+refuses the turn visibly when LP was revoked mid-turn rather than sending
+it (fail visible, never fail silent). The send-time guard (section 5) is the
+last check for every dispatch. History boundary (adopted, owner decision C):
+host-added gated context (memory block, LP section, tracked-items block) is
+removable at final send; conversation history already exchanged in the
+thread — including tool results and replies from earlier turns — is not
+host-added context and stays governed by PRIV-02 recipient binding and the
+shared-history product rule, consistent with DEC-17's rejection of
+provenance-based filtering. Revocation never deletes stored copies and
+never rewrites exchanged history.
 
-Screen sidecar (DR-06, INV-05): screening runs only on payloads already
-eligible for the recipient — memory items after raw/namespace filtering;
-tool outputs only when the conversation is not private. Private-conversation
-payloads are never sent to the screen. Redirects are errors
-(`redirect: 'error'`), never followed with payload. Purpose, destination
-(operator-configured URL), and authorization (operator configuration) are
-documented in `docs/privacy.md`.
+Screen sidecar (DR-06, INV-05): the screen has its own authorization check
+immediately before each POST, not just foreground eligibility. Memory
+screening receives the recall's eligibility token (allowed item ids +
+read-plan revision); if the plan changed since recall, screening is skipped
+for those items (nothing is sent). Raw-flagged items are filtered before
+screening and are never sent. Tool-output screening applies only to
+non-memory tool outputs in non-private conversations; memory-tool outputs
+are covered by recall screening. Private-conversation payloads are never
+sent. Redirects are errors (`redirect: 'error'`), never followed with
+payload. Purpose, destination (operator-configured URL), and authorization
+(operator configuration) are documented in `docs/privacy.md`.
 
 ## 7. Learned Profile (LP-01..05)
 
@@ -244,9 +292,12 @@ handler re-reads the search switch and rechecks designation and scope on
 every call. Scope per read plan (own, vault-granted, main only under GM
 grant or main actor), per message. Store filter gains `includeMainAssistant`
 (core input + PG/SQLite/InMemory queries, contract cases for all three).
-Hit metadata is scoped too: `title` is returned only when the matched
-message's persona is within the recipient's scope (or actor is main);
-otherwise title is null and the UI shows date/snippet only. Sidebar path
+Hit metadata is scoped too (DR-04): `title` is returned only when the matched
+message's persona is within the recipient's scope (own turns, main-assistant
+turns under a General Memory grant, vault-granted personas) or the actor is
+the main assistant; in all other cases title is null — the chat-wide title's
+origin cannot be established from the matched message alone, so it fails
+closed — and the UI shows date/snippet only. Sidebar path
 unchanged and regression-tested. Sub-agents have no tool; delegation under a
 private conversation is omitted unless eligible (section 5), closing the
 private-helper relay path together with the per-call recheck.
@@ -275,16 +326,18 @@ PRIV-01 General Memory/Learned Profile notice for external main models.
 
 ## 11. UI (CTX-02, CTX-04, CTX-05)
 
-Unchanged from v1, plus: dialogs display the affected scope from the server
-409 payloads (designation removal, stale revision), and every grant dialog
-shows the exact model/destination being confirmed (DR-02). Ripple text uses
-section 10 wording.
+Dialogs display the affected scope from the server 409 payloads
+(designation removal, stale revision), and every grant dialog shows the exact
+model/destination being confirmed (DR-02). Ripple text uses section 10 wording.
 
 ## 12. Migration and rollback
 
-As v1, plus: designation deletion is part of provider/boot writes (section 2);
-sharing file v1→v2 upgrade on first write (legacy grants keep validity);
-rollback runbook per section 4 (no binary-only rollback over protected data).
+Both-dialect migrations (section 4/12 of the change record): designation
+table; persona `context_authorization` + `authorization_revision` columns;
+session `is_private`; enforcement flag row. Designation deletion is part of
+provider/boot/import writes (section 2); sharing file v1→v2 upgrade stamps
+legacy grants at first boot. Rollback per owner decision D (section 4): no
+binary-only rollback over upgraded data.
 
 ## 13. Verification (DR-09)
 
@@ -294,11 +347,45 @@ negative, A→B→A designation, stale-confirmation replay, two-persona
 reclassification pause, actor-switch delayed learning, nightly external-rung
 raw exclusion, screen mock-destination capture, phone guard, import
 round-trips (same/changed destination, older archive), store contracts on
-all three backends, and both production DB migration suites. Coordinator
-checks from the design review are recorded in
-`reviews/design-review-coordinator-checks.txt` (strict spec validation fails
-only on pre-existing long-requirement warnings, including the approved
-Email SPEC; non-strict passes).
+all three backends, and both production DB migration suites (required, or
+recorded BLOCKED — never silently skipped).
+
+Coordinator check record (DR-10 correction, `reviews/`): on candidate
+`4b1ca9578` — `openspec list --specs` exit 0 PASS; `openspec validate --specs`
+exit 0 (4 passed); `openspec validate --specs --strict` exit 1 FAIL because
+strict mode promotes long-requirement warnings to failures, including on the
+pre-existing approved Email SPEC (no privacy-spec errors beyond the same
+warnings); `openspec validate privacy-aware-inference-implementation
+--type change --strict` exit 0 PASS (`skip_specs` honored). The strict
+failure is a tool-policy mismatch with GOV-05 (warning-only above 700 words),
+recorded here rather than relabeled; non-strict validation is the recorded
+pass evidence.
+
+## Owner design decisions 2026-12-11
+
+- Fork 1 (DEC-13): remove Token Factory routing application from the turn
+  path in this change; provider, metering, and config remain for separate
+  removal.
+- Fork 2 (OD-5 legacy): middle path, fail closed where uncertain — see
+  section 6 classification. Existing data is preserved; private access to
+  ambiguous legacy notes is preserved; external recipients never receive
+  ambiguous legacy entries.
+- Fork 3 (CTX-04 mid-turn): memory per-iteration revalidation now; LP
+  per-iteration attempt via prefetched state, with a documented deviation
+  and follow-up task if the instruction-builder architecture blocks it.
+- Fork A (DR-07 phone): guard delivery-derived input — linked
+  reminder/schedule text enters a call only when the schedule is not
+  persona-bound or the call model is designated private; otherwise withheld,
+  call still answers (section 4).
+- Fork B (DR-08 import): no silent persona-model fallback remap on import;
+  archived model preserved verbatim, unavailable models refuse visibly until
+  explicit safeguarded reassignment (section 4).
+- Fork C (DR-03 history): host-added gated context is removable at final
+  send; already-exchanged history stays governed by PRIV-02 binding,
+  consistent with DEC-17 (section 6).
+- Fork D (DR-08 rollback): binary-only rollback over upgraded data is
+  prohibited; forward-fix or pre-upgrade backup plus protected re-import
+  (sections 4, 12).
 
 ## 14. Risks and residuals
 
@@ -331,3 +418,16 @@ Email SPEC; non-strict passes).
 - DR-08 → restore contract and rollback runbook (sections 4, 12).
 - DR-09 → copy rewrite, InMemory parity, explicit observable-case matrix
   (sections 10, 13; tasks.md).
+
+Round-2 recheck of `4b1ca9578` (HOLD, all PARTLY CLOSED) is dispositioned by
+the v3 corrections above: send-time guard + `authorizeDispatch` (DR-01/03),
+atomic compare-and-commit with classification-bearing fingerprints and
+all-writer reconciliation (DR-02), structured final-send filtering with the
+adopted history boundary (DR-03, owner fork C), per-delivery raw decision
+with settings input, scoped titles, import kind tagging (DR-04), authority
+snapshots rechecked at delayed sends plus nightly gate/visible skip (DR-05),
+screen self-authorization with eligibility token (DR-06), phone guard and
+entry-point parity (DR-07, owner fork A), verbatim import preservation and
+rollback prohibition (DR-08, owner forks B/D), self-contained artifacts with
+required-or-blocked DB suites (DR-09), and the corrected check record
+(DR-10, section 13).
