@@ -1,6 +1,6 @@
 ## Spec
 
-<!-- Nontrivial changes require a spec. Link the approved OpenSpec change/spec or the existing spec on the Spec line below (see specs/README.md). No spec, no merge. -->
+<!-- Nontrivial changes require a spec. Native OpenSpec work links its approved openspec change/spec; legacy work links its specs/ file; scaffolding links its owner directive (see specs/README.md). No linked canonical record, no merge. -->
 
 - Spec:
 - [ ] This change is trivial (typo, formatting, or other change too small for a spec)
@@ -20,10 +20,12 @@
 <!-- Independent review under GOV-09 for material changes. Record the real run identity, not the prompt claim. -->
 
 - Base / candidate revision:
+- Author agent, provider, and model (authorized):
 - Reviewer agent, provider, and model (verify from session export):
+- Sanitized identity and evidence record (session reference and verdict location; no raw transcript):
 - Findings and dispositions:
-- Product-risk or privacy approval, if applicable (owner and revision):
-- Evidence limits or skipped checks:
+- Reserved owner decision under GOV-02, if triggered (owner, decision reference, and revision):
+- Evidence limits, failed or blocked checks:
 
 ## Testing
 

@@ -16,30 +16,32 @@ Never downgrade to avoid review. Existing product governance and CI gates remain
 
 Use the native OpenSpec change directory; do not maintain a second task registry. For a material mission, record these fields in the existing artifacts, not necessarily as new files for every task:
 
-| Artifact | Content |
-|---|---|
-| `proposal.md` | Problem, outcomes, non-goals, owner decisions, applicable authority, risk, permitted scope, accepted residual risks, requirement references and approval identity/revision. |
-| `specs/<capability>/spec.md` | Native OpenSpec delta and observable scenarios. Stable identifiers. Product behavior, not design. |
-| `design.md` | Relevant code and seams, alternatives, design choices/rationale, migration and rollback, expected evidence, risks, affected contracts. |
-| `tasks.md` | Ordered work units, requirement IDs, dependencies, allowed write scope, verification and stop conditions. |
-| `reviews/` | Cold review records, stable findings, dispositions and recheck evidence. |
-| `verification.md` | Exact candidate, actual check results, requirement coverage, gaps, remaining risk and readiness. |
+| Artifact                     | Content                                                                                                                                                                     |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `proposal.md`                | Problem, outcomes, non-goals, owner decisions, applicable authority, risk, permitted scope, accepted residual risks, requirement references and approval identity/revision. |
+| `specs/<capability>/spec.md` | Native OpenSpec delta and observable scenarios. Stable identifiers. Product behavior, not design.                                                                           |
+| `design.md`                  | Relevant code and seams, alternatives, design choices/rationale, migration and rollback, expected evidence, risks, affected contracts.                                      |
+| `tasks.md`                   | Ordered work units, requirement IDs, dependencies, allowed write scope, verification and stop conditions.                                                                   |
+| `reviews/`                   | Cold review records, stable findings, dispositions and recheck evidence.                                                                                                    |
+| `verification.md`            | Exact candidate, actual check results, requirement coverage, gaps, remaining risk and readiness.                                                                            |
 
 Do not duplicate the approved SPEC or governing documents in each packet; link them. Mark proposed governing amendments as proposed. Record owner approvals against exact revision/tree or artifact digest. A changed artifact or governing decision invalidates affected approvals; a different candidate requires verification of what changed. Distinguish evidence-only commits from code/spec changes; never certify a different tree without examining the delta.
 
 ## 3. Lifecycle and gates
 
-| Stage | Actor | Entry and exit |
-|---|---|---|
-| Discover | Product specialist / investigator | Read authority and relevant legacy evidence. Exit with explicit outcome, conflicts and proposed change. |
-| Spec review | Fresh read-only reviewer(s) | Pin candidate; validate syntax; check intent, interactions, guarantees and observable properties. Exit with dispositions and explicit owner approval of material intent. |
-| Design | Architect | Approved change only. Compare minimal alternatives; map impacted surfaces; plan tests, migrations, integration, and recovery. |
-| Design review | Fresh reviewer | Test design against approved requirements and affected contracts; check feasibility, complexity, negative cases and scope. Approve only under delegated authority; escalate material decisions. |
-| Build | Implementation agent | Approved specification and sufficiently reviewed design/tasks; work only within authorized scope. Test at each independently verifiable checkpoint. |
-| Verify | Fresh implementation reviewer | Inspect actual diff and execute relevant tests against exact candidate. Independently check every applicable requirement and invariant, including negative paths. |
-| Accept/archive | Maintainer | Required evidence, no unresolved blockers, existing CI and owner decision satisfied. Publish baseline via native OpenSpec lifecycle; retain change rationale and review trail. |
+| Stage          | Actor                             | Entry and exit                                                                                                                                                                                  |
+| -------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Discover       | Product specialist / investigator | Read authority and relevant legacy evidence. Exit with explicit outcome, conflicts and proposed change.                                                                                         |
+| Spec review    | Fresh read-only reviewer(s)       | Pin candidate; validate syntax; check intent, interactions, guarantees and observable properties. Exit with dispositions and explicit owner approval of material intent.                        |
+| Design         | Architect                         | Approved change only. Compare minimal alternatives; map impacted surfaces; plan tests, migrations, integration, and recovery.                                                                   |
+| Design review  | Fresh reviewer                    | Test design against approved requirements and affected contracts; check feasibility, complexity, negative cases and scope. Approve only under delegated authority; escalate material decisions. |
+| Build          | Implementation agent              | Approved specification and sufficiently reviewed design/tasks; work only within authorized scope. Test at each independently verifiable checkpoint.                                             |
+| Verify         | Fresh implementation reviewer     | Inspect actual diff and execute relevant tests against exact candidate. Independently check every applicable requirement and invariant, including negative paths.                               |
+| Accept/archive | Maintainer                        | Required evidence, no unresolved blockers, existing CI and owner decision satisfied. Publish baseline via native OpenSpec lifecycle; retain change rationale and review trail.                  |
 
 Small/standard routes may combine artifacts and stages when permitted by governance, not skip necessary approval or evidence. Critical work uses independent reviews at each material gate. Do not treat validator PASS as product approval. Only the owner/authorized existing policy can accept risk or authorize merge, publication or deployment.
+
+Reserved decisions under GOV-02 stay with the owner at every gate: material product requirements, material architectural decisions, decisions outside delegated authority, and any change to `INVARIANTS.md` or to the tests that verify an invariant. Independent design or implementation review never substitutes for that approval. When a reserved decision is triggered, record the exact owner authorization, its revision, and the decision reference in the proposal or governing decision record before proceeding. Routine reversible engineering tactics inside approved boundaries need no added approval.
 
 ## 4. Work packets and consultation
 
@@ -65,6 +67,8 @@ Use a fresh context and same immutable candidate. Give reviewers governing sourc
 
 Authors and independent reviewers must use different model providers. Choose an approved model explicitly for each run and record it; do not rely on a role's pinned model alone. After any consequential run, verify provider, model, and agent identity from the session export, not from the prompt or the agent's claim. If the export shows a different provider, model, or agent than authorized, treat the run as unqualified and repeat it.
 
+For each consequential candidate, keep a sanitized identity and evidence record linked from the change or pull request. It records the exact candidate revision, the authorized agent and model for the author and for each reviewer, the export-verified agent, provider, and model for each run, the session reference, and the verdict location. Publish no raw transcript, credential, or private data. Absent or mismatched identity evidence invalidates that review gate; the run must be repeated in a qualified session.
+
 Return:
 
 ```text
@@ -87,12 +91,25 @@ Readiness record: exact base/candidate, approved spec, actual write scope, requi
 
 ## 7. Qualified invocation
 
-OpenCode root and scoped instructions, role selection, skills, and edit-denial were qualified in Phase 0 on a disposable synthetic fixture. Use explicit agent invocation for consequential work, for example `opencode run --standalone --agent spec-reviewer --model <provider/model> "<packet>"`, in a fresh session. Headless slash commands remain unqualified: a slash string sent through headless run was treated as a plain prompt and did not switch agents, so do not rely on it to create an independent review. The `review-spec` command file is a thin interactive adapter only; launch it in a fresh interactive context.
+The only qualified static reviewer posture is: a fresh session, explicit agent and model selection, headless and non-interactive execution, no auto-approval, no shell approval, no inherited author conclusions, and provider, model, and agent identity verified from the session export. Interactive execution and auto-approved execution are outside the qualified posture, including use of the `review-spec` adapter in an interactive context. Headless slash commands remain unqualified: a slash string sent through headless run was treated as a plain prompt and did not switch agents, so do not rely on it to create an independent review.
 
-Agent permission declarations are not an operating-system security boundary. The reviewer profile removes write tools and leaves shell in ask mode, which auto-rejects in non-interactive runs, but only host-enforced read-only storage, credentials withheld from the session, and verified unchanged hashes prove a reviewer did not write. Do not launch a reviewer with live private data, secrets, or unrelated home files accessible.
+Use explicit invocation for consequential static review, for example `opencode run --agent spec-reviewer --model <provider/model> "<packet>"`, with no auto-approval flag. The server that executes tools must see the candidate through host-enforced read-only access, with a separate writable scratch folder and no unrelated private data or credentials in scope. An existing mechanism that provides this on the current host is Bubblewrap: bind the candidate read-only, bind only the scratch folder writable, hide the home folder behind a temporary folder, and bind only the OpenCode configuration, cache, and data that the inference server itself needs. That profile was proven on a disposable fixture with the tool server inside the same mount: a willing builder's write tool failed on the read-only-bound sentinel, its shell write failed with a read-only file system error, and a scratch write succeeded, with the sentinel hash unchanged. An ordinary worktree or a plain archive copy without such a mount is isolation, not host-enforced read-only access, and must not be described as enforced.
+
+Agent permission declarations are not an operating-system security boundary. The reviewer profile removes write tools and leaves shell in ask mode, which auto-rejects only when nobody can answer in a non-interactive run. Verified unchanged hashes show that a file did not change; they do not by themselves prove the host denied a write. Do not launch a reviewer with live private data, secrets, or unrelated home files accessible.
+
+## 8. Independent validation route
+
+Static review alone does not execute OpenSpec validation or tests, because shell is not approved in the qualified posture. Use reviewer-controlled coordinator execution for those checks:
+
+1. The reviewer selects each check and records the exact command, working folder, candidate revision, synthetic or mock inputs, and what result would count as pass, fail, or inconclusive. The reviewer may request more checks when the returned evidence is not enough.
+2. A coordinator acts only as a mechanical executor. The coordinator runs the selected command verbatim against the pinned candidate, with the candidate kept read-only and a separate writable scratch folder, no live data or unrelated credentials, and no external destination beyond the approved inference and check needs.
+3. The coordinator returns the complete command, environment and tool versions, start and finish, full output, exit status, scratch effects, and candidate hash before and after. Nothing is summarised away. A check that fails is a failed check; a check that cannot run is blocked; a check whose output cannot decide the question is inconclusive.
+4. The reviewer judges the returned evidence and labels each check as directly performed or coordinator-executed. Coordinator execution is never described as direct reviewer execution, and author assertions are not a substitute for the returned output.
+
+This route was demonstrated on a disposable fixture and on repository validation: a passing check and a failing formatting check were both returned with full output and exit status against a pinned revision. If no executor or isolated scratch is available for a required check, mark that gate blocked instead of approving shell access as a workaround. Dedicated architect and implementation-reviewer role files stay deferred only while a named, qualified actor can take each mandatory design and verification gate before that gate is used.
 
 Muse-native skill discovery remains unqualified. The impact-review skill under `.opencode/skills/` is discovered by OpenCode; an agent outside OpenCode must read that file, this workflow, and the role body explicitly. Never assume a skill, role, or `@file` reference loads portably without a fresh qualification for that backend.
 
-## 8. Learn from completion
+## 9. Learn from completion
 
 Record risk route, owner interventions/attention, agent runs and cost if available, lead time to verified readiness, review findings by stage, rework, known escapes/rollbacks, and harness/context failures. Mark unknowns honestly. Capture recurring root causes as a proposed update to the canonical owner: global/scoped rule, skill, approved decision, spec, test or harness. Do not create a separate knowledge file for an existing fact. Add new primitives only when their measurable utility warrants their maintenance cost.
