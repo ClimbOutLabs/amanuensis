@@ -49,7 +49,7 @@ Enabling or re-enabling Learned Profile access for an external persona, and incl
 
 ### Requirement: LP-05 — Continuity reconciled
 
-Historical Learned Profile contents and all data SHALL be preserved. Previously implicit persona access to the Learned Profile SHALL NOT be preserved; the persona-context-authorization capability SHALL replace it under DEC-16. No Learned Profile content SHALL be deleted or reclassified by adoption of this capability. Aman SHALL NOT introduce per-entry privacy classifications, sensitivity classifiers, periodic consent renewals or repeated inference approvals for the Learned Profile.
+Historical Learned Profile contents and all data SHALL be preserved. Previously implicit persona access to the Learned Profile SHALL NOT be preserved; the persona-context-authorization capability SHALL replace it under proposed DEC-16. No Learned Profile content SHALL be deleted or reclassified by adoption of this capability. Aman SHALL NOT introduce per-entry privacy classifications, sensitivity classifiers, periodic consent renewals or repeated inference approvals for the Learned Profile.
 
 #### Scenario: Existing persona at adoption
 

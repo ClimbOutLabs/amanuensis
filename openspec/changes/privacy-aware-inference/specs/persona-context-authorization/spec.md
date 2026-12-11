@@ -42,7 +42,7 @@ If either decision is unconfigured, persona inference SHALL fail before any cont
 
 The card SHALL identify the persona's inference model and its privacy classification. For an external persona, granting either source SHALL first present actual examples of information that may become accessible, retrieved and displayed locally only, and SHALL state that the authorization covers current and future contents and that examples are not exhaustive. Revocation SHALL be frictionless and SHALL require no confirmation, while stating that it prevents future access and cannot retract previous disclosures.
 
-Revocation takes effect for future retrieval and dispatch. Queued, scheduled, retrying, or resumed work SHALL recheck the current authorization at dispatch; a revoked source SHALL NOT be newly dispatched. Content already sent is not retracted.
+Revocation takes effect for future retrieval and dispatch. Every later retrieval or dispatch SHALL read the current authorization, including prompts not yet sent, queued or assembled work, and context the host injects automatically into later turns. Queued, scheduled, retrying, or resumed work SHALL recheck the current authorization at dispatch; a revoked source SHALL NOT be newly dispatched. Content already sent is not retracted, and stored memories or copies are not deleted by revocation.
 
 #### Scenario: Revoke
 
@@ -53,6 +53,11 @@ Revocation takes effect for future retrieval and dispatch. Queued, scheduled, re
 
 - **WHEN** a task holding a since-revoked source is about to dispatch
 - **THEN** the revoked source is withheld at dispatch and the task proceeds without it or fails visibly
+
+#### Scenario: Automatic injection after revocation
+
+- **WHEN** the host would inject a revoked source into a later turn
+- **THEN** the source is withheld
 
 ### Requirement: CTX-05 — One authoritative authorization
 

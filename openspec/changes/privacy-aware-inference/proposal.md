@@ -103,9 +103,11 @@ Replace the Persona bullet and add after Model role:
 
 ### DECISIONS.md
 
-Status: DEC-13 to DEC-18 are proposed decision amendments in this change. They are not recorded as approved in `openspec/DECISIONS.md` at this revision, and no approval is claimed here. Owner approval is required before any of them takes effect. If approved, add DEC-15, DEC-16, DEC-17 and DEC-18:
+Status: DEC-13 to DEC-18 are proposed decision amendments in this change. They are not recorded as approved in `openspec/DECISIONS.md` at this revision, and no approval is claimed here. Owner approval is required before any of them takes effect. DEC-13 and DEC-14 are drafted here from the traceability below so that OD-1 is decidable as written; amend them freely. If approved, add DEC-13 to DEC-18:
 
 ```markdown
+- DEC-13 Token Factory is retired as a supported inference routing path. It is not a privacy boundary, and no requirement depends on it; any routing or fallback that remains until its removal is evaluated under PRIV-07. Removal is separate reviewed engineering work.
+- DEC-14 Existing configurations continue on adoption of a new SPEC: models, personas, roles, conversations, memories, data and explicit sharing grants retain their established functionality, status and access, with no reconfirmation for unchanged settings and nothing retrospectively deleted, reclassified or restricted, except where an approved SPEC expressly provides otherwise.
 - DEC-15 Privacy-aware inference, Learned Profile sharing and Persona Context Authorization are as specified in their proposed SPECs. Model privacy is by user declaration, conversation privacy is one-way, auxiliary inference including subagents is covered, and persona models are exclusive to persona settings.
 - DEC-16 Explicit persona context authorization is a security-related exception to DEC-14. Previously implicit persona access to General Memory and the Learned Profile is not grandfathered, for new or existing personas. Each authorization has one authoritative source of truth. Existing persona configurations, memories and other data are preserved, and no data deletion is authorized.
 - DEC-17 General cross-persona and topic vault sharing are retained as supported capabilities. Rationale: preserving valuable functionality and user autonomy through explicit authorization, without introducing unnecessary information-flow tracking. Sharing remains explicit, scoped, read-only and revocable, under one authoritative authorization state, with disclosure safeguards for new or expanded grants to external personas. Memory access follows established grants irrespective of the originating conversation's inference classification. Private historical conversation content remains independently protected. Existing explicit sharing grants are preserved under DEC-14; the DEC-16 exception for General Memory and the Learned Profile is unchanged.
@@ -136,12 +138,18 @@ designated scoped and revocable under INV-15 on approval.
 
 - Private conversations pause when no eligible private model exists,
   rather than degrading silently. Accepted for non-downgradeability.
-- Specification A is 970 words after a GOV-04 and GOV-05 conciseness
-  review, down from 1,171. Repetition between PRIV-03 and PRIV-07,
-  duplicated governing definitions, and verbose scenarios were
-  removed; no requirement, guarantee, trade-off or scenario outcome
-  was removed. It still exceeds the 400-word target and the 700-word
-  warning threshold. The remaining length is essential complexity:
+- Specification A is 1,023 words at this revision. A GOV-04 and
+  GOV-05 conciseness review brought it from 1,171 to 970 words:
+  repetition between PRIV-03 and PRIV-07, duplicated governing
+  definitions, and verbose scenarios were removed, and no
+  requirement, guarantee, trade-off or scenario outcome was removed.
+  Routine clarifications since then added observable scenarios and
+  exception wording, bringing it to 1,023. It still exceeds the
+  400-word target and the 700-word warning threshold. Persona
+  Context Authorization is 813 words and exceeds the same threshold
+  for the same reason: six interlocking requirements share one
+  authoritative authorization state, and each requires its own
+  observable scenario. The remaining length is essential complexity:
   nine independently testable guarantees share one set of
   classification definitions and one enforcement rule, and each
   requires its own observable scenario. Splitting, for example
