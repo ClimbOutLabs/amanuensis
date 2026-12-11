@@ -37,6 +37,18 @@ Requirement IDs trace to the approved SPECs at `75f2da88e`.
 - [ ] Independent design review (before build) and implementation review (after), fresh qualified sessions, records in `reviews/`.
 - [ ] `verification.md`: exact candidate, requirement-to-evidence map, gaps, residuals, readiness verdict.
 
+## Design-review corrections (DR-01 to DR-09, candidate bfe8ca820)
+
+- [ ] Bind-first gate order + judge eligibility + prep-time main binding; compaction per-iteration eligibility callback in core. Tests: paused-before-judge (judge mock zero calls), first private turn with external helpers omitted, mid-turn reclassification barrier cases. (DR-01)
+- [ ] Destination-bound confirmations: disclosure revisions, sharing-file v2 revision + grant fingerprints, decision fingerprint stamps, write-time designation deletion, server enforcement on persona PATCH/PUT, sharing PUT, designation endpoint, provider PUT/boot. Tests: stale-confirmation replay, intervening-change 409s, A→B→A stays external, direct-API bypass attempts write nothing. (DR-02)
+- [ ] Structured memory cache + LP holder/guard per-iteration filtering; verify instruction builders run per request (fallback: visible refusal). Tests: synthetic markers across tool loop, queued/retry/resume, delegation spawn after revocation. (DR-03)
+- [ ] Single rawAccessFor across recall/past-chat/nightly/import; `memory_kind` export/import round trip; scoped hit titles; per-call switch+designation recheck. Tests: settings-off, mixed-persona title null, private-summary positive control, sidebar unchanged. (DR-04)
+- [ ] Cascade authority context for retain/title/profile ( incl. standalone learning call); nightly per-vault scope with rung-based raw exclusion + audit line; noticing boundary test. Tests: actor-switch/restart/reclassification delayed cases, eligible main learning still works. (DR-05)
+- [ ] Screen policy: private-conversation and raw payloads never sent, redirects error, INV-05 docs entry. Tests: mock screen destination captures zero denied/revoked/private markers; eligible screening still works. (DR-06)
+- [ ] Entry points: shared model-selection helper (session + Telegram), centralized memory-scope construction (HTTP + schedules), voice 422 message passthrough, guarded phone dispatch + binding. Tests: outbound-boundary per entry point with permitted controls. (DR-07)
+- [ ] Restore contract: designation/decision/grant round trips (same vs changed destination, missing model), older-archive fixtures for all new fields, rollback runbook in verification.md. (DR-08)
+- [ ] Banner copy rewrite ("external / not marked private"), InMemory chat-search parity + contract cases on all three stores, explicit zero-call/unchanged-state assertions beside every negative. (DR-09)
+
 ## Stop conditions
 
 - Any wave needing a product-intent change, invariant change, or approved
