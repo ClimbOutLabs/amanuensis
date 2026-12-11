@@ -26,9 +26,15 @@ These definitions have their only home here.
 - Fact: derived knowledge about an entity, derived from memories.
   Aman may create and maintain facts. No other fact source is approved.
 - Persona: a separation of persistent memory and knowledge for one aspect of the user's life.
-  Conversation history remains shared when the user switches personas.
+  Conversation history remains shared when the user switches personas, except that a private conversation never moves to external inference.
 - Agent: a model instance that works under defined responsibilities and constraints.
 - Model role: the assignment of a model to one system function.
+- Private model: a model the user has explicitly designated as private. The designation is the user's declaration, not a verified guarantee. A local endpoint alone does not establish private inference.
+- External model: any model not designated private. Information a user intentionally makes available to external inference is not thereby public.
+- Private conversation: a conversation whose privacy was established before its first private inference request. It cannot later be downgraded.
+- Learned Profile: the main assistant's accumulated understanding of the user. The main assistant maintains it. Personas never contribute to it and receive it only by explicit grant.
+- General Memory: the main assistant's memory vault. A persona receives access only by explicit user decision, never automatically.
+- Vault sharing: an explicit, scoped, read-only and revocable grant for one persona to read another vault, including topic vaults.
 
 ## Product commitment
 
