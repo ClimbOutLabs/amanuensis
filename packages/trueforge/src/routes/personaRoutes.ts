@@ -4,6 +4,7 @@ import {
   CreatePersonaRequestSchema,
   DeletePersonaResponseSchema,
   GetPersonaContextResponseSchema,
+  GetPersonaDisclosureExamplesResponseSchema,
   GetPersonaResponseSchema,
   GetSessionPersonaResponseSchema,
   ListPersonaActivationsResponseSchema,
@@ -136,6 +137,26 @@ export const updatePersonaContextAuthorizationRoute = createRoute({
       content: { 'application/json': { schema: RequestErrorResponseSchema } },
       description: 'Granting a source to an external persona needs the disclosure confirmation first.',
     },
+    ...protectedResponses,
+  },
+});
+
+export const getPersonaDisclosureExamplesRoute = createRoute({
+  method: 'get',
+  path: '/{persona_id}/context-disclosure-examples',
+  tags: [OpenApiTag.PERSONAS],
+  summary: 'Recent examples for the context-access card',
+  description:
+    'Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).',
+  'x-fern-sdk-group-name': ['personas'],
+  'x-fern-sdk-method-name': 'get_disclosure_examples',
+  request: { params: PersonaIdParamsSchema },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: GetPersonaDisclosureExamplesResponseSchema } },
+      description: 'Disclosure examples and revision.',
+    },
+    ...notFoundResponse,
     ...protectedResponses,
   },
 });

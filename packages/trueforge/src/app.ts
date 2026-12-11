@@ -1365,6 +1365,8 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       createPersonasRouter({
         personaStore: deps.personaStore,
         modelPrivacyStore: deps.modelPrivacyStore,
+        personalizationStore: deps.personalizationStore,
+        logger: deps.logger,
         resolveModelProviderStore: deps.resolveModelProviderStore,
         resolveRequestContext,
         knowledgeDir: configuration.PERSONA_KNOWLEDGE_DIR,
