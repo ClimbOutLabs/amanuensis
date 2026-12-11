@@ -369,13 +369,18 @@ never followed with payload. Purpose, destination (operator-configured
 URL), payload classes, and authorization (operator configuration for
 eligible summary-class memory items only) are documented in
 `docs/privacy.md`, with mock-capture tests on all three paths plus eligible
-controls. At the POST boundary, verify the exact summary's non-private
-origin using host-recorded provenance independent of editable vault text:
-the session marker only locates the origin session, and the host session
-record's privacy state decides. If that evidence is missing or disagrees
-with the marker, skip screening and send nothing. The boundary protects
-against accidental or stale-authority sends, which is the INV-05 purpose
-here; the user's own files being editable never substitutes for the record.
+controls. Origin is established host-side at retain time: the session
+marker is written by the host from the turn's own session context, never
+from model or user text. At the POST boundary, verify the exact summary's
+non-private origin against that host-recorded association: resolve the
+marker to the host session record and let the record's privacy state
+decide. If the record is missing, private, or disagrees, skip screening
+and send nothing. The vault files are the owner's own data on the owner's
+own disk: forging the marker requires the owner to edit their own vault,
+which is intentional disclosure to the owner's own configured destination,
+not a boundary crossing by the host. The boundary's purpose (INV-05) is
+preventing accidental or stale-authority sends by the host; it does not
+attempt to distinguish the owner from themselves.
 
 ## 7. Learned Profile (LP-01..05)
 
