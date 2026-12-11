@@ -60,6 +60,16 @@ Requirement IDs trace to the approved SPECs at `75f2da88e`.
 - [ ] Self-contained design/tasks (no v1 references); explicit cases: card dismissal writes nothing, mixed independent decisions, approve-neither records two denials, unchanged legacy data/grants, local-only examples with current+future and non-retraction notices, assignment-only isolation, read-only sharing enforcement, unchanged sidebar. (DR-09)
 - [ ] Record coordinator checks accurately (strict specs FAIL on pre-existing long-requirement warnings incl. Email; non-strict PASS) — already in design section 13. (DR-10)
 
+## Round-3 recheck corrections (DR-01 to DR-08, candidate 94d19ba37)
+
+- [ ] Dispatch-guard contract: actor + gate + authorized role + fingerprints + assembly token checked at every send; eligibility applies before next send. Barrier tests incl. reassignment, second worker, resumed turn. (DR-01/03)
+- [ ] Serialized disclosure write coordinator (persona/sharing/designation/provider PUT+DELETE/import) with per-store CAS; per-recipient grant validity (aux = private-only for granted context). Tests: concurrent revoke/write, two-persona reclassification, aux destination mismatch. (DR-02)
+- [ ] Titles omitted for all persona past-chat recipients; origin-scoped snippets + per-delivery raw rule incl. replay. (DR-04)
+- [ ] Delayed snapshots carry session/source identity + authority, re-read at send; nightly persona tidy bound to persona's configured model or private rung, visible skip, no external summaries rung for persona vaults. (DR-05, fork F)
+- [ ] Screen: operator-configured destination authorized for summary-class only; eligibility token revalidated pre-POST; origin-session private check; unknown-origin items not screened; private/raw never sent. Mock captures on memory + tool-output paths with allowed controls. (DR-06, fork E)
+- [ ] Phone guard at prompt construction over all copies with schedule-persona authority in delivery payload (missing = withhold); per-reply guard. (DR-07, fork A)
+- [ ] Recovery completion marker (DB + vault files + counts) gating protected inference; fresh-instance restore path; interrupted/overlapping restore tests. (DR-08)
+
 ## Stop conditions
 
 - Any wave needing a product-intent change, invariant change, or approved
