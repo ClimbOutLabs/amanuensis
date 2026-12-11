@@ -216,7 +216,7 @@ export async function memoryReadPlanForActor(input: {
     grantValidity = Object.fromEntries(
       Object.entries(stamps).map(([namespace, fingerprint]) => [
         namespace,
-        classified !== undefined && fingerprint === classified.class_fingerprint,
+        classified?.class_fingerprint === fingerprint,
       ]),
     );
   }

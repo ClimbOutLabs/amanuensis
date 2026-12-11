@@ -4,9 +4,11 @@ import { createLogger } from 'winston';
 import { TENANT_ID } from '../../../src/apis/sessions';
 import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
 import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
+import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
 import { SqliteSessionStore } from '../../../src/db/sqlite/session-store/SqliteSessionStore';
 import { createKnowledgeRelevanceJudge } from '../../../src/personaKnowledge/knowledgeRelevanceJudge';
 import { resolveTurnInternalSources } from '../../../src/runtime/turnInternalSources';
@@ -45,6 +47,29 @@ async function judgeModelFor(personaModel: string) {
   if (record === undefined) {
     throw new Error('test session s1 was never created');
   }
+  // The CTX-03 gate reads the persona's recorded choices, so the fixture persona has both denied.
+  const personaStore = new SqlitePersonaStore(db);
+  await personaStore.createPersona({
+    tenant_id: TENANT_ID,
+    created_by: STANDALONE_REQUEST_CONTEXT.subject.id,
+    id: 'persona-1',
+    display_name: 'Judge Tester',
+    aliases: [],
+    instructions: 'Answer briefly.',
+    model_name: personaModel,
+    updated_by: STANDALONE_REQUEST_CONTEXT.subject.id,
+  });
+  await personaStore.updatePersonaContextAuthorization({
+    tenant_id: TENANT_ID,
+    created_by: STANDALONE_REQUEST_CONTEXT.subject.id,
+    id: 'persona-1',
+    updated_by: STANDALONE_REQUEST_CONTEXT.subject.id,
+    authorization: {
+      general_memory: { status: 'denied', destination_fingerprint: null },
+      learned_profile: { status: 'denied', destination_fingerprint: null },
+    },
+    expected_authorization_revision: 0,
+  });
   await resolveTurnInternalSources({
     session: new SessionHandle<SessionCustom, TurnCustom>({ store: sessionStore, session: record }),
     previousTurnId: undefined,
@@ -56,6 +81,11 @@ async function judgeModelFor(personaModel: string) {
     tokenFactoryBudget: uncappedTokenFactoryBudget,
     modelUsage: discardedModelUsage,
     logger: createLogger({ silent: true }),
+    privacy: {
+      personaStore,
+      sessionStore,
+      modelPrivacyStore: new ModelPrivacyStore(db),
+    },
   });
   await db.destroy();
   return judgeFactory.mock.calls[0]?.[0].modelName;

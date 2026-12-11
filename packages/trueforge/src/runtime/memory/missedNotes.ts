@@ -84,7 +84,14 @@ export async function sortMissedNotes({
   const reported = mode === 'report' ? await readReportedNoteIds(vaultDir) : new Set<string>();
   const { note_tries: tries } = await readNightlyState(vaultDir);
   const missed = entries
-    .filter(entry => includeRaw === true || entry.kind === 'summary')
+    // Assistant-reply notes are settled locally without the model, so they pass the
+    // raw filter: nothing about them reaches the sorter model either way (OD-5).
+    .filter(
+      entry =>
+        includeRaw === true ||
+        entry.kind === 'summary' ||
+        noteOriginOf(noteOf({ entry, today }).metadata).kind === 'assistant_reply',
+    )
     .filter(entry => {
       const day = NOTE_FILE_DAY.exec(entry.file)?.[1];
       return (

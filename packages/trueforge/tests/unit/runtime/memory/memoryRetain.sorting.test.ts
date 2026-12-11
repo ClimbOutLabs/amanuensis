@@ -103,7 +103,7 @@ function summarizeContext(model: Model, globalSettingsStore = inMemoryGlobalSett
 
 async function openClient(): Promise<{ client: MarkdownMemoryClient; vaultDir: string }> {
   const baseDir = await mkdtemp(path.join(tmpdir(), 'retain-sort-'));
-  const client = new MarkdownMemoryClient({ baseDir, namespace: 'vault' });
+  const client = new MarkdownMemoryClient({ baseDir, namespace: 'vault', includeRaw: true });
   return { client, vaultDir: client.pagesWriteDir() };
 }
 
@@ -516,6 +516,8 @@ describe('sorting after a save', () => {
       },
       similarPages: undefined,
       countFailedNight: true,
+      // A chat saved in full is a raw entry; this sorter stands for a designated-private rung.
+      includeRaw: true,
     });
 
     expect(result).toEqual({ asked: 1, sorted: 1, reasons: [] });

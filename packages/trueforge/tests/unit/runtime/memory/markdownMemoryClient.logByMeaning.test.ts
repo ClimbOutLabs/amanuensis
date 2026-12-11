@@ -37,6 +37,7 @@ async function open({ model, notes }: { model: HandChosenModel; notes: KitNote[]
     baseDir: path.dirname(vaultDir),
     namespace: path.basename(vaultDir),
     embeddings: () => embeddings,
+    includeRaw: true,
   });
   return { vaultDir, ids, client };
 }
@@ -172,7 +173,11 @@ describe('the daily log, searched by meaning', () => {
       expect(await recallTexts({ client, query: byMeaning })).toEqual([]);
       expect(await recallTexts({ client, query: byWords })).not.toContain('Remember topic2 plumber');
       const textsByWords = await recallTexts({
-        client: new MarkdownMemoryClient({ baseDir: path.dirname(vaultDir), namespace: path.basename(vaultDir) }),
+        client: new MarkdownMemoryClient({
+          baseDir: path.dirname(vaultDir),
+          namespace: path.basename(vaultDir),
+          includeRaw: true,
+        }),
         query: byWords,
       });
       expect(textsByWords).not.toContain('Remember topic2 plumber');

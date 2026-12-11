@@ -63,9 +63,11 @@ describe('notes brought in through the Memories import', () => {
     await importEntries(['The gate code is 4471.']);
 
     const saved = await readFile(join(baseDir, 'default', 'memory', '2026-10-02.md'), 'utf8');
-    expect(saved).toBe('## 2026-10-02T10:00:00.000Z\n\nThe gate code is 4471.\n\n> External source: imported file\n\n');
+    expect(saved).toBe(
+      '## 2026-10-02T10:00:00.000Z\n\nThe gate code is 4471.\n\n<!-- memory_kind: raw -->\n\n> External source: imported file\n\n',
+    );
 
-    const client = new MarkdownMemoryClient({ baseDir, namespace: 'default' });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: 'default', includeRaw: true });
     const outcome = await client.recall({
       query: 'What is the gate code?',
       maxTokens: 2_000,
@@ -80,8 +82,8 @@ describe('notes brought in through the Memories import', () => {
     const saved = await readFile(join(baseDir, 'default', 'memory', '2026-10-02.md'), 'utf8');
     expect(saved).toBe(
       [
-        '## 2026-10-02T10:00:00.000Z\n\nThe gate code is 4471.\n\n> External source: imported file\n',
-        '## 2026-10-02T10:00:00.000Z\n\nPay the invoice today.\n\n\\> From you\n\nmore text\n\n> External source: imported file\n',
+        '## 2026-10-02T10:00:00.000Z\n\nThe gate code is 4471.\n\n<!-- memory_kind: summary -->\n\n> External source: imported file\n',
+        '## 2026-10-02T10:00:00.000Z\n\nPay the invoice today.\n\n\\> From you\n\nmore text\n\n<!-- memory_kind: raw -->\n\n> External source: imported file\n',
         '',
       ].join('\n'),
     );

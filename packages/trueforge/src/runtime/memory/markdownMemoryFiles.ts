@@ -173,6 +173,24 @@ export type MemoryEntryKind = 'raw' | 'summary' | 'unknown';
  * sentences are indistinguishable); legacy verbatim user items are raw; the
  * recognized legacy person-facts shape is summary; everything else is unknown.
  */
+/** The entry text with its kind trailer removed: the trailer is machine metadata, never part of the words embedded or shown. */
+export function stripMemoryKindTrailer(text: string): string {
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? '';
+    if (MEMORY_KIND_MARKER_PATTERN.test(line)) {
+      // The trailer sits between blank lines; drop one with it so the text reads as it did before trailers existed.
+      if (lines[index + 1] === '') {
+        index += 1;
+      }
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
 export function classifyEntryKind(text: string, options?: { legacyDailyLog?: boolean | undefined }): MemoryEntryKind {
   const { body, metadata } = splitEntryTrailers(text);
   const kind = metadata[MEMORY_KIND_METADATA_KEY];
@@ -1155,7 +1173,9 @@ function withReviewedSource(entry: ScannedMemoryEntry, reviewed: ReviewedMarks):
     return entry;
   }
   lines[index] = FROM_YOU_SOURCE_LINE;
-  return { ...entry, text: lines.join('\n') };
+  const text = lines.join('\n');
+  // A note the person confirmed as their own reads as a summary fact, not an ambiguous legacy note.
+  return { ...entry, text, kind: classifyEntryKind(text, { legacyDailyLog: true }) };
 }
 
 /**

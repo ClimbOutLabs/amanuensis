@@ -95,7 +95,7 @@ function parseDisclosureExamples(data: unknown): PersonaDisclosureExamples {
   ) {
     throw new Error('The disclosure examples response was invalid.');
   }
-  const sharedVaults = examples.shared_vaults.flatMap(entry => {
+  const sharedVaults = examples.shared_vaults.flatMap((entry: unknown) => {
     if (typeof entry !== 'object' || entry === null) {
       return [];
     }
@@ -244,10 +244,18 @@ export function createPersonaApi(fetcher: typeof fetch): PersonaApi {
       const body: Record<string, unknown> = {
         expected_authorization_revision: input.expected_authorization_revision,
       };
-      if (input.general_memory !== undefined) body.general_memory = input.general_memory;
-      if (input.learned_profile !== undefined) body.learned_profile = input.learned_profile;
-      if (input.confirmed !== undefined) body.confirmed = input.confirmed;
-      if (input.disclosure_revision !== undefined) body.disclosure_revision = input.disclosure_revision;
+      if (input.general_memory !== undefined) {
+        body.general_memory = input.general_memory;
+      }
+      if (input.learned_profile !== undefined) {
+        body.learned_profile = input.learned_profile;
+      }
+      if (input.confirmed !== undefined) {
+        body.confirmed = input.confirmed;
+      }
+      if (input.disclosure_revision !== undefined) {
+        body.disclosure_revision = input.disclosure_revision;
+      }
       return parsePersona(await readData(await fetcher(url, jsonInit('PATCH', body))));
     },
     async deletePersona(id: string) {

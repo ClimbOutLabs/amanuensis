@@ -235,8 +235,7 @@ const PersonaContextCard: FC<{
   useEffect(() => {
     setGeneralOn(recorded.general_memory.status === 'granted');
     setLearnedOn(recorded.learned_profile.status === 'granted');
-    // recorded is derived from persona; the revision is the change signal.
-  }, [revision]);
+  }, [revision, recorded.general_memory.status, recorded.learned_profile.status]);
 
   const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
   const bothDecided =

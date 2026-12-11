@@ -741,20 +741,24 @@ describe('model providers and the name that come over', () => {
     }
   });
 
-  it('moves a persona whose model did not come over to a model that is here', async () => {
+  it('keeps a persona on its archived model when that model did not come over, and says so', async () => {
     const { source, archive } = await seededArchive();
     const target = await makeInstance('target-persona-switch');
     try {
       const withOpenAi = await withProviders(archive, [openAiEntry]);
       const result = await runDataImport(importDeps(target), importRequest(withOpenAi));
 
+      // Owner decision B: no substitute model is assigned; the archived name stays verbatim.
       const personas = await target.stores.personaStore.listPersonas({ tenant_id: TENANT, created_by: 'bob' });
-      expect(personas.map(persona => persona.model_name)).toEqual(['openai/gpt-test', 'openai/gpt-test']);
+      expect(personas.map(persona => persona.model_name)).toEqual([
+        'test-provider/test-model',
+        'test-provider/test-model',
+      ]);
       expect(result.summary).toContain(
-        'Researcher was set to a model that is not on this Aman, so it now uses openai/gpt-test.',
+        "Researcher's model (test-provider/test-model) is not on this Aman. Researcher keeps that setting and cannot answer until you point it at a model here in persona settings.",
       );
       expect(result.summary).toContain(
-        'Chef was set to a model that is not on this Aman, so it now uses openai/gpt-test.',
+        "Chef's model (test-provider/test-model) is not on this Aman. Chef keeps that setting and cannot answer until you point it at a model here in persona settings.",
       );
     } finally {
       await source.close();

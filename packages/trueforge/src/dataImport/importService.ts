@@ -152,9 +152,9 @@ import { writePersonaKnowledge, type KnowledgeEmbedder } from './knowledgeImport
 import { countingLeftOut, isRecord, type LeftOutCounts } from './lenient';
 import {
   planModelProviderImport,
-  planPersonaModelSwitches,
+  planUnavailablePersonaModels,
   type ModelProviderImportPlan,
-  type PersonaModelSwitch,
+  type UnavailablePersonaModel,
 } from './modelProviderImport';
 import { upgradeArchivedPersonaAuthorization } from './personaAuthorizationUpgrade';
 import { repairPersonaNames } from './personaNames';
@@ -1108,8 +1108,8 @@ interface ModelProviderSummary {
   sectionPresent: boolean;
   /** Provider setups in the export that were not written because this instance's providers are managed elsewhere. */
   notWrittenManaged: number;
-  /** Personas moved to a model that is here because their own did not come over. */
-  personaSwitches: readonly PersonaModelSwitch[];
+  /** Personas whose archived model is not here; they keep that model name verbatim (owner decision B). */
+  unavailablePersonaModels: readonly UnavailablePersonaModel[];
 }
 
 function buildSummary({
@@ -1238,14 +1238,14 @@ function buildSummary({
       'Model settings are not in this export, because it was made by an older Aman. Add your model in Settings under Models.',
     );
   }
-  for (const personaSwitch of modelProviders.personaSwitches.slice(0, PERSONA_CHANGES_SHOWN)) {
+  for (const unavailable of modelProviders.unavailablePersonaModels.slice(0, PERSONA_CHANGES_SHOWN)) {
     notes.push(
-      `${personaSwitch.personaName} was set to a model that is not on this Aman, so it now uses ${personaSwitch.modelName}.`,
+      `${unavailable.personaName}'s model (${unavailable.modelName}) is not on this Aman. ${unavailable.personaName} keeps that setting and cannot answer until you point it at a model here in persona settings.`,
     );
   }
-  if (modelProviders.personaSwitches.length > PERSONA_CHANGES_SHOWN) {
+  if (modelProviders.unavailablePersonaModels.length > PERSONA_CHANGES_SHOWN) {
     notes.push(
-      `And ${String(modelProviders.personaSwitches.length - PERSONA_CHANGES_SHOWN)} more personas were moved to a model that is here.`,
+      `And ${String(modelProviders.unavailablePersonaModels.length - PERSONA_CHANGES_SHOWN)} more personas have a model that is not on this Aman.`,
     );
   }
   notes.push('Not brought over: connector sign-ins and your own skills.\n    Sign in to your connectors again.');
@@ -1777,25 +1777,25 @@ async function importArchive<TTransaction>(
       .find(value => value !== undefined && value !== '') ?? null;
   const providerSummaryOf = (
     plan: ModelProviderImportPlan,
-    personaSwitches: PersonaModelSwitch[],
+    unavailablePersonaModels: UnavailablePersonaModel[],
   ): ModelProviderSummary => ({
     restored: plan.writes.length,
     needsKeyNames: plan.writes.filter(write => write.needsKey).map(write => write.name),
     sectionPresent: contents.modelProvidersSectionPresent,
     notWrittenManaged: deps.modelProviderStore.managedElsewhere ? modelProviders.length : 0,
-    personaSwitches,
+    unavailablePersonaModels,
   });
   if (lock === undefined) {
     const existingProviders = await deps.modelProviderStore.listProviders({ tenant_id: tenantId });
-    const currentDefault = await deps.globalSettingsStore.getSetting({ key: DEFAULT_CHAT_MODEL_SETTING_KEY });
-    const importedDefault = settings.instance.find(setting => setting.key === DEFAULT_CHAT_MODEL_SETTING_KEY)?.value;
     const plan = planModelProviderImport({
       imported: modelProviders,
       existing: existingProviders,
-      defaultModel: currentDefault?.value ?? importedDefault,
       managedElsewhere: deps.modelProviderStore.managedElsewhere,
     });
-    const personaSwitches = planPersonaModelSwitches({ personas: personas.map(entry => entry.persona), plan });
+    const unavailablePersonaModels = planUnavailablePersonaModels({
+      personas: personas.map(entry => entry.persona),
+      plan,
+    });
     const result: Omit<ImportDataResult, 'summary'> = {
       chats: sessions.ids.length,
       memories: memoryCount,
@@ -1823,7 +1823,7 @@ async function importArchive<TTransaction>(
         trimmedSpaces,
         callYouName,
         nameNotIncluded: callYouName === null,
-        modelProviders: providerSummaryOf(plan, personaSwitches),
+        modelProviders: providerSummaryOf(plan, unavailablePersonaModels),
         dryRun: true,
       }),
     };
@@ -1909,7 +1909,7 @@ async function importArchive<TTransaction>(
       needsKeyNames: [],
       sectionPresent: contents.modelProvidersSectionPresent,
       notWrittenManaged: 0,
-      personaSwitches: [],
+      unavailablePersonaModels: [],
     };
     await lock.pauseRenewal();
     await deps.withTransaction(async tx => {
@@ -2071,11 +2071,9 @@ async function importArchive<TTransaction>(
       // Provider setups land with the settings, so a persona's model can be
       // checked against what is actually here before the commit.
       const existingProviders = await deps.modelProviderStore.listProviders({ tenant_id: tenantId }, tx);
-      const defaultModel = await deps.globalSettingsStore.getSetting({ key: DEFAULT_CHAT_MODEL_SETTING_KEY }, tx);
       const providerPlan = planModelProviderImport({
         imported: modelProviders,
         existing: existingProviders,
-        defaultModel: defaultModel?.value,
         managedElsewhere: deps.modelProviderStore.managedElsewhere,
       });
       for (const write of providerPlan.writes) {
@@ -2084,31 +2082,13 @@ async function importArchive<TTransaction>(
           tx,
         );
       }
-      const personaSwitches = planPersonaModelSwitches({
+      // Personas keep their archived model verbatim, even when it is not here (owner decision B):
+      // no substitute recipient ever receives persona data by import.
+      const unavailablePersonaModels = planUnavailablePersonaModels({
         personas: personas.map(entry => entry.persona),
         plan: providerPlan,
       });
-      const personaById = new Map(personas.map(entry => [entry.persona.id, entry.persona]));
-      for (const personaSwitch of personaSwitches) {
-        const persona = personaById.get(personaSwitch.personaId);
-        if (persona === undefined) {
-          continue;
-        }
-        await deps.personaStore.updatePersona(
-          {
-            tenant_id: tenantId,
-            created_by: subjectId,
-            id: persona.id,
-            display_name: persona.display_name,
-            aliases: persona.aliases,
-            instructions: persona.instructions,
-            model_name: personaSwitch.modelName,
-            updated_by: subjectId,
-          },
-          tx,
-        );
-      }
-      modelProviderSummary = providerSummaryOf(providerPlan, personaSwitches);
+      modelProviderSummary = providerSummaryOf(providerPlan, unavailablePersonaModels);
 
       for (const entry of sessions.entries()) {
         for (const activation of entry.persona_activations) {

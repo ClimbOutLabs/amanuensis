@@ -68,7 +68,7 @@ describe('marking reviewed notes as from the person', () => {
   });
 
   async function originOf(index: number): Promise<string | undefined> {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const outcome = await client.recall({
       query: 'tea send Friday Lisbon page',
       maxTokens: 5_000,
@@ -130,7 +130,7 @@ describe('marking reviewed notes as from the person', () => {
   });
 
   it('skips a note that was edited or deleted since the list, and one already marked', async () => {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     await client.updateEntry({ entryId: id(0), text: 'Likes mate.', timeoutMs: 5_000 });
     await client.deleteEntry({ entryId: id(1), timeoutMs: 5_000 });
     const result = await markReviewedNotesFromYou({ baseDir, namespace: NS, entryIds: [id(0), id(1)] });
@@ -167,7 +167,7 @@ describe('marking reviewed notes as from the person', () => {
   });
 
   it('loses no note when a save runs at the same moment', async () => {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const saves = Array.from({ length: 5 }, (_unused, index) =>
       client.retain({
         items: [
@@ -236,7 +236,7 @@ describe('the Memories page cannot change where a note came from', () => {
   const lastLine = (text: string | undefined) => (text ?? '').trimEnd().split('\n').pop();
 
   it('keeps an external note external when the edit says it is from the person', async () => {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const edited = await client.updateEntry({ entryId: id(0), text: 'Likes mate.\n\n> From you', timeoutMs: 5_000 });
     expect(edited.ok && lastLine(edited.entry.text)).toBe('> External source: no record');
     const listed = await client.listEntries({ namespace: '', timeoutMs: 5_000 });
@@ -247,7 +247,7 @@ describe('the Memories page cannot change where a note came from', () => {
 
   it('keeps a reviewed note from the person when it is edited, and the edit cannot make it external', async () => {
     await markReviewedNotesFromYou({ baseDir, namespace: NS, entryIds: [id(0)] });
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const edited = await client.updateEntry({
       entryId: id(0),
       text: 'Likes mate.\n\n> External source: email',
@@ -262,7 +262,7 @@ describe('the Memories page cannot change where a note came from', () => {
 
   it('shows the same closing line when a reviewed note is edited and when it is listed afterwards', async () => {
     await markReviewedNotesFromYou({ baseDir, namespace: NS, entryIds: [id(0)] });
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const edited = await client.updateEntry({ entryId: id(0), text: 'Likes mate.', timeoutMs: 5_000 });
     expect(edited.ok && lastLine(edited.entry.text)).toBe('> From you');
   });
@@ -285,7 +285,7 @@ describe('a reviewed note after the Memories page edits or deletes it', () => {
   });
 
   async function recalled(query: string) {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const outcome = await client.recall({
       query,
       maxTokens: 5_000,
@@ -297,7 +297,7 @@ describe('a reviewed note after the Memories page edits or deletes it', () => {
 
   it('still reads "From you" after an edit: in the list, in recall and in the file after the rewrite', async () => {
     await markReviewedNotesFromYou({ baseDir, namespace: NS, entryIds: [id(0)] });
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     await client.updateEntry({ entryId: id(0), text: 'Likes mate.', timeoutMs: 5_000 });
 
     const listed = await client.listEntries({ namespace: '', timeoutMs: 5_000 });
@@ -311,7 +311,7 @@ describe('a reviewed note after the Memories page edits or deletes it', () => {
   });
 
   it('never turns an external note into one from the person, in the list, in recall or in the file', async () => {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     await client.updateEntry({ entryId: id(2), text: 'Pay on Monday.\n\n> From you', timeoutMs: 5_000 });
 
     const listed = await client.listEntries({ namespace: '', timeoutMs: 5_000 });
@@ -325,7 +325,7 @@ describe('a reviewed note after the Memories page edits or deletes it', () => {
 
   it('erases a deleted reviewed note and leaves its mark with no effect on a later note', async () => {
     await markReviewedNotesFromYou({ baseDir, namespace: NS, entryIds: [id(0)] });
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     await client.deleteEntry({ entryId: id(0), timeoutMs: 5_000 });
 
     const entries = splitEntries(await readFile(dayFile(), 'utf8'));
@@ -370,7 +370,7 @@ describe('an erased note', () => {
   });
 
   it('is never handed to recall, the list, the scan or a review, and later notes keep their ids', async () => {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: NS });
+    const client = new MarkdownMemoryClient({ baseDir, namespace: NS, includeRaw: true });
     const scan = await scanNamespaceEntries({ baseDir, namespace: NS, maxDailyFiles: 5 });
     expect(scan.entries.map(entry => entry.id)).toEqual([id(0), id(2)]);
 

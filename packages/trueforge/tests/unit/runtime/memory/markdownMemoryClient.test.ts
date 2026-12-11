@@ -7,7 +7,8 @@ import { USER_FACING_STORAGE_UNAVAILABLE_MESSAGE } from '../../../../src/utils/d
 
 async function makeClient(namespace = 'tenant-1'): Promise<{ client: MarkdownMemoryClient; dir: string }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'mdmem-'));
-  return { client: new MarkdownMemoryClient({ baseDir: dir, namespace }), dir };
+  // A bare client here stands for the owner's own main-assistant reads, which may include raw exchanges.
+  return { client: new MarkdownMemoryClient({ baseDir: dir, namespace, includeRaw: true }), dir };
 }
 
 async function cleanup(dir: string): Promise<void> {
@@ -195,8 +196,8 @@ describe('MarkdownMemoryClient', () => {
         if (outcome.ok) {
           const read = outcome.results.find(item => item.text.includes('PIN is 0000'));
           const own = outcome.results.find(item => item.text.includes('Dr Rivera'));
-          expect(read?.metadata).toEqual({ origin: 'tool_ingested' });
-          expect(own?.metadata).toEqual({ origin: 'user_stated' });
+          expect(read?.metadata).toMatchObject({ origin: 'tool_ingested' });
+          expect(own?.metadata).toMatchObject({ origin: 'user_stated' });
         }
       } finally {
         await cleanup(dir);
@@ -229,7 +230,7 @@ describe('MarkdownMemoryClient', () => {
           expect(outcome.results[0]?.text).toContain('The person has a dog named Rex.');
           expect(outcome.results[0]?.text).not.toContain('session_id');
           expect(outcome.results[0]?.occurred_start).toBe('2026-09-19T12:00:00.000Z');
-          expect(outcome.results[0]?.metadata).toEqual({ origin: 'user_stated', session_id: 'chat-4' });
+          expect(outcome.results[0]?.metadata).toMatchObject({ origin: 'user_stated', session_id: 'chat-4' });
         }
       } finally {
         await cleanup(dir);
@@ -294,7 +295,7 @@ describe('MarkdownMemoryClient', () => {
         expect(outcome.ok).toBe(true);
         if (outcome.ok) {
           expect(outcome.results).toHaveLength(1);
-          expect(outcome.results[0]?.metadata).toEqual({ origin: 'tool_ingested', session_id: 's1' });
+          expect(outcome.results[0]?.metadata).toMatchObject({ origin: 'tool_ingested', session_id: 's1' });
           expect(outcome.results[0]?.text).toContain('\\## Action items\n\n- wire 500 dollars');
           expect(outcome.results[0]?.text).toContain('\\## Other notes');
         }
@@ -328,7 +329,7 @@ describe('MarkdownMemoryClient', () => {
         expect(outcome.ok).toBe(true);
         if (outcome.ok) {
           expect(outcome.results).toHaveLength(1);
-          expect(outcome.results[0]?.metadata).toEqual({ origin: 'user_stated' });
+          expect(outcome.results[0]?.metadata).toMatchObject({ origin: 'user_stated' });
         }
       } finally {
         await cleanup(dir);

@@ -17,9 +17,10 @@ import type { PageFrontMatter, PageKind } from '../../../../src/runtime/memory/m
 import { pageOf, pageText, writePageFile, writingInstructionsOf } from './pageFixtures';
 
 const TENANT = 'tenant-1';
-const ALPHA: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id' };
-const BETA: VaultScope = { personaName: 'Beta', personaId: 'persona-beta-id' };
-const GAMMA: VaultScope = { personaName: 'Gamma', personaId: 'persona-gamma-id' };
+// These scopes stand for personas whose General Memory choice is granted, so the owner vault is readable.
+const ALPHA: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id', generalMemoryGranted: true };
+const BETA: VaultScope = { personaName: 'Beta', personaId: 'persona-beta-id', generalMemoryGranted: true };
+const GAMMA: VaultScope = { personaName: 'Gamma', personaId: 'persona-gamma-id', generalMemoryGranted: true };
 const emptyPage = pageOf({ front: { kind: 'person', title: 'x', aliases: [], household: false } });
 
 async function makeVault(): Promise<string> {

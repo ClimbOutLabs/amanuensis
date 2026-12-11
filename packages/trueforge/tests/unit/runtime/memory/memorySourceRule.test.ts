@@ -14,7 +14,7 @@ describe('a memory note is the person’s own only when it says so', () => {
 
   beforeEach(async () => {
     baseDir = await mkdtemp(path.join(tmpdir(), 'source-rule-'));
-    client = new MarkdownMemoryClient({ baseDir, namespace: 'default' });
+    client = new MarkdownMemoryClient({ baseDir, namespace: 'default', includeRaw: true });
   });
 
   afterEach(async () => {

@@ -10,7 +10,13 @@ import { PromiseTimeoutError, withTimeout } from '@truefoundry/trueforge-core/co
 import path from 'node:path';
 import { EMBEDDING_DIMENSIONS, getSharedEmbeddingModel, type EmbeddingModel } from './embeddingModel';
 import { EmbeddingStore, hashEntryText, LOG_VECTORS_FILE } from './embeddingStore';
-import { namespaceDirFor, scanNamespaceEntries, withoutSourceLines, type MemoryEntryKind } from './markdownMemoryFiles';
+import {
+  namespaceDirFor,
+  scanNamespaceEntries,
+  stripMemoryKindTrailer,
+  withoutSourceLines,
+  type MemoryEntryKind,
+} from './markdownMemoryFiles';
 import { trackMemoryBackgroundWork } from './memoryBackgroundWork';
 
 /** How many vector hits lead the ranking; bounded work per recall. */
@@ -181,7 +187,7 @@ export interface RankedMemory {
  * that uses those words.
  */
 export function indexedText(entry: RankedMemory): string {
-  return withoutSourceLines(entry.text);
+  return withoutSourceLines(stripMemoryKindTrailer(entry.text));
 }
 
 function defaultBatchSize(batchSize: number): number {

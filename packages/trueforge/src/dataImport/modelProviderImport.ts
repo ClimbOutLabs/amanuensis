@@ -24,14 +24,13 @@ export interface ModelProviderImportPlan {
   writes: PlannedModelProvider[];
   /** Every model name a persona can point at after the import, as `provider/model`. */
   availableModels: string[];
-  /** The model a persona is moved to when its own is not available after the import. */
-  fallbackModel: string | undefined;
 }
 
-/** A persona whose model did not survive the import, and the model it runs on instead. */
-export interface PersonaModelSwitch {
+/** A persona whose archived model is not available after the import; it keeps that model name verbatim (owner decision B). */
+export interface UnavailablePersonaModel {
   personaId: string;
   personaName: string;
+  /** The archived model name the persona keeps; turns refuse visibly until it exists here. */
   modelName: string;
 }
 
@@ -80,8 +79,6 @@ function onDefaultAddress(manifest: ModelProviderManifest): ModelProviderManifes
 export function planModelProviderImport(input: {
   imported: readonly ImportModelProviderRecord[];
   existing: readonly ModelProviderRecord[];
-  /** The instance's default model once the import's settings land; the instance's own value wins. */
-  defaultModel: string | undefined;
   /**
    * True when this instance's providers are managed elsewhere (TrueFoundry),
    * so none can be written here. Nothing is planned for writing, and personas
@@ -112,33 +109,30 @@ export function planModelProviderImport(input: {
       availableModels.push(`${name}/${model.name}`);
     }
   }
-  const fallbackModel =
-    input.defaultModel !== undefined && availableModels.includes(input.defaultModel)
-      ? input.defaultModel
-      : availableModels[0];
-  return { writes, availableModels, fallbackModel };
+  return { writes, availableModels };
 }
 
 /**
- * Personas whose model is not available after the import move to the
- * fallback model, so no persona is left pointing at a model that is not
- * here. With no model available at all there is nothing to move to, and the
- * persona keeps the name it had.
+ * Personas whose archived model is not available after the import. The import
+ * never substitutes another model (owner decision B): the persona keeps its
+ * archived model name verbatim, its turns refuse visibly while the model is
+ * missing, and the summary tells the person to point it at a model here.
  */
-export function planPersonaModelSwitches(input: {
+export function planUnavailablePersonaModels(input: {
   personas: readonly { id: string; display_name: string; model_name: string | null }[];
   plan: ModelProviderImportPlan;
-}): PersonaModelSwitch[] {
+}): UnavailablePersonaModel[] {
   const available = new Set(input.plan.availableModels);
-  const switches: PersonaModelSwitch[] = [];
+  const unavailable: UnavailablePersonaModel[] = [];
   for (const persona of input.personas) {
     if (persona.model_name === null || available.has(persona.model_name)) {
       continue;
     }
-    if (input.plan.fallbackModel === undefined) {
-      continue;
-    }
-    switches.push({ personaId: persona.id, personaName: persona.display_name, modelName: input.plan.fallbackModel });
+    unavailable.push({
+      personaId: persona.id,
+      personaName: persona.display_name,
+      modelName: persona.model_name,
+    });
   }
-  return switches;
+  return unavailable;
 }

@@ -7,9 +7,17 @@ import { z } from '@hono/zod-openapi';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { TENANT_ID } from '../../../src/apis/sessions';
 import configuration from '../../../src/config';
+import { modelDestinationFingerprint, ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
 import { memoryBackgroundWorkSettled } from '../../../src/runtime/memory/memoryBackgroundWork';
-import { MODEL_FQN, startApprovalTestServer, type ApprovalTestServer } from '../../fixtures/approvalTestServer';
+import {
+  MODEL_FQN,
+  MODEL_PROVIDER_NAME,
+  startApprovalTestServer,
+  type ApprovalTestServer,
+} from '../../fixtures/approvalTestServer';
 import type { ChatMessage } from '../../fixtures/scriptedModelServer';
 
 const TURN_TIMEOUT_MS = 60_000;
@@ -178,6 +186,28 @@ describe("what Aman itself said in a chat, on the person's memory pages", () => 
       await chatOnce();
       expect(await savedNotes()).toContain(FACT);
       expect([...(await pages()).keys()]).toEqual([]);
+
+      // The tidy below reads the raw saved exchange, so its model stands designated private (OD-5).
+      const db = server.db();
+      const record = await new SqliteModelProviderStore(db).getProvider({
+        tenant_id: TENANT_ID,
+        name: MODEL_PROVIDER_NAME,
+        model_name: 'scripted-model',
+      });
+      if (record === undefined) {
+        throw new Error('scripted provider was never configured');
+      }
+      await new ModelPrivacyStore(db).setDesignation({
+        tenant_id: TENANT_ID,
+        provider_name: MODEL_PROVIDER_NAME,
+        model_id: 'scripted-model',
+        destination_fingerprint: modelDestinationFingerprint({
+          provider_type: record.manifest.type,
+          base_url: record.manifest.base_url,
+          model_id: 'scripted-model',
+        }),
+        designated_private: true,
+      });
 
       configuration.MEMORY_SUMMARIZE = true;
       await tidyNow();
