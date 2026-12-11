@@ -24,7 +24,7 @@
  * and Always allow choices never do, so each tool asks again.
  */
 import { AgentSpecSchema, type CreatedBySubject, type ISessionStore } from '@truefoundry/trueforge-core/agent-session';
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -2214,6 +2214,21 @@ async function importArchive<TTransaction>(
           { tenant_id: tenantId, name: write.name, manifest: write.manifest },
           tx,
         );
+      }
+      // A provider whose destination this import replaced loses its old designations in the
+      // same transaction (DR-08): a later PUT back to the old destination must not revive
+      // a private marking nobody re-confirmed. Matching rows are restored below.
+      if (deps.modelPrivacyStore !== undefined) {
+        for (const write of providerPlan.writes) {
+          for (const existing of preExistingDesignations.filter(row => row.provider_name === write.name)) {
+            const current = destinationFingerprintOf({ manifest: write.manifest, modelId: existing.model_id });
+            if (current === undefined || current !== existing.destination_fingerprint) {
+              await sql`DELETE FROM model_privacy_designation WHERE tenant_id = ${tenantId} AND provider_name = ${write.name} AND model_id = ${existing.model_id}`.execute(
+                tx,
+              );
+            }
+          }
+        }
       }
       // Personas keep their archived model verbatim, even when it is not here (owner decision B):
       // no substitute recipient ever receives persona data by import.

@@ -1778,7 +1778,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     const unscreened = new Set<RecallItem>();
     const eligibleItems: { item: RecallItem; index: number }[] = [];
     for (const [index, item] of items.entries()) {
-      if (this.screenAuthorize !== undefined && !(await this.screenAuthorize(item.metadata))) {
+      if (!(await this.screenAuthorize?.(item.metadata))) {
         unscreened.add(item);
       } else {
         eligibleItems.push({ item, index });
@@ -2097,7 +2097,7 @@ export function memoryCapability(input: {
   loadRecallExclusions?: (() => Promise<readonly string[]>) | undefined;
   /** Whether the tracked open items are supplied ahead of the diary block this turn. Default: on. */
   itemTrackingEnabled?: boolean | undefined;
-  /** INV-05 per-item screen authorization (owner fork E); absent screens every item as before. */
+  /** INV-05 per-item screen authorization (owner fork E); absent, nothing is screened (fail closed). */
   screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
   /** DR-03: re-reads the current memory read plan on later iterations of the same turn. */
   revalidateReadPlan?: (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;

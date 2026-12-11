@@ -1057,6 +1057,8 @@ describe('MemoryProcessor recall screening', () => {
       sessionId: 's1',
       previousTurnId: null,
       screenClient,
+      // These tests exercise screening verdicts, so the per-item authorizer stands installed.
+      screenAuthorize: async () => true,
       // A clock the test controls, so no host speed can change how much budget the screen sees.
       now: input.now ?? (() => 1_000_000),
     });

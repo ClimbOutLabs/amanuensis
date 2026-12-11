@@ -399,4 +399,78 @@ describe('model provider export and import round trip', () => {
       await staleTarget.close();
     }
   });
+
+  it('does not revive a stale designation when an import replaces a provider destination', async () => {
+    const destinationA = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://llm.example.com/v1',
+      model_id: 'local-1',
+    });
+    const target = await makeInstance('target-aba');
+    const sourceB = await makeInstance('source-aba-b');
+    try {
+      await seedSource(sourceB);
+      await sourceB.stores.modelProviderStore.upsertProvider({
+        tenant_id: TENANT,
+        name: 'lab-box',
+        manifest: {
+          type: 'custom',
+          name: 'lab-box',
+          base_url: 'https://other.example.com/v1',
+          models: [{ model_id: 'local-1', name: 'local-1', properties: {} }],
+        },
+      });
+      const archiveB = await exportInstanceArchive({ instance: sourceB, tenantId: TENANT, subjectId: 'alice' });
+
+      // The target already runs destination A, marked private.
+      await target.stores.modelProviderStore.upsertProvider({
+        tenant_id: TENANT,
+        name: 'lab-box',
+        manifest: {
+          type: 'custom',
+          name: 'lab-box',
+          base_url: 'https://llm.example.com/v1',
+          models: [{ model_id: 'local-1', name: 'local-1', properties: {} }],
+        },
+      });
+      const targetPrivacy = target.stores.modelPrivacyStore;
+      if (targetPrivacy === undefined) {
+        throw new Error('target privacy store missing');
+      }
+      await targetPrivacy.setDesignation({
+        tenant_id: TENANT,
+        provider_name: 'lab-box',
+        model_id: 'local-1',
+        destination_fingerprint: destinationA,
+        designated_private: true,
+      });
+
+      await runDataImport(importDeps(target), {
+        archive: archiveB,
+        subject: { tenantId: TENANT, subjectId: 'bob', subjectDisplayName: 'bob', agentIds: [] },
+        maxBytes: 1024 * 1024 * 1024,
+      });
+      expect(
+        await targetPrivacy.getDesignation({ tenant_id: TENANT, provider_name: 'lab-box', model_id: 'local-1' }),
+      ).toBeUndefined();
+
+      // Putting the destination back to A by hand must not resurrect the marking.
+      await target.stores.modelProviderStore.upsertProvider({
+        tenant_id: TENANT,
+        name: 'lab-box',
+        manifest: {
+          type: 'custom',
+          name: 'lab-box',
+          base_url: 'https://llm.example.com/v1',
+          models: [{ model_id: 'local-1', name: 'local-1', properties: {} }],
+        },
+      });
+      expect(
+        await targetPrivacy.getDesignation({ tenant_id: TENANT, provider_name: 'lab-box', model_id: 'local-1' }),
+      ).toBeUndefined();
+    } finally {
+      await sourceB.close();
+      await target.close();
+    }
+  });
 });
