@@ -37,6 +37,7 @@ import {
   DOCUMENT_ID_METADATA_KEY,
   REPLACE_DOCUMENT_METADATA_KEY,
   appendVaultTombstone,
+  classifyEntryKind,
   clearSummaryPending,
   entryKeywordText,
   entryMetadata,
@@ -263,7 +264,7 @@ export class MarkdownMemoryClient implements MemoryClient {
         tenantNamespace: this.namespace,
         scope: this.vaultScope,
       });
-      const vaults = await Promise.all(
+      const scannedVaults = await Promise.all(
         readable.map(async namespace => ({
           namespace: sanitizeNamespace(namespace),
           scan: await scanNamespaceEntries({
@@ -276,6 +277,22 @@ export class MarkdownMemoryClient implements MemoryClient {
             resolveTombstones: true,
           }),
         })),
+      );
+      // OD-5: raw and unknown entries reach only a designated-private recipient;
+      // summaries and derived facts follow the grants in vaultReadNamespaces.
+      const vaults = scannedVaults.map(({ namespace, scan }) =>
+        this.includeRaw
+          ? { namespace, scan }
+          : {
+              namespace,
+              scan: {
+                curated:
+                  scan.curated !== undefined && classifyEntryKind(scan.curated, { legacyDailyLog: true }) === 'summary'
+                    ? scan.curated
+                    : undefined,
+                entries: scan.entries.filter(entry => entry.kind === 'summary'),
+              },
+            },
       );
 
       // Curated memory first: it is the model's own long-term store.

@@ -107,7 +107,13 @@ export function dailyLogEntries(input: {
   for (let index = 0; index < parts.length; index++) {
     const text = parts[index];
     if (text !== undefined && text !== ERASED_ENTRY) {
-      const entry = { id: `md:${input.safeNamespace}:${input.file}#${String(index)}`, file: input.file, index, text };
+      const entry = {
+        id: `md:${input.safeNamespace}:${input.file}#${String(index)}`,
+        file: input.file,
+        index,
+        text,
+        kind: classifyEntryKind(text, { legacyDailyLog: true }),
+      };
       entries.push(input.reviewed === undefined ? entry : withReviewedSource(entry, input.reviewed));
     }
   }
@@ -152,6 +158,44 @@ export const REPLACE_DOCUMENT_METADATA_KEY = 'replace_document';
 
 /** Hidden trailer carrying the document id. Ids are the host's own (hashes and prefixes), never free text. */
 const DOCUMENT_MARKER_PATTERN = /^<!-- document_id: ([A-Za-z0-9_.-]{1,128}) -->$/;
+
+/** Metadata key naming an entry's kind (OD-5): raw retained exchange vs summary/derived fact. */
+export const MEMORY_KIND_METADATA_KEY = 'memory_kind';
+
+/** Hidden trailer carrying the entry kind; written on every new retain (see formatRetainEntry). */
+const MEMORY_KIND_MARKER_PATTERN = /^<!-- memory_kind: (raw|summary) -->$/;
+
+export type MemoryEntryKind = 'raw' | 'summary' | 'unknown';
+
+/**
+ * The kind of one entry as recall must treat it (OD-5, fail closed): an explicit
+ * trailer wins; legacy note entries are unknown (verbatim replies and selected
+ * sentences are indistinguishable); legacy verbatim user items are raw; the
+ * recognized legacy person-facts shape is summary; everything else is unknown.
+ */
+export function classifyEntryKind(text: string, options?: { legacyDailyLog?: boolean | undefined }): MemoryEntryKind {
+  const { body, metadata } = splitEntryTrailers(text);
+  const kind = metadata[MEMORY_KIND_METADATA_KEY];
+  if (kind === 'raw' || kind === 'summary') {
+    return kind;
+  }
+  if (metadata[NOTE_SOURCE_METADATA_KEY] !== undefined) {
+    return 'unknown';
+  }
+  if (withoutHeading(body).trim().startsWith('User: ')) {
+    return 'raw';
+  }
+  if (metadata[MEMORY_ORIGIN_METADATA_KEY] === USER_STATED_ORIGIN) {
+    return 'summary';
+  }
+  // Pre-source-line daily entries were turn summaries by format (their
+  // "Turn summary:" prefix is stripped on read); with no closing lines at
+  // all there is nothing raw-shaped to withhold.
+  if (options?.legacyDailyLog === true && metadata[MEMORY_ORIGIN_METADATA_KEY] === undefined) {
+    return 'summary';
+  }
+  return 'unknown';
+}
 
 /** Closing line of an entry that holds the person's own words. */
 const FROM_YOU_SOURCE_LINE = '> From you';
@@ -271,6 +315,10 @@ export function formatRetainEntry(item: RetainItem): string {
       parts.push(marker);
     }
   }
+  const kind = item.metadata[MEMORY_KIND_METADATA_KEY];
+  if (kind === 'raw' || kind === 'summary') {
+    parts.push(`<!-- memory_kind: ${kind} -->`);
+  }
   if (marker !== undefined && parseMarker(marker)?.kind === 'note') {
     parts.push(marker);
   }
@@ -292,6 +340,7 @@ function escapeEntryStructure(text: string): string {
         isSourceLine(trimmed) ||
         SESSION_MARKER_PATTERN.test(trimmed) ||
         DOCUMENT_MARKER_PATTERN.test(trimmed) ||
+        MEMORY_KIND_MARKER_PATTERN.test(trimmed) ||
         parseMarker(trimmed)?.kind === 'note'
         ? `\\${line}`
         : line;
@@ -328,6 +377,7 @@ function splitEntryTrailers(text: string): EntryTrailers {
     const line = (lines[lines.length - 1] ?? '').trimEnd();
     const sessionId = SESSION_MARKER_PATTERN.exec(line)?.[1];
     const documentId = DOCUMENT_MARKER_PATTERN.exec(line)?.[1];
+    const memoryKind = MEMORY_KIND_MARKER_PATTERN.exec(line)?.[1];
     const parsedMarker = parseMarker(line);
     const note = parsedMarker?.kind === 'note' ? parsedMarker : undefined;
     if (line === '') {
@@ -345,6 +395,10 @@ function splitEntryTrailers(text: string): EntryTrailers {
       lines.pop();
     } else if (documentId !== undefined) {
       metadata[DOCUMENT_ID_METADATA_KEY] ??= documentId;
+      hiddenLines.unshift(line);
+      lines.pop();
+    } else if (memoryKind !== undefined) {
+      metadata[MEMORY_KIND_METADATA_KEY] ??= memoryKind;
       hiddenLines.unshift(line);
       lines.pop();
     } else if (note !== undefined) {
@@ -564,6 +618,10 @@ export function withOriginalHiddenMarkers({ original, edited }: { original: stri
   if (documentId !== undefined) {
     trailers.push(`<!-- document_id: ${documentId} -->`);
   }
+  const memoryKind = metadata[MEMORY_KIND_METADATA_KEY] ?? kept[MEMORY_KIND_METADATA_KEY];
+  if (memoryKind === 'raw' || memoryKind === 'summary') {
+    trailers.push(`<!-- memory_kind: ${memoryKind} -->`);
+  }
   const note = metadata[NOTE_SOURCE_METADATA_KEY] === undefined ? kept : metadata;
   const noteSource = note[NOTE_SOURCE_METADATA_KEY];
   const noteDate = note[NOTE_DATE_METADATA_KEY];
@@ -618,6 +676,8 @@ export interface ScannedMemoryEntry {
   file: string;
   index: number;
   text: string;
+  /** OD-5 kind as classified from the entry text at scan time. */
+  kind: MemoryEntryKind;
 }
 
 export interface NamespaceScan {
@@ -1116,7 +1176,8 @@ export function applyVaultTombstones(
     if (tombstone === undefined) {
       resolved.push(entry);
     } else if (tombstone.action === 'updated' && tombstone.text !== undefined) {
-      resolved.push({ ...entry, text: withOriginalHiddenMarkers({ original: entry.text, edited: tombstone.text }) });
+      const text = withOriginalHiddenMarkers({ original: entry.text, edited: tombstone.text });
+      resolved.push({ ...entry, text, kind: classifyEntryKind(text, { legacyDailyLog: true }) });
     }
     // Deleted entries (and updates without text) are dropped.
   }

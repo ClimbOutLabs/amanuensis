@@ -27,6 +27,8 @@ import {
 import { localDay } from '../runtime/memory/localDay';
 import { MarkdownMemoryClient } from '../runtime/memory/markdownMemoryClient';
 import {
+  classifyEntryKind,
+  MEMORY_KIND_METADATA_KEY,
   readVaultSharing,
   sanitizeNamespace,
   vaultFilesystemNamespace,
@@ -53,12 +55,12 @@ const MAX_SHARING_NAMESPACES = 100;
 
 /** The wire shape of an entry: the internal id it was filed under stays on the server. */
 function wireEntry({ id, text, timestamp, persona }: VaultEntry): MemoryVaultEntry {
-  return { id, text, timestamp, persona };
+  return { id, text, timestamp, persona, memory_kind: classifyEntryKind(text) };
 }
 
 /** An exported entry carries its internal id as the closing line, the same shape the daily logs hold. */
 function exportedEntry({ id, text, timestamp, persona, context }: VaultEntry): MemoryVaultEntry {
-  return { id, text: withHiddenContext({ text, context }), timestamp, persona };
+  return { id, text: withHiddenContext({ text, context }), timestamp, persona, memory_kind: classifyEntryKind(text) };
 }
 
 /** Wire label for a vault namespace query value: blank reads as the shared vault. */
@@ -230,11 +232,18 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
         }
       }
       // An imported note is never taken as the person's own words, whatever the file says about itself.
+      // Kind survives the round trip when the export carries it; unproven text fails closed to raw (OD-5).
+      const kind =
+        entry.memory_kind === 'raw' || entry.memory_kind === 'summary'
+          ? entry.memory_kind
+          : classifyEntryKind(entry.text) === 'summary'
+            ? 'summary'
+            : 'raw';
       return {
         content: withoutSourceLines(entry.text),
         timestamp,
         document_id: randomUUID(),
-        metadata: { [MEMORY_ORIGIN_METADATA_KEY]: IMPORTED_ORIGIN },
+        metadata: { [MEMORY_ORIGIN_METADATA_KEY]: IMPORTED_ORIGIN, [MEMORY_KIND_METADATA_KEY]: kind },
       };
     });
     const outcome = await importClient.retain({
