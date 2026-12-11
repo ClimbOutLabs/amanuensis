@@ -130,10 +130,10 @@ export function stampedMailCardStep(info: InternalToolCallInfo): StoredMailCardS
   if (info.mail_step !== expectation.mail_step) {
     return 'unknown';
   }
-  if (expectation.backed === 'must_be_false' && info.mail_draft_backed !== false) {
+  if (expectation.backed === 'must_be_false' && info.mail_draft_backed) {
     return 'unknown';
   }
-  if (expectation.backed === 'must_be_true' && info.mail_draft_backed !== true) {
+  if (expectation.backed === 'must_be_true' && !info.mail_draft_backed) {
     return 'unknown';
   }
   return { mail_step: info.mail_step, mail_draft_backed: info.mail_draft_backed };
