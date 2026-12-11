@@ -280,9 +280,9 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
       return c.json({ error: { message: refusal } }, 400);
     }
     // PRIV-04 safeguard: this save must not silently invalidate private
-    // designations that personas rely on. Computed before the transaction so
-    // the 409 list can be shown and re-confirmed.
-    const safeguard = await (async () => {
+    // designations that personas rely on. Computed inside the disclosure lock
+    // below, so the affected set and losing rows still match at commit time.
+    const computeSafeguard = async () => {
       const records = await store.listProviders({ tenant_id: requestContext.tenant_id });
       const existing = records.find(candidate => candidate.name === name);
       if (existing === undefined) {
@@ -329,30 +329,20 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
         }),
         affected,
       };
-    })();
-    if (
-      safeguard !== undefined &&
-      (body.confirm_designation_loss !== true || body.safeguard_revision !== safeguard.revision)
-    ) {
-      return c.json(
-        {
-          error: {
-            message:
-              'This save would remove private markings these personas rely on. Cancelling keeps them. Confirm only if each named persona may use the changed model as external.',
-            code: 'privacy_safeguard_required',
-            safeguard_revision: safeguard.revision,
-            affected_personas: safeguardPersonas(safeguard.affected),
-          },
-        },
-        409,
-      );
-    }
+    };
     try {
       // Lock → resolve secret from that snapshot → upsert, all in one txn so concurrent keep
       // cannot re-write a secret over a rotate that committed in between. The connection check
       // runs after the transaction commits: it makes a network call, which never belongs
       // inside a transaction.
       const saved = await withDisclosureWriteLock(async () => {
+        const safeguard = await computeSafeguard();
+        if (
+          safeguard !== undefined &&
+          (body.confirm_designation_loss !== true || body.safeguard_revision !== safeguard.revision)
+        ) {
+          return { conflict: safeguard } as const;
+        }
         const record = await deps.withTransaction(async transaction => {
           const existing = await store.getProviderForUpdate({ tenant_id: requestContext.tenant_id, name }, transaction);
           const manifest = resolveModelProviderManifestForWrite({
@@ -370,9 +360,23 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
         }).catch((error: unknown) => {
           deps.logger.error('Model privacy reconciliation failed after provider save', extractErrorLogFields(error));
         });
-        return record;
+        return { record };
       });
-      const record = await runSaveCheck({ deps, store, tenant_id: requestContext.tenant_id, record: saved });
+      if ('conflict' in saved) {
+        return c.json(
+          {
+            error: {
+              message:
+                'This save would remove private markings these personas rely on. Cancelling keeps them. Confirm only if each named persona may use the changed model as external.',
+              code: 'privacy_safeguard_required',
+              safeguard_revision: saved.conflict.revision,
+              affected_personas: safeguardPersonas(saved.conflict.affected),
+            },
+          },
+          409,
+        );
+      }
+      const record = await runSaveCheck({ deps, store, tenant_id: requestContext.tenant_id, record: saved.record });
       return c.json({ data: toWireProvider({ record, envManagedNames: deps.envManagedNames }) }, 200);
     } catch (error) {
       if (error instanceof MissingStoredSecretError) {
@@ -389,57 +393,59 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
     }
     const requestContext = deps.resolveRequestContext(c);
     const store = deps.resolveModelProviderStore(c);
-    // PRIV-04 safeguard: deleting a provider removes its private designations.
-    const records = await store.listProviders({ tenant_id: requestContext.tenant_id });
-    const existing = records.find(candidate => candidate.name === name);
-    if (existing === undefined) {
-      return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
-    }
-    const designated = (await deps.modelPrivacyStore.listDesignations({ tenant_id: requestContext.tenant_id })).filter(
-      row => row.provider_name === name && row.designated_private,
-    );
-    if (designated.length > 0) {
-      const fqns = designated.flatMap(row => {
-        const model = existing.manifest.models.find(candidate => candidate.model_id === row.model_id);
-        return model === undefined ? [] : [`${name}/${model.name}`];
-      });
-      const sharedVaultsFor = await sharedVaultNamesFor(requestContext.tenant_id);
-      const affected = await affectedPersonasForModels({
-        tenant_id: requestContext.tenant_id,
-        fqns,
-        personaStore: deps.personaStore,
-        sharedVaultsFor,
-      });
-      if (affected.length > 0) {
-        const query = c.req.valid('query');
-        const revision = safeguardRevision({
-          action: 'provider_delete',
-          provider_name: name,
-          losing: designated.map(row => ({
-            model_id: row.model_id,
-            destination_fingerprint: row.destination_fingerprint,
-          })),
-          affected,
+    // The safeguard reads and the delete run under one lock, so a concurrent
+    // designation write cannot slip between the affected-set check and the delete.
+    return await withDisclosureWriteLock(async () => {
+      // PRIV-04 safeguard: deleting a provider removes its private designations.
+      const records = await store.listProviders({ tenant_id: requestContext.tenant_id });
+      const existing = records.find(candidate => candidate.name === name);
+      if (existing === undefined) {
+        return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
+      }
+      const designated = (
+        await deps.modelPrivacyStore.listDesignations({ tenant_id: requestContext.tenant_id })
+      ).filter(row => row.provider_name === name && row.designated_private);
+      if (designated.length > 0) {
+        const fqns = designated.flatMap(row => {
+          const model = existing.manifest.models.find(candidate => candidate.model_id === row.model_id);
+          return model === undefined ? [] : [`${name}/${model.name}`];
         });
-        if (query.confirm_designation_loss !== 'true' || query.safeguard_revision !== revision) {
-          return c.json(
-            {
-              error: {
-                message:
-                  'These personas use models on this provider. Cancelling keeps the provider. Confirm only if each named persona may stop using its private model.',
-                code: 'privacy_safeguard_required',
-                safeguard_revision: revision,
-                affected_personas: safeguardPersonas(affected),
+        const sharedVaultsFor = await sharedVaultNamesFor(requestContext.tenant_id);
+        const affected = await affectedPersonasForModels({
+          tenant_id: requestContext.tenant_id,
+          fqns,
+          personaStore: deps.personaStore,
+          sharedVaultsFor,
+        });
+        if (affected.length > 0) {
+          const query = c.req.valid('query');
+          const revision = safeguardRevision({
+            action: 'provider_delete',
+            provider_name: name,
+            losing: designated.map(row => ({
+              model_id: row.model_id,
+              destination_fingerprint: row.destination_fingerprint,
+            })),
+            affected,
+          });
+          if (query.confirm_designation_loss !== 'true' || query.safeguard_revision !== revision) {
+            return c.json(
+              {
+                error: {
+                  message:
+                    'These personas use models on this provider. Cancelling keeps the provider. Confirm only if each named persona may stop using its private model.',
+                  code: 'privacy_safeguard_required',
+                  safeguard_revision: revision,
+                  affected_personas: safeguardPersonas(affected),
+                },
               },
-            },
-            409,
-          );
+              409,
+            );
+          }
         }
       }
-    }
-    // model_name is unused by deleteProvider (row is keyed by tenant_id + name); GetModelProviderInput
-    // is shared with getProvider, which does need it.
-    const deleted = await withDisclosureWriteLock(async () => {
+      // model_name is unused by deleteProvider (row is keyed by tenant_id + name); GetModelProviderInput
+      // is shared with getProvider, which does need it.
       const didDelete = await store.deleteProvider({ tenant_id: requestContext.tenant_id, name, model_name: '' });
       if (didDelete) {
         await deps.modelPrivacyStore.deleteProviderDesignations({
@@ -447,39 +453,40 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
           provider_name: name,
         });
       }
-      return didDelete;
+      if (!didDelete) {
+        return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
+      }
+      return c.json({}, 200);
     });
-    if (!deleted) {
-      return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
-    }
-    return c.json({}, 200);
   };
 
   const privacyHandler: RouteHandler<typeof updateModelPrivacyRoute> = async c => {
     const body = c.req.valid('json');
     const requestContext = deps.resolveRequestContext(c);
     const store = deps.resolveModelProviderStore(c);
-    const record = await store
-      .listProviders({ tenant_id: requestContext.tenant_id })
-      .then(records => records.find(candidate => candidate.name === body.provider_name));
-    const model = record?.manifest.models.find(candidate => candidate.model_id === body.model_id);
-    if (record === undefined || model === undefined) {
-      return c.json(
-        {
-          error: {
-            message: `No model ${body.model_id} on provider ${body.provider_name}. Choose a configured model, then save again.`,
-          },
-        },
-        404,
-      );
-    }
-    const fingerprint = modelDestinationFingerprint({
-      provider_type: record.manifest.type,
-      base_url: record.manifest.base_url,
-      model_id: model.model_id,
-    });
-    const fqn = `${record.name}/${model.name}`;
+    // The provider read and fingerprint resolve under the lock: a concurrent import or
+    // provider save must not leave this handler saving a captured stale destination.
     return await withDisclosureWriteLock(async () => {
+      const record = await store
+        .listProviders({ tenant_id: requestContext.tenant_id })
+        .then(records => records.find(candidate => candidate.name === body.provider_name));
+      const model = record?.manifest.models.find(candidate => candidate.model_id === body.model_id);
+      if (record === undefined || model === undefined) {
+        return c.json(
+          {
+            error: {
+              message: `No model ${body.model_id} on provider ${body.provider_name}. Choose a configured model, then save again.`,
+            },
+          },
+          404,
+        );
+      }
+      const fingerprint = modelDestinationFingerprint({
+        provider_type: record.manifest.type,
+        base_url: record.manifest.base_url,
+        model_id: model.model_id,
+      });
+      const fqn = `${record.name}/${model.name}`;
       if (!body.designated_private) {
         const sharedVaultsFor = await sharedVaultNamesFor(requestContext.tenant_id);
         const affected = await affectedPersonasForModels({
