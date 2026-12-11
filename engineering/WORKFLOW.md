@@ -110,6 +110,18 @@ Earlier route evidence showed only that a coordinator can return complete output
 
 Muse-native skill discovery remains unqualified. The impact-review skill under `.opencode/skills/` is discovered by OpenCode; an agent outside OpenCode must read that file, this workflow, and the role body explicitly. Never assume a skill, role, or `@file` reference loads portably without a fresh qualification for that backend.
 
+## Ownership and escalation
+
+Within an approved stage and envelope, the coordinating agent owns the outcome. It runs routine commands, prepares evidence, dispatches and re-dispatches agents, resolves ordinary technical ambiguity, and corrects review findings without asking the owner to relay anything. One writer owns each file, and review depth stays proportional to risk: settled findings reopen only on new material evidence.
+
+Escalate to the owner only a meaningful product question, a consequential design choice, invariant arbitration, or a GOV-02 reserved decision. Before escalating, read the implementation and the governing authorities so the packet states the real decision, the feasible alternatives, their trade-offs and consequences, and a reasoned recommendation. After the owner decides, record the outcome in the canonical decision record or the change proposal, then continue without a second approval for work the decision already covers.
+
+## Feedback loop for instrumentation
+
+Context files are code that steers agents, so treat each one as a maintained asset at its existing home: global and scoped instructions for mandatory behaviour, agent files for role ownership, skills for reusable reasoning, `engineering/WORKFLOW.md` for lifecycle, hooks and CI for machine checks, and `openspec/DECISIONS.md` for durable decisions.
+
+When an agent fails, name the failure first, then classify its cause: missing knowledge, inadequate instructions, a deficient reasoning framework, weak context discovery, or execution. Correct the one existing primitive that owns the cause, at the smallest scope that covers it. Add no new instruction where a current one already states the rule; fix wording, placement, or discovery instead. Record only durable choices in the decision record. Then watch later runs: the fix counts only when the same class of task stops failing, and stale context that never helps gets tightened or removed at the canonical home.
+
 ## 9. Learn from completion
 
 Record risk route, owner interventions/attention, agent runs and cost if available, lead time to verified readiness, review findings by stage, rework, known escapes/rollbacks, and harness/context failures. Mark unknowns honestly. Capture recurring root causes as a proposed update to the canonical owner: global/scoped rule, skill, approved decision, spec, test or harness. Do not create a separate knowledge file for an existing fact. Add new primitives only when their measurable utility warrants their maintenance cost.

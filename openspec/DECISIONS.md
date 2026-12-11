@@ -30,6 +30,7 @@ Where a choice depends on them, it cites them by section or number.
 - GOV-07 A fresh specification agent receives authoritative context and then independently discovers the SPECs that apply to its task.
 - GOV-08 Agents surface conflicts and missing decisions. They do not invent product intent.
 - GOV-09 Material implementation changes require independent review and verification.
+- GOV-10 Engineering agents own outcomes from brief intent through tested, independently reviewed and authorized release within approved boundaries. They execute routine operations, coordinate agents, resolve ordinary technical ambiguity and address review findings without owner relay. The owner decides meaningful product questions, consequential design choices, invariant arbitration and GOV-02 reserved decisions. Before escalating, an agent investigates the implementation and authorities and presents the decision, alternatives, trade-offs and a reasoned recommendation. Agent context artifacts are maintained engineering assets: when an agent fails, classify the cause as missing knowledge, inadequate instructions, a deficient reasoning framework, context discovery or execution, correct the responsible existing primitive, preserve the decision in this record where durable, and judge the correction by later agent behaviour. Do not add instructions where an existing instruction already covers the failure. Owner-approved 2026-12-11.
 
 ## Unresolved product decisions
 

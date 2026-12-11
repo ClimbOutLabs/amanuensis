@@ -31,6 +31,7 @@
 - Read applicable scoped AGENTS.md before touching their code. Use the impact-review skill for changes crossing trust, persistence, runtime or feature boundaries.
 - Authors and independent reviewers use different model providers. Choose the model explicitly per run and verify provider, model, and agent from the session export. Agent permissions and a worktree alone are not a security or read-only boundary.
 - Report exact revisions, approved scope, actual checks and limitations. No unapproved scope expansion or false verification claims.
+- Own the outcome inside approved boundaries: run routine operations and fixes without owner relay, and continue through authorized stages. Escalate only material product, design, privacy or governance choices, with evidence, alternatives, trade-offs and a recommendation. When you fail, fix the responsible instruction, role, skill or discovery path that already owns the gap before adding new text.
 
 ## Code comments
 
