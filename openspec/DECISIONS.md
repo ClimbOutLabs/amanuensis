@@ -16,6 +16,8 @@ Where a choice depends on them, it cites them by section or number.
 - DEC-08 Web search provider selection is a delegated engineering decision.
 - DEC-09 Email must accommodate multiple providers and authentication mechanisms. OAuth must not be the only supported mechanism.
 - DEC-10 Derived facts should remain consistent with their source memories following user edits or deletions.
+- DEC-11 The dedicated Gmail integration is superseded. The general-purpose built-in Email MCP connector is the sole supported email integration, as specified in the approved Email SPEC at `openspec/specs/email/spec.md`. The legacy Gmail specification in `specs/email-integration.md` is preserved as historical engineering evidence only.
+- DEC-12 Demo Mode remains a supported product feature. It will be governed by its own SPEC. Email references the Demo Mode contract without duplicating it.
 
 ## Governance
 
@@ -38,6 +40,13 @@ Only the owner can close these. They are product decisions, not verification tas
 - OPEN-04 Whether connector trust binds to a validated implementation version.
 - OPEN-05 Remaining historical architectural decisions in the original private repository: adopt, reject, or supersede each one.
 - OPEN-06 Further ambiguity found during reconciliation is recorded here for the owner. It is not resolved silently.
+
+## Outstanding specification dependencies
+
+These are missing SPECs, not implementation claims. No compliance with them may be claimed until each SPEC is written and approved.
+
+- DEP-01 File Access SPEC: outstanding. The approved Email SPEC (`openspec/specs/email/spec.md`, EMAIL-02 and EMAIL-03) depends on it for file discovery and access across authorized storage locations.
+- DEP-02 Demo Mode SPEC: outstanding. Demo Mode remains supported per DEC-12, and the approved Email SPEC references its contract, but no Demo Mode SPEC has been written or approved yet.
 
 ## Implementation verification questions
 

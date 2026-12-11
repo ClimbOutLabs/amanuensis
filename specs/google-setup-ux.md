@@ -1,6 +1,6 @@
 # Spec: Painless Google Setup
 
-**Status:** draft. Design only. Builds on `email-integration.md` (implemented) and the Google panel in Settings, Connectors.
+**Status: SUPERSEDED — historical engineering evidence only.** This draft builds on the dedicated Gmail integration, which is superseded by the approved Email SPEC at `openspec/specs/email/spec.md` (see DEC-11 in `openspec/DECISIONS.md`). It is preserved as historical engineering evidence only and must not be read as a current product commitment or implementation claim. The original text below is retained unchanged.
 
 ## Problem
 
