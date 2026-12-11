@@ -1,6 +1,6 @@
 # Feature Specs
 
-This directory holds feature specifications for Amanuensis. We practice Spec-Driven Development: every nontrivial feature starts here as a written spec before any code is written.
+This directory holds legacy feature specifications for Amanuensis. We practice Spec-Driven Development. On the legacy route, every nontrivial feature starts here as a written spec before any code is written. Native OpenSpec work starts from its approved OpenSpec record instead, under the routes below.
 
 ## Rules
 
@@ -12,10 +12,14 @@ This directory holds feature specifications for Amanuensis. We practice Spec-Dri
 
 ## Every PR links its spec
 
-1. **One shared spec per feature.** Every nontrivial PR, whether a person or a coding agent wrote it, links a spec file under `specs/`. The spec is what the PR template's Spec line asks for. A feature split across several PRs links the same shared spec in each PR, and a PR that fits an existing spec links that spec rather than adding a new one.
-2. **Spec on the branch, named after the topic.** If the spec is not in the repo yet, the branch's first commit adds it as `specs/<topic>.md`, named after the topic in plain hyphenated words (for example, `specs/memory-vault.md`). Do not name it after the branch: branch names contain slashes, and this folder is flat.
-3. **The spec sets the scope.** The reviewer judges the PR against the spec. Work the spec did not ask for is scope creep and a review finding. Work the spec asked for that the PR did not do is also a finding.
-4. **Specs are public.** This repo is public, so a spec holds only what a public reader needs: the problem, the change, and how it is tested. No private notes, internal planning, personal details, or local file paths.
+Which record a PR links depends on the governing route. Do not create a duplicate spec only to satisfy both routes.
+
+1. **Native OpenSpec route.** When the work is governed by an approved OpenSpec record, the canonical record is the approved change and, after acceptance, the reconciled spec under `openspec/specs/`. Link that OpenSpec change or spec path on the PR Spec line. Spec-first approval means the owner approval recorded against the exact change revision before implementation. The privacy and synthetic-data obligations above still bind the OpenSpec delta and its tests.
+2. **Legacy route.** When the work is governed only by a legacy spec in this folder, the canonical record is that `specs/` file. Link it on the PR Spec line. One shared spec per feature still applies: a feature split across several PRs links the same shared spec in each PR, and a PR that fits an existing spec links that spec rather than adding a new one.
+3. **Spec on the branch, named after the topic (legacy route only).** If a new legacy spec is not in the repo yet, the branch's first commit adds it as `specs/<topic>.md`, named after the topic in plain hyphenated words (for example, `specs/memory-vault.md`). Do not name it after the branch: branch names contain slashes, and this folder is flat.
+4. **The spec sets the scope.** The reviewer judges the PR against the linked canonical record. Work that record did not ask for is scope creep and a review finding. Work that record asked for that the PR did not do is also a finding.
+5. **Specs are public.** This repo is public, so a spec holds only what a public reader needs: the problem, the change, and how it is tested. No private notes, internal planning, personal details, or local file paths.
+6. **Engineering scaffolding.** A tooling-only scaffolding change under `engineering/WORKFLOW.md` is governed by its owner-authorized directive and blueprint, not by the trivial exemption. Link that directive or change record on the PR Spec line and record the owner acceptance gate in Review and evidence.
 
 ## Lifecycle
 
@@ -24,6 +28,10 @@ This directory holds feature specifications for Amanuensis. We practice Spec-Dri
 - `implemented` - the feature has landed; the spec stays as documentation
 
 Mark the status at the top of each spec file.
+
+## Relationship to OpenSpec
+
+Approved and reconciled specifications live under `openspec/specs/`, with product authority in `openspec/PRODUCT.md`, `INVARIANTS.md`, and `DECISIONS.md`. That reconciled set is authoritative. Files in this legacy `specs/` folder that have not been reconciled stay as evidence of established intent: consult them when relevant, preserve their status as history, and surface conflicts instead of treating either copy as silently superseded. Mark a legacy file superseded only after its replacement is reconciled and approved. Do not move legacy files as part of unrelated work.
 
 ## Related
 

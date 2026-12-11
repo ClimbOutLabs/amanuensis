@@ -24,6 +24,15 @@
 - Text a person reads (installer output, app UI, error messages, docs) MUST use plain words a non-technical person understands, one idea per sentence, with no unexplained jargon; every error MUST say the one thing to do next.
 - UI styles MUST use `rem` for lengths (not `px`); assume **1rem = 16px**. Prefer Tailwind spacing/type scale utilities when they fit. Exceptions: `0px` in `calc()`/`env()` fallbacks, existing media-query breakpoints, and canvas/measurement APIs that require CSS pixels.
 
+## Agentic engineering
+
+- For nontrivial work, follow `engineering/WORKFLOW.md`; identify the approved OpenSpec change or the required investigation before editing.
+- Product authority lives in `openspec/PRODUCT.md`, `INVARIANTS.md`, `DECISIONS.md` and reconciled `specs/` beneath `openspec/`. Discover relevant specs using the installed OpenSpec CLI. Treat unreconciled root `specs/` as intent evidence; surface conflicts.
+- Read applicable scoped AGENTS.md before touching their code. Use the impact-review skill for changes crossing trust, persistence, runtime or feature boundaries.
+- Authors and independent reviewers use different model providers. Choose the model explicitly per run and verify provider, model, and agent from the session export. Agent permissions and a worktree alone are not a security or read-only boundary.
+- Report exact revisions, approved scope, actual checks and limitations. No unapproved scope expansion or false verification claims.
+- Own the outcome inside approved boundaries: run routine operations and fixes without owner relay, and continue through authorized stages. Escalate only material product, design, privacy or governance choices, with evidence, alternatives, trade-offs and a recommendation. When you fail, fix the responsible instruction, role, skill or discovery path that already owns the gap before adding new text.
+
 ## Code comments
 
 - Comments MUST explain intent, trade-offs, or constraints and remain brief; they MUST NOT restate the code, include issue-tracker IDs, or use `{@link …}` / deep cross-links.
