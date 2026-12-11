@@ -1,6 +1,6 @@
 # Feature Specs
 
-This directory holds feature specifications for Amanuensis. We practice Spec-Driven Development: every nontrivial feature starts here as a written spec before any code is written.
+This directory holds legacy feature specifications for Amanuensis. We practice Spec-Driven Development. On the legacy route, every nontrivial feature starts here as a written spec before any code is written. Native OpenSpec work starts from its approved OpenSpec record instead, under the routes below.
 
 ## Rules
 
