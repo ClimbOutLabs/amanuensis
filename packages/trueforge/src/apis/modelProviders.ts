@@ -4,7 +4,7 @@ import type { Context } from 'hono';
 import type { Logger } from 'winston';
 import type { ResolveRequestContext } from '../auth/identity';
 import configuration from '../config';
-import { modelDestinationFingerprint, type IModelPrivacyStore } from '../db/modelPrivacyStore';
+import { modelDestinationFingerprint, modelPrivacyDbFor, type IModelPrivacyStore } from '../db/modelPrivacyStore';
 import {
   ModelProviderNameConflictError,
   type IModelProviderStore,
@@ -349,16 +349,20 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
             incoming: provider,
             existing: existing?.manifest,
           });
-          return store.upsertProvider({ tenant_id: requestContext.tenant_id, name, manifest }, transaction);
-        });
-        // Destination changes invalidate designations at write time (PRIV-01);
-        // classification already treats mismatched rows as external until this runs.
-        await reconcileDesignations({
-          tenant_id: requestContext.tenant_id,
-          modelProviderStore: store,
-          modelPrivacyStore: deps.modelPrivacyStore,
-        }).catch((error: unknown) => {
-          deps.logger.error('Model privacy reconciliation failed after provider save', extractErrorLogFields(error));
+          const saved = await store.upsertProvider(
+            { tenant_id: requestContext.tenant_id, name, manifest },
+            transaction,
+          );
+          // Destination changes invalidate designations at write time (PRIV-01), in this
+          // same transaction: a failed cleanup rolls the save back instead of leaving a
+          // stale row that a later save back could revive.
+          await reconcileDesignations({
+            tenant_id: requestContext.tenant_id,
+            modelProviderStore: store,
+            modelPrivacyStore: deps.modelPrivacyStore,
+            transaction,
+          });
+          return saved;
         });
         return { record };
       });
@@ -446,13 +450,21 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
       }
       // model_name is unused by deleteProvider (row is keyed by tenant_id + name); GetModelProviderInput
       // is shared with getProvider, which does need it.
-      const didDelete = await store.deleteProvider({ tenant_id: requestContext.tenant_id, name, model_name: '' });
-      if (didDelete) {
-        await deps.modelPrivacyStore.deleteProviderDesignations({
-          tenant_id: requestContext.tenant_id,
-          provider_name: name,
-        });
-      }
+      // Provider and its designations go in one transaction: an interrupted delete must
+      // not leave designation rows that recreating the provider could revive.
+      const didDelete = await deps.withTransaction(async transaction => {
+        const deleted = await store.deleteProvider(
+          { tenant_id: requestContext.tenant_id, name, model_name: '' },
+          transaction,
+        );
+        if (deleted) {
+          await deps.modelPrivacyStore.deleteProviderDesignations(
+            { tenant_id: requestContext.tenant_id, provider_name: name },
+            modelPrivacyDbFor(transaction),
+          );
+        }
+        return deleted;
+      });
       if (!didDelete) {
         return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
       }

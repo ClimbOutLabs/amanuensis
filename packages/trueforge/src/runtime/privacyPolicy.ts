@@ -19,6 +19,7 @@ import type { IAgentStore } from '../db/agentStore';
 import {
   destinationClassFingerprint,
   modelDestinationFingerprint,
+  modelPrivacyDbFor,
   type IModelPrivacyStore,
 } from '../db/modelPrivacyStore';
 import type { IModelProviderStore, ModelProviderRecord } from '../db/modelProviderStore';
@@ -143,14 +144,17 @@ export async function classifyModelFqn(input: {
  * was invalidated stays gone even if the destination later returns (PRIV-01).
  * Returns the deleted keys.
  */
-export async function reconcileDesignations(input: {
+export async function reconcileDesignations<TTransaction>(input: {
   tenant_id: string;
-  modelProviderStore: IModelProviderStore;
+  modelProviderStore: IModelProviderStore<TTransaction>;
   modelPrivacyStore: IModelPrivacyStore;
+  /** Runs the reads and the stale-row deletion on this transaction, so invalidation commits with the provider write. */
+  transaction?: TTransaction | undefined;
 }): Promise<{ provider_name: string; model_id: string }[]> {
+  const privacyDb = modelPrivacyDbFor(input.transaction);
   const [records, designations] = await Promise.all([
-    input.modelProviderStore.listProviders({ tenant_id: input.tenant_id }),
-    input.modelPrivacyStore.listDesignations({ tenant_id: input.tenant_id }),
+    input.modelProviderStore.listProviders({ tenant_id: input.tenant_id }, input.transaction),
+    input.modelPrivacyStore.listDesignations({ tenant_id: input.tenant_id }, privacyDb),
   ]);
   const current = new Map<string, string>();
   for (const record of records) {
@@ -169,12 +173,15 @@ export async function reconcileDesignations(input: {
     row => current.get(`${row.provider_name}\u0000${row.model_id}`) !== row.destination_fingerprint,
   );
   if (stale.length > 0) {
-    await input.modelPrivacyStore.deleteStaleDesignations({
-      tenant_id: input.tenant_id,
-      keep: designations
-        .filter(row => !stale.includes(row))
-        .map(row => ({ provider_name: row.provider_name, model_id: row.model_id })),
-    });
+    await input.modelPrivacyStore.deleteStaleDesignations(
+      {
+        tenant_id: input.tenant_id,
+        keep: designations
+          .filter(row => !stale.includes(row))
+          .map(row => ({ provider_name: row.provider_name, model_id: row.model_id })),
+      },
+      privacyDb,
+    );
   }
   return stale.map(row => ({ provider_name: row.provider_name, model_id: row.model_id }));
 }

@@ -10,7 +10,11 @@ import { SkillCatalog } from '../../../src/catalog/SkillCatalog';
 import configuration from '../../../src/config';
 import { McpServerWithAuthStore } from '../../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
-import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import {
+  ModelPrivacyStore,
+  modelDestinationFingerprint,
+  type IModelPrivacyStore,
+} from '../../../src/db/modelPrivacyStore';
 import type { IModelProviderStore } from '../../../src/db/modelProviderStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
 import { SqliteGlobalSettingsStore } from '../../../src/db/sqlite/global-settings-store/SqliteGlobalSettingsStore';
@@ -109,17 +113,21 @@ async function createRouters(
     envManagedNames?: ReadonlySet<string>;
     resolveHostAddresses?: ResolveAddresses;
     checkSavedProvider?: CheckSavedModelProvider;
+    modelPrivacyStore?: IModelPrivacyStore;
+    database?: ReturnType<typeof createSqliteDb>;
   } = {},
 ): Promise<{
   settingsRouter: ReturnType<typeof createSettingsRouter>;
   catalogRouter: ReturnType<typeof createCatalogRouter>;
   modelsRouter: ReturnType<typeof createModelsRouter>;
   modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   globalSettingsStore: SqliteGlobalSettingsStore;
 }> {
-  const db = createSqliteDb(':memory:');
+  const db = options.database ?? createSqliteDb(':memory:');
   await migrateSqliteToLatest(db);
   const modelProviderStore = new SqliteModelProviderStore(db);
+  const modelPrivacyStore = options.modelPrivacyStore ?? new ModelPrivacyStore(db);
   const tokenStore = new SqliteOAuthTokenStore(db);
   const globalSettingsStore = new SqliteGlobalSettingsStore(db);
   return {
@@ -127,7 +135,7 @@ async function createRouters(
       mcpCatalog: McpCatalog.loadShipped(),
       skillCatalog: { list: () => [] },
       resolveModelProviderStore: () => modelProviderStore,
-      modelPrivacyStore: new ModelPrivacyStore(db),
+      modelPrivacyStore,
       personaStore: new SqlitePersonaStore(db),
       resolveMcpServerStore: () =>
         new McpServerWithAuthStore({
@@ -170,6 +178,7 @@ async function createRouters(
       logger: winston.createLogger({ silent: true }),
     }),
     modelProviderStore,
+    modelPrivacyStore,
     globalSettingsStore,
   };
 }
@@ -965,5 +974,95 @@ describe('the address check on model providers', () => {
     } finally {
       configuration.LOCAL_MODEL_ENDPOINTS = originalEndpoints;
     }
+  });
+
+  it('rolls a provider save back when designation cleanup fails, leaving no stale row to revive', async () => {
+    const db = createSqliteDb(':memory:');
+    await migrateSqliteToLatest(db);
+    const realPrivacy = new ModelPrivacyStore(db);
+    const failingCleanup: IModelPrivacyStore = {
+      getDesignation: (input, tx) => realPrivacy.getDesignation(input, tx),
+      listDesignations: (input, tx) => realPrivacy.listDesignations(input, tx),
+      setDesignation: (input, tx) => realPrivacy.setDesignation(input, tx),
+      deleteDesignation: (input, tx) => realPrivacy.deleteDesignation(input, tx),
+      deleteProviderDesignations: (input, tx) => realPrivacy.deleteProviderDesignations(input, tx),
+      deleteStaleDesignations: () => Promise.reject(new Error('cleanup failed')),
+    };
+    const { settingsRouter, modelProviderStore } = await createRouters({
+      modelPrivacyStore: failingCleanup,
+      database: db,
+    });
+    const created = await settingsRouter.request('/model-providers', postInit(customBody));
+    expect(created.status).toBe(201);
+    const fingerprint = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://llm.internal.example.com/v1',
+      model_id: model.model_id,
+    });
+    await realPrivacy.setDesignation({
+      tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id,
+      provider_name: 'internal',
+      model_id: model.model_id,
+      destination_fingerprint: fingerprint,
+      designated_private: true,
+    });
+
+    const moved = { ...customBody, base_url: 'https://llm.other.example.com/v1' };
+    const response = await settingsRouter.request('/model-providers', putInit(moved));
+    expect(response.status).toBe(500);
+
+    const providers = await modelProviderStore.listProviders({ tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id });
+    expect(providers[0]?.manifest.base_url).toBe('https://llm.internal.example.com/v1');
+    const designation = await realPrivacy.getDesignation({
+      tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id,
+      provider_name: 'internal',
+      model_id: model.model_id,
+    });
+    expect(designation?.destination_fingerprint).toBe(fingerprint);
+  });
+
+  it('deletes a provider and its designations atomically', async () => {
+    const db = createSqliteDb(':memory:');
+    await migrateSqliteToLatest(db);
+    const realPrivacy = new ModelPrivacyStore(db);
+    const failingDelete: IModelPrivacyStore = {
+      getDesignation: (input, tx) => realPrivacy.getDesignation(input, tx),
+      listDesignations: (input, tx) => realPrivacy.listDesignations(input, tx),
+      setDesignation: (input, tx) => realPrivacy.setDesignation(input, tx),
+      deleteDesignation: (input, tx) => realPrivacy.deleteDesignation(input, tx),
+      deleteProviderDesignations: () => Promise.reject(new Error('designation delete failed')),
+      deleteStaleDesignations: (input, tx) => realPrivacy.deleteStaleDesignations(input, tx),
+    };
+    const { settingsRouter, modelProviderStore } = await createRouters({
+      modelPrivacyStore: failingDelete,
+      database: db,
+    });
+    const created = await settingsRouter.request('/model-providers', postInit(customBody));
+    expect(created.status).toBe(201);
+    const fingerprint = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://llm.internal.example.com/v1',
+      model_id: model.model_id,
+    });
+    await realPrivacy.setDesignation({
+      tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id,
+      provider_name: 'internal',
+      model_id: model.model_id,
+      destination_fingerprint: fingerprint,
+      designated_private: true,
+    });
+
+    const response = await settingsRouter.request('/model-providers/internal', { method: 'DELETE' });
+    expect(response.status).toBe(500);
+
+    const providers = await modelProviderStore.listProviders({ tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id });
+    expect(providers.map(provider => provider.name)).toEqual(['internal']);
+    expect(
+      await realPrivacy.getDesignation({
+        tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id,
+        provider_name: 'internal',
+        model_id: model.model_id,
+      }),
+    ).toBeDefined();
   });
 });

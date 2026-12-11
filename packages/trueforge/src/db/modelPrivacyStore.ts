@@ -1,4 +1,4 @@
-import type { Kysely } from 'kysely';
+import { Kysely, type Transaction } from 'kysely';
 import { createHash } from 'node:crypto';
 
 /**
@@ -68,33 +68,63 @@ function toDesignation(row: ModelPrivacyDesignationTable): ModelPrivacyDesignati
   };
 }
 
-export interface IModelPrivacyStore {
-  getDesignation(input: {
-    tenant_id: string;
-    provider_name: string;
-    model_id: string;
-  }): Promise<ModelPrivacyDesignation | undefined>;
-  listDesignations(input: { tenant_id: string }): Promise<ModelPrivacyDesignation[]>;
-  setDesignation(input: Omit<ModelPrivacyDesignation, 'updated_at'> & { now?: Date }): Promise<ModelPrivacyDesignation>;
-  deleteDesignation(input: { tenant_id: string; provider_name: string; model_id: string }): Promise<void>;
-  deleteProviderDesignations(input: { tenant_id: string; provider_name: string }): Promise<void>;
-  /** Deletes every designation for the tenant whose key is not in `keep` (destination-change reconciliation). */
-  deleteStaleDesignations(input: { tenant_id: string; keep: ModelPrivacyDesignationKey[] }): Promise<void>;
+/** A connection or transaction this store can run on; transactions make designation writes atomic with provider writes. */
+export type ModelPrivacyDb = Kysely<ModelPrivacyDatabase> | Transaction<ModelPrivacyDatabase>;
+
+/**
+ * Narrows an unknown transaction handle (from a host store's transaction) to this
+ * store's connection type. A transaction from either dialect's Kysely is one at
+ * runtime; anything else reads as no transaction rather than running elsewhere.
+ */
+export function modelPrivacyDbFor(transaction: unknown): ModelPrivacyDb | undefined {
+  return transaction instanceof Kysely ? transaction : undefined;
 }
 
-export class ModelPrivacyStore implements IModelPrivacyStore {
+export interface IModelPrivacyStore<TTransaction = ModelPrivacyDb> {
+  getDesignation(
+    input: {
+      tenant_id: string;
+      provider_name: string;
+      model_id: string;
+    },
+    transaction?: TTransaction,
+  ): Promise<ModelPrivacyDesignation | undefined>;
+  listDesignations(input: { tenant_id: string }, transaction?: TTransaction): Promise<ModelPrivacyDesignation[]>;
+  setDesignation(
+    input: Omit<ModelPrivacyDesignation, 'updated_at'> & { now?: Date },
+    transaction?: TTransaction,
+  ): Promise<ModelPrivacyDesignation>;
+  deleteDesignation(
+    input: { tenant_id: string; provider_name: string; model_id: string },
+    transaction?: TTransaction,
+  ): Promise<void>;
+  deleteProviderDesignations(
+    input: { tenant_id: string; provider_name: string },
+    transaction?: TTransaction,
+  ): Promise<void>;
+  /** Deletes every designation for the tenant whose key is not in `keep` (destination-change reconciliation). */
+  deleteStaleDesignations(
+    input: { tenant_id: string; keep: ModelPrivacyDesignationKey[] },
+    transaction?: TTransaction,
+  ): Promise<void>;
+}
+
+export class ModelPrivacyStore implements IModelPrivacyStore<ModelPrivacyDb> {
   readonly #db: Kysely<ModelPrivacyDatabase>;
 
   constructor(db: Kysely<ModelPrivacyDatabase>) {
     this.#db = db;
   }
 
-  async getDesignation(input: {
-    tenant_id: string;
-    provider_name: string;
-    model_id: string;
-  }): Promise<ModelPrivacyDesignation | undefined> {
-    const row = await this.#db
+  async getDesignation(
+    input: {
+      tenant_id: string;
+      provider_name: string;
+      model_id: string;
+    },
+    transaction?: ModelPrivacyDb | undefined,
+  ): Promise<ModelPrivacyDesignation | undefined> {
+    const row = await (transaction ?? this.#db)
       .selectFrom('model_privacy_designation')
       .selectAll()
       .where('tenant_id', '=', input.tenant_id)
@@ -104,8 +134,11 @@ export class ModelPrivacyStore implements IModelPrivacyStore {
     return row === undefined ? undefined : toDesignation(row);
   }
 
-  async listDesignations(input: { tenant_id: string }): Promise<ModelPrivacyDesignation[]> {
-    const rows = await this.#db
+  async listDesignations(
+    input: { tenant_id: string },
+    transaction?: ModelPrivacyDb | undefined,
+  ): Promise<ModelPrivacyDesignation[]> {
+    const rows = await (transaction ?? this.#db)
       .selectFrom('model_privacy_designation')
       .selectAll()
       .where('tenant_id', '=', input.tenant_id)
@@ -115,6 +148,7 @@ export class ModelPrivacyStore implements IModelPrivacyStore {
 
   async setDesignation(
     input: Omit<ModelPrivacyDesignation, 'updated_at'> & { now?: Date },
+    transaction?: ModelPrivacyDb | undefined,
   ): Promise<ModelPrivacyDesignation> {
     const updated_at = (input.now ?? new Date()).toISOString();
     const values: ModelPrivacyDesignationTable = {
@@ -125,7 +159,7 @@ export class ModelPrivacyStore implements IModelPrivacyStore {
       designated_private: input.designated_private ? 1 : 0,
       updated_at,
     };
-    await this.#db
+    await (transaction ?? this.#db)
       .insertInto('model_privacy_designation')
       .values(values)
       .onConflict(conflict =>
@@ -139,8 +173,11 @@ export class ModelPrivacyStore implements IModelPrivacyStore {
     return toDesignation(values);
   }
 
-  async deleteDesignation(input: { tenant_id: string; provider_name: string; model_id: string }): Promise<void> {
-    await this.#db
+  async deleteDesignation(
+    input: { tenant_id: string; provider_name: string; model_id: string },
+    transaction?: ModelPrivacyDb | undefined,
+  ): Promise<void> {
+    await (transaction ?? this.#db)
       .deleteFrom('model_privacy_designation')
       .where('tenant_id', '=', input.tenant_id)
       .where('provider_name', '=', input.provider_name)
@@ -148,17 +185,24 @@ export class ModelPrivacyStore implements IModelPrivacyStore {
       .execute();
   }
 
-  async deleteProviderDesignations(input: { tenant_id: string; provider_name: string }): Promise<void> {
-    await this.#db
+  async deleteProviderDesignations(
+    input: { tenant_id: string; provider_name: string },
+    transaction?: ModelPrivacyDb | undefined,
+  ): Promise<void> {
+    await (transaction ?? this.#db)
       .deleteFrom('model_privacy_designation')
       .where('tenant_id', '=', input.tenant_id)
       .where('provider_name', '=', input.provider_name)
       .execute();
   }
 
-  async deleteStaleDesignations(input: { tenant_id: string; keep: ModelPrivacyDesignationKey[] }): Promise<void> {
+  async deleteStaleDesignations(
+    input: { tenant_id: string; keep: ModelPrivacyDesignationKey[] },
+    transaction?: ModelPrivacyDb | undefined,
+  ): Promise<void> {
+    const db = transaction ?? this.#db;
     const keepKeys = new Set(input.keep.map(entry => `${entry.provider_name}\u0000${entry.model_id}`));
-    const rows = await this.#db
+    const rows = await db
       .selectFrom('model_privacy_designation')
       .select(['provider_name', 'model_id'])
       .where('tenant_id', '=', input.tenant_id)
@@ -167,7 +211,7 @@ export class ModelPrivacyStore implements IModelPrivacyStore {
     if (stale.length === 0) {
       return;
     }
-    await this.#db
+    await db
       .deleteFrom('model_privacy_designation')
       .where('tenant_id', '=', input.tenant_id)
       .where(eb =>

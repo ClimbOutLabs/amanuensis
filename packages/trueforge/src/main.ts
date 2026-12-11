@@ -816,6 +816,19 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
   // The env-managed Token Factory provider and default model are written before the first request,
   // so no Settings step is needed. TrueFoundry mode lists providers from TrueFoundry instead.
   if (!isTrueFoundryModeEnabled(configuration)) {
+    // Pre-clean against the destinations stored before this boot's env write, so a
+    // crash after a previous boot's env change cannot leave a stale row a later
+    // boot (or save) back to the old destination would revive (DR-08 round 3).
+    await withTransaction(transaction =>
+      reconcileDesignations({
+        tenant_id: TENANT_ID,
+        modelProviderStore,
+        modelPrivacyStore,
+        transaction,
+      }),
+    ).catch((error: unknown) => {
+      logger.warn('Model privacy reconciliation failed at boot', extractErrorLogFields(error));
+    });
     const outcome = await ensureEnvManagedTokenFactoryProvider({
       store: modelProviderStore,
       tenant_id: TENANT_ID,
@@ -835,11 +848,14 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
       });
     }
     // Boot destination changes invalidate designations at write time (PRIV-01).
-    await reconcileDesignations({
-      tenant_id: TENANT_ID,
-      modelProviderStore,
-      modelPrivacyStore,
-    }).catch((error: unknown) => {
+    await withTransaction(transaction =>
+      reconcileDesignations({
+        tenant_id: TENANT_ID,
+        modelProviderStore,
+        modelPrivacyStore,
+        transaction,
+      }),
+    ).catch((error: unknown) => {
       logger.warn('Model privacy reconciliation failed at boot', extractErrorLogFields(error));
     });
   }
