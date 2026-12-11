@@ -1,0 +1,53 @@
+# Amanuensis — Decisions
+
+Status: Authoritative. Approved by the owner.
+This document records choices. It does not restate PRODUCT.md or INVARIANTS.md.
+Where a choice depends on them, it cites them by section or number.
+
+## Decided
+
+- DEC-01 Platform relationship, product definition, and core concepts are as stated in PRODUCT.md. They are not restated here.
+- DEC-02 Offline mode is no longer a supported product feature.
+- DEC-03 Hindsight is entirely superseded.
+- DEC-04 Semantic memory retrieval runs locally. The embedding model is a delegated engineering decision.
+- DEC-05 Docker is the supported sandbox provider. Hardened sandbox slots are intentional security architecture.
+- DEC-06 Prompt Guard is experimental and disabled by default.
+- DEC-07 First-party connectors receive preferential treatment because the owner controls their implementation and release lifecycle, within INV-11 to INV-13.
+- DEC-08 Web search provider selection is a delegated engineering decision.
+- DEC-09 Email must accommodate multiple providers and authentication mechanisms. OAuth must not be the only supported mechanism.
+- DEC-10 Derived facts should remain consistent with their source memories following user edits or deletions.
+
+## Governance
+
+- GOV-01 Every supported feature has an authoritative SPEC that is reconciled against its implementation.
+- GOV-02 The owner approves material product requirements, material architectural decisions, any material decision outside delegated authority, and any change to INVARIANTS.md or to the tests that verify an invariant.
+- GOV-03 Engineering decisions are delegated only within approved boundaries. Anything outside them returns to the owner under GOV-02.
+- GOV-04 Owner-facing SPECs describe observable behavior, not implementation mechanisms.
+- GOV-05 A standard SPEC targets 400 words. Above 700 words it receives a non-blocking warning only.
+- GOV-06 OpenSpec manages the specification lifecycle.
+- GOV-07 A fresh specification agent receives authoritative context and then independently discovers the SPECs that apply to its task.
+- GOV-08 Agents surface conflicts and missing decisions. They do not invent product intent.
+- GOV-09 Material implementation changes require independent review and verification.
+
+## Unresolved product decisions
+
+Only the owner can close these. They are product decisions, not verification tasks.
+
+- OPEN-01 Memory encryption and recoverable key management.
+- OPEN-03 Equivalence of security guarantees across the supported Docker execution paths.
+- OPEN-04 Whether connector trust binds to a validated implementation version.
+- OPEN-05 Remaining historical architectural decisions in the original private repository: adopt, reject, or supersede each one.
+- OPEN-06 Further ambiguity found during reconciliation is recorded here for the owner. It is not resolved silently.
+
+## Implementation verification questions
+
+These are evidence questions only. They add no product requirement and create no release blocker by themselves.
+A finding is handled under the invariant or SPEC it actually concerns.
+
+- VER-01 Do stored credentials meet INV-06, and does any credential reach a sandbox under INV-07?
+- VER-02 Is any product telemetry emitted, under INV-04, and does each external flow match INV-05?
+- VER-03 Does export return the user's data completely and in usable form, per PRODUCT.md?
+- VER-04 What guarantees does each Docker execution path provide, and can any path bypass INV-08 to INV-10?
+- VER-05 Is Prompt Guard off in a fresh install, per DEC-06?
+- VER-06 Does semantic retrieval stay local at retrieval time, per DEC-04?
+- VER-07 Does the current implementation keep derived facts consistent with their source memories after a user edits or deletes a memory, as DEC-10 requires?
