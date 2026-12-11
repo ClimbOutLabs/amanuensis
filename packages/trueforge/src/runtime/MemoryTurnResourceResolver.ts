@@ -73,7 +73,7 @@ export interface MemoryTurnContext {
         classifyModel: (fqn: string) => Promise<'private' | 'external' | undefined>;
       }
     | undefined;
-  /** INV-05 per-item screen authorization (owner fork E); absent screens every item as before. */
+  /** INV-05 per-item screen authorization (owner fork E); absent, nothing is screened (fail closed). */
   screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
   /** DR-03: re-reads the current memory read plan per later iteration; absent disables revalidation. */
   revalidateReadPlan?: (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;

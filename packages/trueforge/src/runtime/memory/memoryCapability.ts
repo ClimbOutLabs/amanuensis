@@ -1048,7 +1048,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
   private readonly previousTurnId: string | null;
   /** Undefined when the recall screen is disabled; then recall is lossless and unscreened. */
   private readonly screenClient: ScreenClient | undefined;
-  /** INV-05 screen authorization per recalled item (owner fork E); absent, all items are screened as before. */
+  /** INV-05 screen authorization per recalled item (owner fork E); absent, items stay unscreened (fail closed). */
   private readonly screenAuthorize:
     ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
   /** When false, memory recall and retention are disabled by the user for this session. */

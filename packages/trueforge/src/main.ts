@@ -819,6 +819,8 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     // Pre-clean against the destinations stored before this boot's env write, so a
     // crash after a previous boot's env change cannot leave a stale row a later
     // boot (or save) back to the old destination would revive (DR-08 round 3).
+    // A failed reconciliation aborts boot rather than serving with stale rows a later
+    // save back to the old destination could revive (DR-08 round 4).
     await withTransaction(transaction =>
       reconcileDesignations({
         tenant_id: TENANT_ID,
@@ -826,9 +828,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
         modelPrivacyStore,
         transaction,
       }),
-    ).catch((error: unknown) => {
-      logger.warn('Model privacy reconciliation failed at boot', extractErrorLogFields(error));
-    });
+    );
     const outcome = await ensureEnvManagedTokenFactoryProvider({
       store: modelProviderStore,
       tenant_id: TENANT_ID,
@@ -847,7 +847,8 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
         logger,
       });
     }
-    // Boot destination changes invalidate designations at write time (PRIV-01).
+    // Boot destination changes invalidate designations at write time (PRIV-01);
+    // failure aborts boot for the same reason as the pre-clean above.
     await withTransaction(transaction =>
       reconcileDesignations({
         tenant_id: TENANT_ID,
@@ -855,9 +856,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
         modelPrivacyStore,
         transaction,
       }),
-    ).catch((error: unknown) => {
-      logger.warn('Model privacy reconciliation failed at boot', extractErrorLogFields(error));
-    });
+    );
   }
   const mcpCatalog = McpCatalog.load(configuration.MCP_CATALOG_PATH);
   // Runs before the default seed, so an instance set to Tavily never also gets the Parallel connector as its provider.
