@@ -450,6 +450,13 @@ describe('model provider export and import round trip', () => {
         subject: { tenantId: TENANT, subjectId: 'bob', subjectDisplayName: 'bob', agentIds: [] },
         maxBytes: 1024 * 1024 * 1024,
       });
+      // The import really landed destination B, and the stale A designation is gone with it.
+      const afterImport = await target.stores.modelProviderStore.getProvider({
+        tenant_id: TENANT,
+        name: 'lab-box',
+        model_name: 'local-1',
+      });
+      expect(afterImport?.manifest.base_url).toBe('https://other.example.com/v1');
       expect(
         await targetPrivacy.getDesignation({ tenant_id: TENANT, provider_name: 'lab-box', model_id: 'local-1' }),
       ).toBeUndefined();
@@ -465,6 +472,12 @@ describe('model provider export and import round trip', () => {
           models: [{ model_id: 'local-1', name: 'local-1', properties: {} }],
         },
       });
+      const afterPutBack = await target.stores.modelProviderStore.getProvider({
+        tenant_id: TENANT,
+        name: 'lab-box',
+        model_name: 'local-1',
+      });
+      expect(afterPutBack?.manifest.base_url).toBe('https://llm.example.com/v1');
       expect(
         await targetPrivacy.getDesignation({ tenant_id: TENANT, provider_name: 'lab-box', model_id: 'local-1' }),
       ).toBeUndefined();

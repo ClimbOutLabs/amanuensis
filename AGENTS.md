@@ -27,10 +27,12 @@
 ## Agentic engineering
 
 - For nontrivial work, follow `engineering/WORKFLOW.md`; identify the approved OpenSpec change or the required investigation before editing.
+- Builds, compilation, and resource-intensive tests run on the buildbox (`opc@100.113.87.108`, dedicated key `~/.ssh/buildbox-deploy` on the DGX), never on the DGX host. Sync the exact candidate tree including uncommitted changes, run package scripts there, and bring only results back. The DGX is reserved for inference and agent coordination. Procedure: `engineering/WORKFLOW.md` §6.
 - Product authority lives in `openspec/PRODUCT.md`, `INVARIANTS.md`, `DECISIONS.md` and reconciled `specs/` beneath `openspec/`. Discover relevant specs using the installed OpenSpec CLI. Treat unreconciled root `specs/` as intent evidence; surface conflicts.
 - Read applicable scoped AGENTS.md before touching their code. Use the impact-review skill for changes crossing trust, persistence, runtime or feature boundaries.
 - Authors and independent reviewers use different model providers. Choose the model explicitly per run and verify provider, model, and agent from the session export. Agent permissions and a worktree alone are not a security or read-only boundary.
 - Report exact revisions, approved scope, actual checks and limitations. No unapproved scope expansion or false verification claims.
+- Record every owner decision automatically in the same session: durable product/governance decisions go to `openspec/DECISIONS.md` (GOV-11), and every decision also goes into the active change's canonical owner-decisions record, in the same commit as the work it enables. A decision held only in conversation or logs is not recorded.
 - Own the outcome inside approved boundaries: run routine operations and fixes without owner relay, and continue through authorized stages. Escalate only material product, design, privacy or governance choices, presented starting with the plain-language product question, then current behavior, stakes, alternatives, user-visible consequences, risks and a recommendation, with technical details and invariant references as supporting context (`engineering/WORKFLOW.md`, Ownership and escalation). When you fail, fix the responsible instruction, role, skill or discovery path that already owns the gap before adding new text.
 
 ## Code comments
