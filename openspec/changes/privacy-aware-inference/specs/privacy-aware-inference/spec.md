@@ -71,7 +71,7 @@ Privacy evaluation SHALL apply to the destination that actually serves a request
 
 ### Requirement: PRIV-08 — Continuity
 
-Existing models, personas, roles, conversations, memories, data and explicit sharing grants SHALL retain established functionality, status and access, with no reconfirmation for unchanged settings and nothing retrospectively deleted, reclassified or restricted. Previously implicit General Memory and Learned Profile access is excepted, governed by persona-context-authorization under DEC-16. New defaults and warnings SHALL apply to new configurations and relevant changes: a model's own provider, endpoint or designation change, or an assignment change. An assignment change SHALL evaluate the model's existing classification and SHALL NOT alter it for other assignments. Continuity SHALL NOT exempt a private conversation from PRIV-02, PRIV-03 or PRIV-04.
+Existing models, personas, roles, conversations, memories, data and explicit sharing grants SHALL retain established functionality, status and access, with no reconfirmation for unchanged settings and nothing retrospectively deleted, reclassified or restricted. Two exceptions apply: previously implicit General Memory and Learned Profile access is governed by persona-context-authorization under proposed DEC-16, and past-chat access is governed by PRIV-09 as an explicit exception to continuity. New defaults and warnings SHALL apply to new configurations and relevant changes: a model's own provider, endpoint or designation change, or an assignment change. An assignment change SHALL evaluate the model's existing classification and SHALL NOT alter it for other assignments. Continuity SHALL NOT exempt a private conversation from PRIV-02, PRIV-03 or PRIV-04.
 
 #### Scenario: Assignment only
 
@@ -90,7 +90,12 @@ Assistant-initiated past-chat search SHALL be available only to private inferenc
 #### Scenario: Private search within scope
 
 - **WHEN** a private persona searches within its approved context-sharing scope
-- **THEN** matching content may be returned, subject to past-chat settings
+- **THEN** matching content is returned to that private recipient only, subject to past-chat settings
+
+#### Scenario: Indirect external delivery
+
+- **WHEN** a private helper obtains a past-chat result while acting for an external recipient
+- **THEN** no past-chat content is returned onward to the external recipient
 
 #### Scenario: Sidebar search
 

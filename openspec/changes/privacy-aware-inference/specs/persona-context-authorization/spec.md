@@ -42,10 +42,17 @@ If either decision is unconfigured, persona inference SHALL fail before any cont
 
 The card SHALL identify the persona's inference model and its privacy classification. For an external persona, granting either source SHALL first present actual examples of information that may become accessible, retrieved and displayed locally only, and SHALL state that the authorization covers current and future contents and that examples are not exhaustive. Revocation SHALL be frictionless and SHALL require no confirmation, while stating that it prevents future access and cannot retract previous disclosures.
 
+Revocation takes effect for future retrieval and dispatch. Queued, scheduled, retrying, or resumed work SHALL recheck the current authorization at dispatch; a revoked source SHALL NOT be newly dispatched. Content already sent is not retracted.
+
 #### Scenario: Revoke
 
 - **WHEN** a user revokes a grant
-- **THEN** access stops at once, with the non-retraction statement shown and no approval step
+- **THEN** access stops at once for future use, with the non-retraction statement shown and no approval step
+
+#### Scenario: Revoked source already queued
+
+- **WHEN** a task holding a since-revoked source is about to dispatch
+- **THEN** the revoked source is withheld at dispatch and the task proceeds without it or fails visibly
 
 ### Requirement: CTX-05 — One authoritative authorization
 

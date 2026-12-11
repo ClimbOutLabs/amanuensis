@@ -20,10 +20,11 @@ mean public.
 
 Authoritative context: openspec/PRODUCT.md, openspec/INVARIANTS.md
 (INV-01, INV-02, INV-05, INV-09, INV-10, INV-14, INV-15),
-openspec/DECISIONS.md (DEC-13, DEC-14, DEC-16 to DEC-18 as approved),
-and the approved Email SPEC as the structural example. Existing
-implementation and historical specs/ documents are evidence, not
-authority.
+openspec/DECISIONS.md as approved at this revision (its decided list
+ends at DEC-12), and the approved Email SPEC as the structural
+example. Decisions DEC-13 to DEC-18 named in this proposal are
+proposed amendments, not approved authority. Existing implementation
+and historical specs/ documents are evidence, not authority.
 
 ## What Changes
 
@@ -102,8 +103,7 @@ Replace the Persona bullet and add after Model role:
 
 ### DECISIONS.md
 
-DEC-13 (Token Factory retirement) and DEC-14 (configuration
-continuity) are approved. Add DEC-15, DEC-16, DEC-17 and DEC-18:
+Status: DEC-13 to DEC-18 are proposed decision amendments in this change. They are not recorded as approved in `openspec/DECISIONS.md` at this revision, and no approval is claimed here. Owner approval is required before any of them takes effect. If approved, add DEC-15, DEC-16, DEC-17 and DEC-18:
 
 ```markdown
 - DEC-15 Privacy-aware inference, Learned Profile sharing and Persona Context Authorization are as specified in their proposed SPECs. Model privacy is by user declaration, conversation privacy is one-way, auxiliary inference including subagents is covered, and persona models are exclusive to persona settings.
@@ -171,6 +171,16 @@ designated scoped and revocable under INV-15 on approval.
   without searchable external access to historical conversations.
   Indexes and contents are preserved, so the loss is of access,
   not of data.
+
+## Open owner decisions
+
+These items materially affect product intent, privacy guarantees, or architecture. They are open at this revision and are not resolved by this proposal:
+
+- OD-1 Decision record and legacy start state: approve or amend proposed DEC-13 to DEC-18, and specify the starting classification and grandfathering for existing undeclared models and conversations.
+- OD-2 Effective recipient scope: define which effective recipients may receive persona-owned or granted context, what destination changes invalidate a confirmation, and how unattended roles without a conversation are treated.
+- OD-3 Privacy transition trigger: define what establishes private status, which calls may run before persona identity or authorization is resolved, and what inputs they may receive.
+- OD-4 Past-chat authorization: specify search scope for own, main-assistant, shared, and mixed-persona history, and the delivery rule that no private helper or retained result acts as an intermediary to an external recipient.
+- OD-5 Raw retained exchanges: decide whether a memory grant can cover raw retained conversation exchanges, and if so which recipients may process them. Until decided, the claim that historical conversation content stays protected does not cover that path.
 
 ## Impact
 

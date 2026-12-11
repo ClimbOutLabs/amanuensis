@@ -17,16 +17,21 @@ The main assistant SHALL always have access to the Learned Profile, regardless o
 
 ### Requirement: LP-02 — No persona contribution
 
-Personas SHALL NOT contribute to or modify the Learned Profile. This SHALL apply prospectively from adoption.
+Personas SHALL NOT contribute to or modify the Learned Profile. This SHALL apply prospectively from adoption. Contribution is judged by the acting persona: inputs derived from a persona turn SHALL NOT update the Learned Profile, even when any learning or memory processing runs later or in the background.
 
 #### Scenario: Persona turn, learning on
 
 - **WHEN** a persona answers
 - **THEN** no Learned Profile line is added or changed
 
+#### Scenario: Delayed processing of persona input
+
+- **WHEN** a background job later processes input derived from a persona turn
+- **THEN** no Learned Profile line is added or changed from that input
+
 ### Requirement: LP-03 — Access decision
 
-Persona access to the Learned Profile SHALL be granted, denied or unconfigured solely under the persona-context-authorization capability. It SHALL be read-only, SHALL be independent of private or external inference, SHALL reuse the existing memory-sharing abstraction, and SHALL NOT introduce a separate Learned Profile permissions framework.
+Persona access to the Learned Profile SHALL be granted, denied or unconfigured solely under the persona-context-authorization capability. It SHALL be read-only and SHALL be independent of private or external inference. The same authoritative authorization state governs every surface; no surface records a separate Learned Profile grant.
 
 #### Scenario: Granted persona
 
