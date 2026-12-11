@@ -10,6 +10,7 @@ import {
   ListPersonasResponseSchema,
   PersonaIdParamsSchema,
   SetSessionPersonaRequestSchema,
+  UpdatePersonaContextAuthorizationRequestSchema,
   UpdatePersonaRequestSchema,
 } from '../schemas/persona';
 import { SessionIdParamsSchema } from '../schemas/session';
@@ -100,6 +101,41 @@ export const updatePersonaRoute = createRoute({
     ...unavailableModelResponse,
     ...notFoundResponse,
     ...conflictResponse,
+    ...protectedResponses,
+  },
+});
+
+export const updatePersonaContextAuthorizationRoute = createRoute({
+  method: 'patch',
+  path: '/{persona_id}/context-authorization',
+  tags: [OpenApiTag.PERSONAS],
+  summary: 'Record persona context-access decisions',
+  description:
+    'Records the General Memory and Learned Profile decisions for one persona (CTX-02). Granting either source to an external persona requires confirmed=true after the disclosure dialog. The write is compare-and-commit on authorization_revision.',
+  'x-fern-sdk-group-name': ['personas'],
+  'x-fern-sdk-method-name': 'update_context_authorization',
+  request: {
+    params: PersonaIdParamsSchema,
+    body: {
+      content: { 'application/json': { schema: UpdatePersonaContextAuthorizationRequestSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: { content: { 'application/json': { schema: GetPersonaResponseSchema } }, description: 'Updated persona.' },
+    400: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'Invalid request body.',
+    },
+    ...notFoundResponse,
+    409: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'The persona changed since it was shown. Review the context access card again, then save.',
+    },
+    422: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'Granting a source to an external persona needs the disclosure confirmation first.',
+    },
     ...protectedResponses,
   },
 });

@@ -32,6 +32,11 @@ const GUIDE: Persona = {
   created_at: '2026-08-27T00:00:00.000Z',
   updated_at: '2026-08-27T00:00:00.000Z',
   updated_by: 'u1',
+  context_authorization: {
+    general_memory: { status: 'unconfigured', destination_fingerprint: null },
+    learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+  },
+  authorization_revision: 0,
 };
 
 const NAMED_PERSONA: Persona = {

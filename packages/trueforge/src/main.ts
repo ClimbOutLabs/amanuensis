@@ -120,6 +120,7 @@ import type { ILocalUserStore } from './db/localUserStore';
 import type { IMcpServerStore, IMcpServerWithAuthStore } from './db/mcpServerStore';
 import { McpServerWithAuthStore } from './db/McpServerWithAuthStore';
 import type { IMcpToolGrantStore } from './db/mcpToolGrantStore';
+import { ModelPrivacyStore, type IModelPrivacyStore } from './db/modelPrivacyStore';
 import type { IModelProviderStore } from './db/modelProviderStore';
 import { NoticingStore, type INoticingStore } from './db/noticingStore';
 import type { IPersonalizationStore } from './db/personalizationStore';
@@ -285,6 +286,7 @@ interface ServerPersistence<TTransaction> {
   goalStore: IGoalStore<TTransaction>;
   reachSettingsStore: IReachSettingsStore;
   personTimezoneStore: IPersonTimezoneStore;
+  modelPrivacyStore: IModelPrivacyStore;
   textContactStore: ITextContactStore;
   phoneCallStore: IPhoneCallStore;
   noticingStore: INoticingStore;
@@ -536,6 +538,7 @@ async function createStandalonePersistence(options: {
     goalStore: createGoalStoreAdapter({ store: new GoalStore(db), db }),
     reachSettingsStore: new ReachSettingsStore(db),
     personTimezoneStore: new PersonTimezoneStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
     textContactStore: new TextContactStore(db),
     phoneCallStore: new PhoneCallStore(db),
     noticingStore: new NoticingStore(db),
@@ -731,6 +734,7 @@ async function createDistributedPersistence(options: {
     goalStore: createGoalStoreAdapter({ store: new GoalStore(db), db }),
     reachSettingsStore: new ReachSettingsStore(db),
     personTimezoneStore: new PersonTimezoneStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
     textContactStore: new TextContactStore(db),
     phoneCallStore: new PhoneCallStore(db),
     noticingStore: new NoticingStore(db),
@@ -783,6 +787,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     goalStore,
     reachSettingsStore,
     personTimezoneStore,
+    modelPrivacyStore,
     textContactStore,
     phoneCallStore,
     noticingStore,
@@ -1241,6 +1246,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     sandboxProviderStore,
     personalizationStore,
     personaStore,
+    modelPrivacyStore,
     modelProviderStore,
     spaceStore,
     repositoryStore,

@@ -58,6 +58,7 @@ import type {
 } from '../goalStore';
 import type { LocalUserTable } from '../localUserStore';
 import type { OAuthClient, OAuthPendingAuthorizationData, OAuthServer, OAuthToken } from '../mcpServerStore';
+import type { ModelPrivacyDesignationTable } from '../modelPrivacyStore';
 import type { NoticingCheckpointTable, NoticingEventTable, ReachLeaseTable } from '../noticingStore';
 import type { PersonTimezoneTable } from '../personTimezoneStore';
 import type { PhoneCallTable } from '../phoneCallStore';
@@ -683,6 +684,8 @@ export interface PersonaTable {
   aliases: JsonbColumn<string[]>;
   instructions: string;
   model_name: string;
+  context_authorization: JsonbColumn<import('../../personas/persona').PersonaContextAuthorization>;
+  authorization_revision: number;
   created_at: string;
   updated_at: string;
   updated_by: string;
@@ -894,6 +897,7 @@ export interface Database {
   thread_context_log: ThreadContextLogTable;
   thread_capability_state: ThreadCapabilityStateTable;
   model_provider: ModelProviderTable;
+  model_privacy_designation: ModelPrivacyDesignationTable;
   skill: SkillTable;
   sandbox_provider: SandboxProviderTable;
   agent: AgentTable;

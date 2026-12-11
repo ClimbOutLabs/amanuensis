@@ -30,6 +30,7 @@ import { BriefItemCompletionStore } from '../../src/db/briefItemCompletionStore'
 import type { IMcpServerStore } from '../../src/db/mcpServerStore';
 import { McpServerWithAuthStore } from '../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../src/db/modelPrivacyStore';
 import { RecallExclusionStore } from '../../src/db/recallExclusionStore';
 import { SentinelAuditStore } from '../../src/db/sentinelAuditStore';
 import { SqliteAgentStore } from '../../src/db/sqlite/agent-store/SqliteAgentStore';
@@ -219,6 +220,7 @@ function buildApp(input: {
     agentStore,
     personalizationStore: new SqlitePersonalizationStore(db),
     personaStore,
+    modelPrivacyStore: new ModelPrivacyStore(db),
     modelProviderStore,
     spaceStore: new SqliteSpaceStore(db),
     repositoryStore: new SqliteRepositoryStore(db),

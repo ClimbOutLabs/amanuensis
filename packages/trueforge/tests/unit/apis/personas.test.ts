@@ -10,6 +10,7 @@ import { TENANT_ID } from '../../../src/apis/sessions';
 import { createAppErrorHandler } from '../../../src/app';
 import type { RequestContext } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
 import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
 import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
@@ -85,6 +86,7 @@ async function setup() {
   const personas = mount(
     createPersonasRouter({
       personaStore,
+      modelPrivacyStore: new ModelPrivacyStore(db),
       resolveModelProviderStore: () => modelProviderStore,
       resolveRequestContext: () => user,
       knowledgeDir,

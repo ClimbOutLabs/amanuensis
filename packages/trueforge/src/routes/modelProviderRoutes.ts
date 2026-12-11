@@ -3,14 +3,17 @@
  * Discovery catalog lives at GET /api/v1/catalogs/model-providers.
  * Handlers are registered in apis/modelProviders.ts.
  */
-import { createRoute } from '@hono/zod-openapi';
+import { createRoute, z } from '@hono/zod-openapi';
 import { RequestErrorResponseSchema } from '../schemas/errors';
 import {
   CreateModelProviderRequestSchema,
   DeleteModelProviderResponseSchema,
+  GetModelPrivacyResponseSchema,
   GetModelProviderResponseSchema,
   ListModelProvidersResponseSchema,
   ModelProviderNameParamsSchema,
+  PrivacySafeguardResponseSchema,
+  UpdateModelPrivacyRequestSchema,
   UpdateModelProviderRequestSchema,
 } from '../schemas/modelProvider';
 import { OpenApiTag } from './openapiTags';
@@ -76,6 +79,51 @@ export const createModelProviderRoute = createRoute({
   },
 });
 
+export const DeleteModelProviderRequestQuerySchema = z
+  .object({
+    confirm_designation_loss: z
+      .literal('true')
+      .optional()
+      .describe('True when the user confirmed losing private designations this delete would remove.'),
+    safeguard_revision: z.string().optional().describe('Revision returned with the safeguard list.'),
+  })
+  .openapi('DeleteModelProviderRequestQuery');
+
+export const updateModelPrivacyRoute = createRoute({
+  method: 'put',
+  path: '/privacy',
+  tags: [OpenApiTag.MODELS],
+  summary: 'Designate a model private or external',
+  description:
+    'Records the user declaration that one configured model is private (or removes it), bound to the model’s current destination. Removing a designation used by personas first returns the safeguard list (409) naming each affected persona.',
+  'x-fern-sdk-group-name': ['settings', 'modelProviders'],
+  'x-fern-sdk-method-name': 'update_privacy',
+  request: {
+    body: {
+      content: { 'application/json': { schema: UpdateModelPrivacyRequestSchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: GetModelPrivacyResponseSchema } },
+      description: 'The recorded designation state.',
+    },
+    400: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'Invalid request body.',
+    },
+    404: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'No such provider or model.',
+    },
+    409: {
+      content: { 'application/json': { schema: PrivacySafeguardResponseSchema } },
+      description: 'Safeguard list: confirm the exact affected personas to remove this designation.',
+    },
+  },
+});
+
 export const deleteModelProviderRoute = createRoute({
   method: 'delete',
   path: '/{name}',
@@ -85,6 +133,7 @@ export const deleteModelProviderRoute = createRoute({
   'x-fern-sdk-method-name': 'delete',
   request: {
     params: ModelProviderNameParamsSchema,
+    query: DeleteModelProviderRequestQuerySchema,
   },
   responses: {
     200: {
@@ -96,8 +145,9 @@ export const deleteModelProviderRoute = createRoute({
       description: 'No model provider with this name',
     },
     409: {
-      content: { 'application/json': { schema: RequestErrorResponseSchema } },
-      description: 'The provider is managed by the server environment (`error.code` is `env_managed_provider`).',
+      content: { 'application/json': { schema: PrivacySafeguardResponseSchema } },
+      description:
+        'The provider is managed by the server environment (`error.code` is `env_managed_provider`), or a safeguard list applies before deleting private designations.',
     },
   },
 });
@@ -128,8 +178,9 @@ export const putModelProviderRoute = createRoute({
       description: 'Invalid request body, or redacted API key with no stored secret to keep.',
     },
     409: {
-      content: { 'application/json': { schema: RequestErrorResponseSchema } },
-      description: 'The provider is managed by the server environment (`error.code` is `env_managed_provider`).',
+      content: { 'application/json': { schema: PrivacySafeguardResponseSchema } },
+      description:
+        'The provider is managed by the server environment (`error.code` is `env_managed_provider`), or a safeguard list applies before losing private designations.',
     },
     424: {
       content: { 'application/json': { schema: RequestErrorResponseSchema } },

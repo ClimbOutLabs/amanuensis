@@ -66,6 +66,11 @@ const ZARA: Persona = {
   created_at: '2026-10-01T00:00:00.000Z',
   updated_at: '2026-10-01T00:00:00.000Z',
   updated_by: 'alice',
+  context_authorization: {
+    general_memory: { status: 'unconfigured', destination_fingerprint: null },
+    learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+  },
+  authorization_revision: 0,
   display_name: 'Zara',
   aliases: [],
   instructions: 'Answer as a careful archivist.',

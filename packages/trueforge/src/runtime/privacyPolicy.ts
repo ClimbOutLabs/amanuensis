@@ -1,0 +1,230 @@
+/**
+ * Privacy policy (PRIV/LP/CTX): the one owner for model classification,
+ * destination fingerprints, persona-context gates, grant validity, and the
+ * serialized disclosure-write boundary. Stores and resolvers call here
+ * instead of re-deriving destinations (notably: a local endpoint never
+ * establishes private inference — only a designation row whose fingerprint
+ * matches the model's current destination does).
+ */
+import { createHash } from 'node:crypto';
+import {
+  destinationClassFingerprint,
+  modelDestinationFingerprint,
+  type IModelPrivacyStore,
+} from '../db/modelPrivacyStore';
+import type { IModelProviderStore, ModelProviderRecord } from '../db/modelProviderStore';
+import type { IPersonaStore } from '../db/personaStore';
+import type { Persona } from '../personas/persona';
+import type { ConfiguredModel } from '../schemas/modelProvider';
+
+export { destinationClassFingerprint, modelDestinationFingerprint };
+
+export type ModelPrivacyClass = 'private' | 'external';
+
+export interface ClassifiedModel {
+  provider_name: string;
+  /** Display name segment of the FQN (manifest `name`). */
+  model_name: string;
+  model_id: string;
+  destination_fingerprint: string;
+  /** Destination + classification fingerprint stamped on grants (PRIV-07). */
+  class_fingerprint: string;
+  classification: ModelPrivacyClass;
+}
+
+/** Splits `provider/model` at the first slash; the model segment may itself contain slashes in its name? No: display names never contain `/`. */
+export function parseModelFqn(fqn: string): { provider_name: string; model_name: string } | undefined {
+  const slash = fqn.indexOf('/');
+  if (slash <= 0 || slash === fqn.length - 1) {
+    return undefined;
+  }
+  return { provider_name: fqn.slice(0, slash), model_name: fqn.slice(slash + 1) };
+}
+
+export function classifyManifestModel(input: {
+  record: ModelProviderRecord;
+  model: ConfiguredModel;
+  designatedFingerprint: string | undefined;
+}): ClassifiedModel {
+  const destination_fingerprint = modelDestinationFingerprint({
+    provider_type: input.record.manifest.type,
+    base_url: input.record.manifest.base_url,
+    model_id: input.model.model_id,
+  });
+  const classification: ModelPrivacyClass =
+    input.designatedFingerprint !== undefined && input.designatedFingerprint === destination_fingerprint
+      ? 'private'
+      : 'external';
+  return {
+    provider_name: input.record.name,
+    model_name: input.model.name,
+    model_id: input.model.model_id,
+    destination_fingerprint,
+    class_fingerprint: destinationClassFingerprint({
+      destination_fingerprint,
+      designated_private: classification === 'private',
+    }),
+    classification,
+  };
+}
+
+export async function classifyModelFqn(input: {
+  tenant_id: string;
+  fqn: string;
+  modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
+}): Promise<ClassifiedModel | undefined> {
+  const parsed = parseModelFqn(input.fqn);
+  if (parsed === undefined) {
+    return undefined;
+  }
+  const record = await input.modelProviderStore.getProvider({
+    tenant_id: input.tenant_id,
+    name: parsed.provider_name,
+    model_name: parsed.model_name,
+  });
+  if (record === undefined) {
+    return undefined;
+  }
+  const model = record.manifest.models.find(candidate => candidate.name === parsed.model_name);
+  if (model === undefined) {
+    return undefined;
+  }
+  const designation = await input.modelPrivacyStore.getDesignation({
+    tenant_id: input.tenant_id,
+    provider_name: parsed.provider_name,
+    model_id: model.model_id,
+  });
+  return classifyManifestModel({
+    record,
+    model,
+    designatedFingerprint: designation?.designated_private === true ? designation.destination_fingerprint : undefined,
+  });
+}
+
+/**
+ * Deletes designation rows whose destination no longer matches the current
+ * manifests (provider PUT/DELETE, boot rebuild, import). A designation that
+ * was invalidated stays gone even if the destination later returns (PRIV-01).
+ * Returns the deleted keys.
+ */
+export async function reconcileDesignations(input: {
+  tenant_id: string;
+  modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
+}): Promise<{ provider_name: string; model_id: string }[]> {
+  const [records, designations] = await Promise.all([
+    input.modelProviderStore.listProviders({ tenant_id: input.tenant_id }),
+    input.modelPrivacyStore.listDesignations({ tenant_id: input.tenant_id }),
+  ]);
+  const current = new Map<string, string>();
+  for (const record of records) {
+    for (const model of record.manifest.models) {
+      current.set(
+        `${record.name}\u0000${model.model_id}`,
+        modelDestinationFingerprint({
+          provider_type: record.manifest.type,
+          base_url: record.manifest.base_url,
+          model_id: model.model_id,
+        }),
+      );
+    }
+  }
+  const stale = designations.filter(
+    row => current.get(`${row.provider_name}\u0000${row.model_id}`) !== row.destination_fingerprint,
+  );
+  if (stale.length > 0) {
+    await input.modelPrivacyStore.deleteStaleDesignations({
+      tenant_id: input.tenant_id,
+      keep: designations
+        .filter(row => !stale.includes(row))
+        .map(row => ({ provider_name: row.provider_name, model_id: row.model_id })),
+    });
+  }
+  return stale.map(row => ({ provider_name: row.provider_name, model_id: row.model_id }));
+}
+
+/** Both CTX-02 decisions recorded (granted or denied); unconfigured blocks persona inference (CTX-03). */
+export function personaContextConfigured(persona: Persona): boolean {
+  return (
+    persona.context_authorization.general_memory.status !== 'unconfigured' &&
+    persona.context_authorization.learned_profile.status !== 'unconfigured'
+  );
+}
+
+/**
+ * Whether a granted source may be dispatched to a recipient whose class
+ * fingerprint is current: the grant was confirmed for exactly this
+ * destination + classification and that stamp still matches (PRIV-07).
+ */
+export function grantMatchesRecipient(input: {
+  granted_fingerprint: string | null;
+  recipient_class_fingerprint: string;
+}): boolean {
+  return input.granted_fingerprint !== null && input.granted_fingerprint === input.recipient_class_fingerprint;
+}
+
+/** PRIV-02 dispatch rule for one resolved model in one conversation. */
+export function dispatchEligible(input: { conversation_private: boolean; classification: ModelPrivacyClass }): boolean {
+  return !input.conversation_private || input.classification === 'private';
+}
+
+export interface AffectedPersona {
+  persona_id: string;
+  display_name: string;
+  model_name: string;
+  general_memory: Persona['context_authorization']['general_memory']['status'];
+  learned_profile: Persona['context_authorization']['learned_profile']['status'];
+  shared_vaults: string[];
+}
+
+/** Personas (all owners in the tenant) whose model is one of `fqns`, with the access the safeguard must name. */
+export async function affectedPersonasForModels<TTransaction>(input: {
+  tenant_id: string;
+  fqns: readonly string[];
+  personaStore: IPersonaStore<TTransaction>;
+  sharedVaultsFor: (persona: Persona) => readonly string[];
+}): Promise<AffectedPersona[]> {
+  if (input.fqns.length === 0) {
+    return [];
+  }
+  const wanted = new Set(input.fqns);
+  const owners = await input.personaStore.listPersonaOwners({ tenant_id: input.tenant_id });
+  const affected: AffectedPersona[] = [];
+  for (const created_by of owners) {
+    const personas = await input.personaStore.listPersonas({ tenant_id: input.tenant_id, created_by });
+    for (const persona of personas) {
+      if (!wanted.has(persona.model_name)) {
+        continue;
+      }
+      affected.push({
+        persona_id: persona.id,
+        display_name: persona.display_name,
+        model_name: persona.model_name,
+        general_memory: persona.context_authorization.general_memory.status,
+        learned_profile: persona.context_authorization.learned_profile.status,
+        shared_vaults: [...input.sharedVaultsFor(persona)],
+      });
+    }
+  }
+  return affected.sort((a, b) => a.display_name.localeCompare(b.display_name));
+}
+
+/** Stable hash binding a safeguard confirmation to the exact mutation, actors, scopes, recipients, and revisions shown. */
+export function safeguardRevision(input: unknown): string {
+  return createHash('sha256').update(JSON.stringify(input)).digest('hex');
+}
+
+// One serialized boundary for every disclosure-affecting write (design section 2):
+// persona decisions, persona model changes, sharing writes, designation and
+// provider writes, and import application cannot interleave inside a commit.
+let disclosureWriteTail: Promise<unknown> = Promise.resolve();
+
+export function withDisclosureWriteLock<T>(run: () => Promise<T>): Promise<T> {
+  const result = disclosureWriteTail.then(run, run);
+  disclosureWriteTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}

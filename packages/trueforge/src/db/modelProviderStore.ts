@@ -5,6 +5,7 @@
  */
 import type { ResourceName } from '../schemas/common';
 import type { AvailableModel, ModelProviderCheck, ModelProviderManifest } from '../schemas/modelProvider';
+import { modelDestinationFingerprint, type ModelPrivacyDesignation } from './modelPrivacyStore';
 
 export interface ModelProviderRecord {
   tenant_id: string;
@@ -100,13 +101,28 @@ export interface IModelProviderStore<TTransaction = never> {
 }
 
 /** Application-side flatten shared by both store implementations. */
-export function flattenProviderModels(records: ModelProviderRecord[]): AvailableModel[] {
+export function flattenProviderModels(
+  records: ModelProviderRecord[],
+  designations?: readonly ModelPrivacyDesignation[],
+): AvailableModel[] {
+  const byKey = new Map((designations ?? []).map(row => [`${row.provider_name}\u0000${row.model_id}`, row]));
   return records.flatMap(record =>
-    record.manifest.models.map(model => ({
-      name: `${record.name}/${model.name}`,
-      model_id: model.model_id,
-      provider: { name: record.name },
-      properties: model.properties,
-    })),
+    record.manifest.models.map(model => {
+      const designation = byKey.get(`${record.name}\u0000${model.model_id}`);
+      const fingerprint = modelDestinationFingerprint({
+        provider_type: record.manifest.type,
+        base_url: record.manifest.base_url,
+        model_id: model.model_id,
+      });
+      const privacy_designated_private =
+        designation?.designated_private === true && designation.destination_fingerprint === fingerprint;
+      return {
+        name: `${record.name}/${model.name}`,
+        model_id: model.model_id,
+        provider: { name: record.name },
+        properties: model.properties,
+        ...(privacy_designated_private ? { privacy_designated_private: true } : {}),
+      };
+    }),
   );
 }

@@ -23,6 +23,7 @@ import { BriefItemCompletionStore } from '../../src/db/briefItemCompletionStore'
 import type { IMcpServerStore } from '../../src/db/mcpServerStore';
 import { McpServerWithAuthStore } from '../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../src/db/modelPrivacyStore';
 import type { IModelProviderStore } from '../../src/db/modelProviderStore';
 import { PostgresAgentStore } from '../../src/db/postgres/agent-store/PostgresAgentStore';
 import { PostgresApprovalTokenStore } from '../../src/db/postgres/approval-token-store/PostgresApprovalTokenStore';
@@ -318,6 +319,7 @@ async function startSqlite(): Promise<OwnershipServer> {
     agentStore,
     personalizationStore: new SqlitePersonalizationStore(db),
     personaStore,
+    modelPrivacyStore: new ModelPrivacyStore(db),
     modelProviderStore,
     spaceStore: new SqliteSpaceStore(db),
     repositoryStore: new SqliteRepositoryStore(db),
@@ -426,6 +428,7 @@ async function startPostgres(): Promise<OwnershipServer | undefined> {
     agentStore,
     personalizationStore: new PostgresPersonalizationStore(db),
     personaStore,
+    modelPrivacyStore: new ModelPrivacyStore(db),
     modelProviderStore,
     spaceStore: new PostgresSpaceStore(db),
     repositoryStore: new PostgresRepositoryStore(db),

@@ -45,6 +45,60 @@ export interface PersonaContent {
   calendar_accounts?: string[] | undefined;
 }
 
+/** One context-access decision for a persona: unconfigured, denied, or granted. */
+export const PERSONA_CONTEXT_DECISION_STATUSES = ['unconfigured', 'denied', 'granted'] as const;
+
+export type PersonaContextDecisionStatus = (typeof PERSONA_CONTEXT_DECISION_STATUSES)[number];
+
+export interface PersonaContextSourceDecision {
+  status: PersonaContextDecisionStatus;
+  /** Destination (provider type, base_url, model_id, classification) the grant was confirmed for; null until granted. */
+  destination_fingerprint: string | null;
+}
+
+/** The two independent per-persona context decisions (CTX-02). */
+export interface PersonaContextAuthorization {
+  general_memory: PersonaContextSourceDecision;
+  learned_profile: PersonaContextSourceDecision;
+}
+
+export const DEFAULT_PERSONA_CONTEXT_AUTHORIZATION: PersonaContextAuthorization = {
+  general_memory: { status: 'unconfigured', destination_fingerprint: null },
+  learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+};
+
+/** Stored JSON for the decisions; anything unrecognized falls back to unconfigured (fail closed at the gate). */
+export function parsePersonaContextAuthorization(value: unknown): PersonaContextAuthorization {
+  if (value === null || value === undefined) {
+    return structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION);
+  }
+  try {
+    const parsed: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    if (parsed === null || typeof parsed !== 'object') {
+      return structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION);
+    }
+    const record = parsed as Record<string, unknown>;
+    const source = (candidate: unknown): PersonaContextSourceDecision => {
+      if (candidate === null || typeof candidate !== 'object') {
+        return { status: 'unconfigured', destination_fingerprint: null };
+      }
+      const candidateRecord = candidate as Record<string, unknown>;
+      const status = PERSONA_CONTEXT_DECISION_STATUSES.find(entry => entry === candidateRecord['status']);
+      const fingerprint = candidateRecord['destination_fingerprint'];
+      return {
+        status: status ?? 'unconfigured',
+        destination_fingerprint: typeof fingerprint === 'string' ? fingerprint : null,
+      };
+    };
+    return {
+      general_memory: source(record['general_memory']),
+      learned_profile: source(record['learned_profile']),
+    };
+  } catch {
+    return structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION);
+  }
+}
+
 export interface Persona extends PersonaContent {
   tenant_id: string;
   id: string;
@@ -52,6 +106,10 @@ export interface Persona extends PersonaContent {
   created_at: string;
   updated_at: string;
   updated_by: string;
+  /** CTX-02 decisions for General Memory and the Learned Profile. */
+  context_authorization: PersonaContextAuthorization;
+  /** CAS revision for context-authorization writes; increments on every decision or model change. */
+  authorization_revision: number;
 }
 
 /** One recorded persona selection. `turn_id` is null for a change made outside a turn. */

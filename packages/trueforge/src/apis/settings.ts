@@ -14,7 +14,9 @@ import configuration from '../config';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
 import type { IMcpToolGrantStore } from '../db/mcpToolGrantStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
+import type { IPersonaStore } from '../db/personaStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { ISandboxProviderStore } from '../db/sandboxProviderStore';
 import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
@@ -47,6 +49,8 @@ import { createToolOutputScreensRouter } from './toolOutputScreens';
 export interface SettingsRouterDeps<TTransaction> {
   mcpCatalog: McpCatalog;
   resolveModelProviderStore: (c: Context) => IModelProviderStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
+  personaStore: IPersonaStore<TTransaction>;
   resolveMcpServerStore: (c: Context) => IMcpServerWithAuthStore<TTransaction>;
   tokenStore: IOAuthTokenStore<TTransaction>;
   toolGrantStore: IMcpToolGrantStore<TTransaction>;
@@ -79,6 +83,8 @@ export function createSettingsRouter<TTransaction>(deps: SettingsRouterDeps<TTra
     '/model-providers',
     createModelProvidersRouter({
       resolveModelProviderStore: deps.resolveModelProviderStore,
+      modelPrivacyStore: deps.modelPrivacyStore,
+      personaStore: deps.personaStore,
       withTransaction: deps.withTransaction,
       resolveRequestContext: deps.resolveRequestContext,
       envManagedNames: deps.envManagedModelProviderNames,

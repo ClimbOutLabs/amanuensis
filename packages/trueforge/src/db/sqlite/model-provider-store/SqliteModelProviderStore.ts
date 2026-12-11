@@ -148,7 +148,24 @@ export class SqliteModelProviderStore implements IModelProviderStore<Transaction
   }
 
   async listModels(input: ListModelProvidersInput, transaction?: Transaction<Database>): Promise<AvailableModel[]> {
-    return flattenProviderModels(await this.listProviders(input, transaction));
+    const db = transaction ?? this.#db;
+    const records = await this.listProviders(input, transaction);
+    const designationRows = await db
+      .selectFrom('model_privacy_designation')
+      .selectAll()
+      .where('tenant_id', '=', input.tenant_id)
+      .execute();
+    return flattenProviderModels(
+      records,
+      designationRows.map(row => ({
+        tenant_id: row.tenant_id,
+        provider_name: row.provider_name,
+        model_id: row.model_id,
+        destination_fingerprint: row.destination_fingerprint,
+        designated_private: row.designated_private !== 0,
+        updated_at: row.updated_at instanceof Date ? row.updated_at.toISOString() : row.updated_at,
+      })),
+    );
   }
 
   async deleteProvider(input: GetModelProviderInput, transaction?: Transaction<Database>): Promise<boolean> {

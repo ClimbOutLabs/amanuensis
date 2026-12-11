@@ -114,6 +114,7 @@ import type { IGoogleConnectionStore } from './db/googleConnectionStore';
 import type { ILocalUserStore } from './db/localUserStore';
 import type { IMcpServerWithAuthStore } from './db/mcpServerStore';
 import type { IMcpToolGrantStore } from './db/mcpToolGrantStore';
+import type { IModelPrivacyStore } from './db/modelPrivacyStore';
 import type { IModelProviderStore } from './db/modelProviderStore';
 import type { INoticingStore } from './db/noticingStore';
 import type { IPersonalizationStore } from './db/personalizationStore';
@@ -337,6 +338,7 @@ export interface ServerDeps<TTransaction> {
   agentStore: IAgentStore<TTransaction>;
   personalizationStore: IPersonalizationStore<TTransaction>;
   personaStore: IPersonaStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
   /** The shared store, used at boot when there is no request to resolve a per-person store from. */
   modelProviderStore: IModelProviderStore<TTransaction>;
   spaceStore: ISpaceStore<TTransaction>;
@@ -983,6 +985,8 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       createSettingsRouter({
         mcpCatalog: deps.mcpCatalog,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+        personaStore: deps.personaStore,
         resolveMcpServerStore: deps.resolveMcpServerStore,
         tokenStore: deps.tokenStore,
         toolGrantStore: deps.mcpToolGrantStore,
@@ -1358,6 +1362,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
     withAuth(
       createPersonasRouter({
         personaStore: deps.personaStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         resolveModelProviderStore: deps.resolveModelProviderStore,
         resolveRequestContext,
         knowledgeDir: configuration.PERSONA_KNOWLEDGE_DIR,

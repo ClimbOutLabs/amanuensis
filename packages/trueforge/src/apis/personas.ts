@@ -4,8 +4,13 @@ import type { Context } from 'hono';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { ResolveRequestContext } from '../auth/identity';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
-import { PersonaNameConflictError, type IPersonaStore } from '../db/personaStore';
+import {
+  PersonaAuthorizationRevisionConflictError,
+  PersonaNameConflictError,
+  type IPersonaStore,
+} from '../db/personaStore';
 import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
 import { personaKnowledgeLocation } from '../personaKnowledge/knowledgePaths';
 import { closePersonaKnowledgeRepository } from '../personaKnowledge/sqliteKnowledgeRepository';
@@ -20,8 +25,10 @@ import {
   listPersonasRoute,
   listSessionPersonaActivationsRoute,
   setSessionPersonaRoute,
+  updatePersonaContextAuthorizationRoute,
   updatePersonaRoute,
 } from '../routes/personaRoutes';
+import { classifyModelFqn, withDisclosureWriteLock } from '../runtime/privacyPolicy';
 import { assertPersonaModelAvailable } from '../runtime/turnPersona';
 import type { PersonaActivationWire, PersonaWire } from '../schemas/persona';
 import { checkSessionAccess, FORBIDDEN_SESSION_ACCESS, TENANT_ID } from './sessions';
@@ -40,6 +47,8 @@ function toWirePersona(persona: Persona): PersonaWire {
     created_at: persona.created_at,
     updated_at: persona.updated_at,
     updated_by: persona.updated_by,
+    context_authorization: persona.context_authorization,
+    authorization_revision: persona.authorization_revision,
   };
 }
 
@@ -58,6 +67,7 @@ function toWireActivation(activation: PersonaActivation): PersonaActivationWire 
 
 export interface PersonasRouterDeps {
   personaStore: IPersonaStore;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveModelProviderStore: (c: Context) => IModelProviderStore;
   resolveRequestContext: ResolveRequestContext;
   /** Deleting a persona also removes its knowledge library database and pending upload blobs. */
@@ -139,6 +149,72 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
     }
   };
 
+  const updateContextAuthorizationHandler: RouteHandler<typeof updatePersonaContextAuthorizationRoute> = async c => {
+    const requestContext = deps.resolveRequestContext(c);
+    const { persona_id: personaId } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const owned = { tenant_id: TENANT_ID, created_by: requestContext.subject.id, id: personaId };
+    const existing = await deps.personaStore.getPersona(owned);
+    if (existing === undefined) {
+      return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
+    }
+    const grantsExternalSource =
+      (body.general_memory === 'granted' && existing.context_authorization.general_memory.status !== 'granted') ||
+      (body.learned_profile === 'granted' && existing.context_authorization.learned_profile.status !== 'granted');
+    const classified =
+      grantsExternalSource || body.general_memory === 'granted' || body.learned_profile === 'granted'
+        ? await classifyModelFqn({
+            tenant_id: TENANT_ID,
+            fqn: existing.model_name,
+            modelProviderStore: deps.resolveModelProviderStore(c),
+            modelPrivacyStore: deps.modelPrivacyStore,
+          })
+        : undefined;
+    if (grantsExternalSource && classified?.classification !== 'private' && body.confirmed !== true) {
+      return c.json(
+        {
+          error: {
+            message:
+              'Before you allow an external model to use this context, review the examples on the context access card, then save again. Next step: open persona settings and approve the card.',
+          },
+        },
+        422,
+      );
+    }
+    const authorization = structuredClone(existing.context_authorization);
+    if (body.general_memory !== undefined) {
+      authorization.general_memory = {
+        status: body.general_memory,
+        destination_fingerprint: body.general_memory === 'granted' ? (classified?.class_fingerprint ?? null) : null,
+      };
+    }
+    if (body.learned_profile !== undefined) {
+      authorization.learned_profile = {
+        status: body.learned_profile,
+        destination_fingerprint: body.learned_profile === 'granted' ? (classified?.class_fingerprint ?? null) : null,
+      };
+    }
+    try {
+      const updated = await withDisclosureWriteLock(() =>
+        deps.personaStore.updatePersonaContextAuthorization({
+          ...owned,
+          updated_by: requestContext.subject.id,
+          authorization,
+          expected_authorization_revision: body.expected_authorization_revision,
+        }),
+      );
+      if (updated === undefined) {
+        return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
+      }
+      return c.json({ data: toWirePersona(updated) }, 200);
+    } catch (error) {
+      if (error instanceof PersonaAuthorizationRevisionConflictError) {
+        return c.json({ error: { message: error.message, type: 'conflict' } }, 409);
+      }
+      throw error;
+    }
+  };
+
   const deleteHandler: RouteHandler<typeof deletePersonaRoute> = async c => {
     const requestContext = deps.resolveRequestContext(c);
     const { persona_id: personaId } = c.req.valid('param');
@@ -187,6 +263,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
   router.openapi(listPersonasRoute, listHandler);
   router.openapi(createPersonaRoute, createHandler);
   router.openapi(updatePersonaRoute, updateHandler);
+  router.openapi(updatePersonaContextAuthorizationRoute, updateContextAuthorizationHandler);
   router.openapi(deletePersonaRoute, deleteHandler);
   router.openapi(getPersonaContextRoute, contextHandler);
   return router;

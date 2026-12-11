@@ -1,5 +1,6 @@
 import { sql, type ExpressionBuilder, type Kysely, type Transaction } from 'kysely';
 import {
+  DEFAULT_PERSONA_CONTEXT_AUTHORIZATION,
   normalizePersonaContent,
   parsePersonaActivationSource,
   personaNameKeys,
@@ -8,6 +9,7 @@ import {
   type PersonaContent,
 } from '../../../personas/persona';
 import {
+  PersonaAuthorizationRevisionConflictError,
   PersonaNameConflictError,
   type CreatePersonaInput,
   type DeletePersonaInput,
@@ -21,6 +23,7 @@ import {
   type ListSessionPersonaActivationsInput,
   type RecordPersonaActivationIfManualCurrentInput,
   type RecordPersonaActivationInput,
+  type UpdatePersonaContextAuthorizationInput,
   type UpdatePersonaInput,
 } from '../../personaStore';
 import { isUniqueViolation } from '../client';
@@ -36,6 +39,10 @@ function personaColumns(eb: ExpressionBuilder<Database, 'persona'>) {
     jsonText<string[]>(eb.ref('aliases')).as('aliases'),
     'instructions' as const,
     'model_name' as const,
+    jsonText<import('../../../personas/persona').PersonaContextAuthorization>(eb.ref('context_authorization')).as(
+      'context_authorization',
+    ),
+    'authorization_revision' as const,
     'created_at' as const,
     'updated_at' as const,
     'updated_by' as const,
@@ -134,6 +141,8 @@ export class SqlitePersonaStore implements IPersonaStore<Transaction<Database>> 
           aliases: jsonbBind(content.aliases),
           instructions: content.instructions,
           model_name: content.model_name,
+          context_authorization: jsonbBind(structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION)),
+          authorization_revision: 0,
           created_at: timestamp,
           updated_at: timestamp,
           updated_by: input.updated_by,
@@ -149,7 +158,8 @@ export class SqlitePersonaStore implements IPersonaStore<Transaction<Database>> 
     return await this.#write(transaction, async trx => {
       // Existence first: "no such persona" is the useful answer when the target
       // is gone, even if the names in the body happen to belong to another one.
-      if ((await this.getPersona(input, trx)) === undefined) {
+      const existing = await this.getPersona(input, trx);
+      if (existing === undefined) {
         return undefined;
       }
       const content = normalizePersonaContent(input);
@@ -160,6 +170,11 @@ export class SqlitePersonaStore implements IPersonaStore<Transaction<Database>> 
           aliases: jsonbBind(content.aliases),
           instructions: content.instructions,
           model_name: content.model_name,
+          // A model change consumes one authorization revision (see Postgres store).
+          authorization_revision:
+            content.model_name === existing.model_name
+              ? existing.authorization_revision
+              : existing.authorization_revision + 1,
           updated_at: nowIso(),
           updated_by: input.updated_by,
         })
@@ -176,6 +191,38 @@ export class SqlitePersonaStore implements IPersonaStore<Transaction<Database>> 
         .execute();
       await this.#reserveNames({ owner: input, content, trx });
       return row;
+    });
+  }
+
+  async updatePersonaContextAuthorization(
+    input: UpdatePersonaContextAuthorizationInput,
+    transaction?: Transaction<Database>,
+  ): Promise<Persona | undefined> {
+    return await this.#write(transaction, async trx => {
+      const row = await trx
+        .updateTable('persona')
+        .set({
+          context_authorization: jsonbBind(input.authorization),
+          authorization_revision: input.expected_authorization_revision + 1,
+          updated_at: nowIso(),
+          updated_by: input.updated_by,
+        })
+        .where('tenant_id', '=', input.tenant_id)
+        .where('created_by', '=', input.created_by)
+        .where('id', '=', input.id)
+        .where('authorization_revision', '=', input.expected_authorization_revision)
+        .returning(personaColumns)
+        .executeTakeFirst();
+      if (row !== undefined) {
+        return row;
+      }
+      if ((await this.getPersona(input, trx)) === undefined) {
+        return undefined;
+      }
+      throw new PersonaAuthorizationRevisionConflictError({
+        persona_id: input.id,
+        expected_authorization_revision: input.expected_authorization_revision,
+      });
     });
   }
 

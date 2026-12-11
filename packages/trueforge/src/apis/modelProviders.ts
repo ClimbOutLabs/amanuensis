@@ -4,32 +4,47 @@ import type { Context } from 'hono';
 import type { Logger } from 'winston';
 import type { ResolveRequestContext } from '../auth/identity';
 import configuration from '../config';
+import { modelDestinationFingerprint, type IModelPrivacyStore } from '../db/modelPrivacyStore';
 import {
   ModelProviderNameConflictError,
   type IModelProviderStore,
   type ModelProviderRecord,
 } from '../db/modelProviderStore';
+import type { IPersonaStore } from '../db/personaStore';
 import type { WithTransaction } from '../db/transaction';
+import type { Persona } from '../personas/persona';
 import {
   createModelProviderRoute,
   deleteModelProviderRoute,
   listModelProvidersRoute,
   putModelProviderRoute,
+  updateModelPrivacyRoute,
 } from '../routes/modelProviderRoutes';
 import { localModelBridgePortMessage } from '../runtime/localModels';
+import { readVaultSharing, sanitizeNamespace } from '../runtime/memory/markdownMemoryFiles';
 import type { CheckSavedModelProvider } from '../runtime/modelProviderCheck';
+import {
+  affectedPersonasForModels,
+  reconcileDesignations,
+  safeguardRevision,
+  withDisclosureWriteLock,
+  type AffectedPersona,
+} from '../runtime/privacyPolicy';
 import { modelUrlProblem, type ResolveAddresses } from '../runtime/remoteAddress';
 import {
   modelProviderName,
   type ConfiguredModelProvider,
   type CreateModelProviderRequest,
   type ModelProviderManifest,
+  type PrivacySafeguardPersona,
   type UpdateModelProviderRequest,
 } from '../schemas/modelProvider';
 import { MissingStoredSecretError, resolveStoredSecretValue, SECRET_REDACTION } from '../utils/secretRedaction';
 
 export interface ModelProvidersRouterDeps<TTransaction> {
   resolveModelProviderStore: (c: Context) => IModelProviderStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
+  personaStore: IPersonaStore<TTransaction>;
   withTransaction: WithTransaction<TTransaction>;
   resolveRequestContext: ResolveRequestContext;
   /** Providers whose record the environment rewrites at startup; the API keeps them read-only. */
@@ -181,6 +196,24 @@ async function runSaveCheck<TTransaction>({
   }
 }
 
+function safeguardPersonas(affected: AffectedPersona[]): PrivacySafeguardPersona[] {
+  return affected.map(persona => ({
+    persona_id: persona.persona_id,
+    display_name: persona.display_name,
+    general_memory: persona.general_memory,
+    learned_profile: persona.learned_profile,
+    shared_vaults: persona.shared_vaults,
+  }));
+}
+
+async function sharedVaultNamesFor(tenant_id: string): Promise<(persona: Persona) => string[]> {
+  const sharing = await readVaultSharing({
+    baseDir: configuration.MEMORY_MARKDOWN_DIR,
+    tenantNamespace: sanitizeNamespace(tenant_id),
+  });
+  return persona => sharing.shares[persona.id] ?? sharing.shares[persona.display_name] ?? [];
+}
+
 export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRouterDeps<TTransaction>) {
   const listHandler: RouteHandler<typeof listModelProvidersRoute> = async c => {
     const requestContext = deps.resolveRequestContext(c);
@@ -246,18 +279,98 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
     if (refusal !== undefined) {
       return c.json({ error: { message: refusal } }, 400);
     }
+    // PRIV-04 safeguard: this save must not silently invalidate private
+    // designations that personas rely on. Computed before the transaction so
+    // the 409 list can be shown and re-confirmed.
+    const safeguard = await (async () => {
+      const records = await store.listProviders({ tenant_id: requestContext.tenant_id });
+      const existing = records.find(candidate => candidate.name === name);
+      if (existing === undefined) {
+        return undefined;
+      }
+      const newFingerprints = new Map(
+        provider.models.map(model => [
+          model.model_id,
+          modelDestinationFingerprint({
+            provider_type: provider.type,
+            base_url: provider.base_url,
+            model_id: model.model_id,
+          }),
+        ]),
+      );
+      const designations = (
+        await deps.modelPrivacyStore.listDesignations({ tenant_id: requestContext.tenant_id })
+      ).filter(row => row.provider_name === name && row.designated_private);
+      const losing = designations.filter(row => newFingerprints.get(row.model_id) !== row.destination_fingerprint);
+      if (losing.length === 0) {
+        return undefined;
+      }
+      const fqns = losing.flatMap(row => {
+        const model = existing.manifest.models.find(candidate => candidate.model_id === row.model_id);
+        return model === undefined ? [] : [`${name}/${model.name}`];
+      });
+      const sharedVaultsFor = await sharedVaultNamesFor(requestContext.tenant_id);
+      const affected = await affectedPersonasForModels({
+        tenant_id: requestContext.tenant_id,
+        fqns,
+        personaStore: deps.personaStore,
+        sharedVaultsFor,
+      });
+      if (affected.length === 0) {
+        return undefined;
+      }
+      return {
+        revision: safeguardRevision({
+          action: 'provider_put',
+          provider_name: name,
+          losing: losing.map(row => ({ model_id: row.model_id, destination_fingerprint: row.destination_fingerprint })),
+          new_fingerprints: [...newFingerprints.entries()].sort(([a], [b]) => a.localeCompare(b)),
+          affected,
+        }),
+        affected,
+      };
+    })();
+    if (
+      safeguard !== undefined &&
+      (body.confirm_designation_loss !== true || body.safeguard_revision !== safeguard.revision)
+    ) {
+      return c.json(
+        {
+          error: {
+            message:
+              'This save would remove private markings these personas rely on. Cancelling keeps them. Confirm only if each named persona may use the changed model as external.',
+            code: 'privacy_safeguard_required',
+            safeguard_revision: safeguard.revision,
+            affected_personas: safeguardPersonas(safeguard.affected),
+          },
+        },
+        409,
+      );
+    }
     try {
       // Lock → resolve secret from that snapshot → upsert, all in one txn so concurrent keep
       // cannot re-write a secret over a rotate that committed in between. The connection check
       // runs after the transaction commits: it makes a network call, which never belongs
       // inside a transaction.
-      const saved = await deps.withTransaction(async transaction => {
-        const existing = await store.getProviderForUpdate({ tenant_id: requestContext.tenant_id, name }, transaction);
-        const manifest = resolveModelProviderManifestForWrite({
-          incoming: provider,
-          existing: existing?.manifest,
+      const saved = await withDisclosureWriteLock(async () => {
+        const record = await deps.withTransaction(async transaction => {
+          const existing = await store.getProviderForUpdate({ tenant_id: requestContext.tenant_id, name }, transaction);
+          const manifest = resolveModelProviderManifestForWrite({
+            incoming: provider,
+            existing: existing?.manifest,
+          });
+          return store.upsertProvider({ tenant_id: requestContext.tenant_id, name, manifest }, transaction);
         });
-        return store.upsertProvider({ tenant_id: requestContext.tenant_id, name, manifest }, transaction);
+        // Destination changes invalidate designations at write time (PRIV-01);
+        // classification already treats mismatched rows as external until this runs.
+        await reconcileDesignations({
+          tenant_id: requestContext.tenant_id,
+          modelProviderStore: store,
+          modelPrivacyStore: deps.modelPrivacyStore,
+        }).catch((error: unknown) => {
+          deps.logger.error('Model privacy reconciliation failed after provider save', extractErrorLogFields(error));
+        });
+        return record;
       });
       const record = await runSaveCheck({ deps, store, tenant_id: requestContext.tenant_id, record: saved });
       return c.json({ data: toWireProvider({ record, envManagedNames: deps.envManagedNames }) }, 200);
@@ -275,21 +388,162 @@ export function createModelProvidersRouter<TTransaction>(deps: ModelProvidersRou
       return c.json(envManagedConflict(name), 409);
     }
     const requestContext = deps.resolveRequestContext(c);
+    const store = deps.resolveModelProviderStore(c);
+    // PRIV-04 safeguard: deleting a provider removes its private designations.
+    const records = await store.listProviders({ tenant_id: requestContext.tenant_id });
+    const existing = records.find(candidate => candidate.name === name);
+    if (existing === undefined) {
+      return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
+    }
+    const designated = (await deps.modelPrivacyStore.listDesignations({ tenant_id: requestContext.tenant_id })).filter(
+      row => row.provider_name === name && row.designated_private,
+    );
+    if (designated.length > 0) {
+      const fqns = designated.flatMap(row => {
+        const model = existing.manifest.models.find(candidate => candidate.model_id === row.model_id);
+        return model === undefined ? [] : [`${name}/${model.name}`];
+      });
+      const sharedVaultsFor = await sharedVaultNamesFor(requestContext.tenant_id);
+      const affected = await affectedPersonasForModels({
+        tenant_id: requestContext.tenant_id,
+        fqns,
+        personaStore: deps.personaStore,
+        sharedVaultsFor,
+      });
+      if (affected.length > 0) {
+        const query = c.req.valid('query');
+        const revision = safeguardRevision({
+          action: 'provider_delete',
+          provider_name: name,
+          losing: designated.map(row => ({
+            model_id: row.model_id,
+            destination_fingerprint: row.destination_fingerprint,
+          })),
+          affected,
+        });
+        if (query.confirm_designation_loss !== 'true' || query.safeguard_revision !== revision) {
+          return c.json(
+            {
+              error: {
+                message:
+                  'These personas use models on this provider. Cancelling keeps the provider. Confirm only if each named persona may stop using its private model.',
+                code: 'privacy_safeguard_required',
+                safeguard_revision: revision,
+                affected_personas: safeguardPersonas(affected),
+              },
+            },
+            409,
+          );
+        }
+      }
+    }
     // model_name is unused by deleteProvider (row is keyed by tenant_id + name); GetModelProviderInput
     // is shared with getProvider, which does need it.
-    const deleted = await deps
-      .resolveModelProviderStore(c)
-      .deleteProvider({ tenant_id: requestContext.tenant_id, name, model_name: '' });
+    const deleted = await withDisclosureWriteLock(async () => {
+      const didDelete = await store.deleteProvider({ tenant_id: requestContext.tenant_id, name, model_name: '' });
+      if (didDelete) {
+        await deps.modelPrivacyStore.deleteProviderDesignations({
+          tenant_id: requestContext.tenant_id,
+          provider_name: name,
+        });
+      }
+      return didDelete;
+    });
     if (!deleted) {
       return c.json({ error: { message: `No model provider with this name: ${name}` } }, 404);
     }
     return c.json({}, 200);
   };
 
+  const privacyHandler: RouteHandler<typeof updateModelPrivacyRoute> = async c => {
+    const body = c.req.valid('json');
+    const requestContext = deps.resolveRequestContext(c);
+    const store = deps.resolveModelProviderStore(c);
+    const record = await store
+      .listProviders({ tenant_id: requestContext.tenant_id })
+      .then(records => records.find(candidate => candidate.name === body.provider_name));
+    const model = record?.manifest.models.find(candidate => candidate.model_id === body.model_id);
+    if (record === undefined || model === undefined) {
+      return c.json(
+        {
+          error: {
+            message: `No model ${body.model_id} on provider ${body.provider_name}. Choose a configured model, then save again.`,
+          },
+        },
+        404,
+      );
+    }
+    const fingerprint = modelDestinationFingerprint({
+      provider_type: record.manifest.type,
+      base_url: record.manifest.base_url,
+      model_id: model.model_id,
+    });
+    const fqn = `${record.name}/${model.name}`;
+    return await withDisclosureWriteLock(async () => {
+      if (!body.designated_private) {
+        const sharedVaultsFor = await sharedVaultNamesFor(requestContext.tenant_id);
+        const affected = await affectedPersonasForModels({
+          tenant_id: requestContext.tenant_id,
+          fqns: [fqn],
+          personaStore: deps.personaStore,
+          sharedVaultsFor,
+        });
+        if (affected.length > 0) {
+          const revision = safeguardRevision({
+            action: 'undesignate',
+            provider_name: body.provider_name,
+            model_id: body.model_id,
+            destination_fingerprint: fingerprint,
+            affected,
+          });
+          if (body.confirmed !== true || body.safeguard_revision !== revision) {
+            return c.json(
+              {
+                error: {
+                  message:
+                    'These personas use this model. Cancelling keeps it marked private. Confirm only if each named persona may use this model as external.',
+                  code: 'privacy_safeguard_required',
+                  safeguard_revision: revision,
+                  affected_personas: safeguardPersonas(affected),
+                },
+              },
+              409,
+            );
+          }
+        }
+        await deps.modelPrivacyStore.deleteDesignation({
+          tenant_id: requestContext.tenant_id,
+          provider_name: body.provider_name,
+          model_id: body.model_id,
+        });
+      } else {
+        await deps.modelPrivacyStore.setDesignation({
+          tenant_id: requestContext.tenant_id,
+          provider_name: body.provider_name,
+          model_id: body.model_id,
+          destination_fingerprint: fingerprint,
+          designated_private: true,
+        });
+      }
+      return c.json(
+        {
+          data: {
+            provider_name: body.provider_name,
+            model_id: body.model_id,
+            privacy_designated_private: body.designated_private,
+            destination_fingerprint: fingerprint,
+          },
+        },
+        200,
+      );
+    });
+  };
+
   const router = new OpenAPIHono();
   router.openapi(listModelProvidersRoute, listHandler);
   router.openapi(createModelProviderRoute, createHandler);
   router.openapi(putModelProviderRoute, putHandler);
+  router.openapi(updateModelPrivacyRoute, privacyHandler);
   router.openapi(deleteModelProviderRoute, deleteHandler);
   return router;
 }

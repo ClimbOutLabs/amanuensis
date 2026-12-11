@@ -19,6 +19,11 @@ function persona(overrides: Partial<Persona> & Pick<Persona, 'id' | 'display_nam
     created_at: '2026-08-27T00:00:00.000Z',
     updated_at: '2026-08-27T00:00:00.000Z',
     updated_by: 'user-a',
+    context_authorization: {
+      general_memory: { status: 'unconfigured', destination_fingerprint: null },
+      learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+    },
+    authorization_revision: 0,
     ...overrides,
   };
 }

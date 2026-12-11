@@ -1,13 +1,16 @@
 import type { Kysely, Selectable, Transaction } from 'kysely';
 import {
+  DEFAULT_PERSONA_CONTEXT_AUTHORIZATION,
   normalizePersonaContent,
   parsePersonaActivationSource,
+  parsePersonaContextAuthorization,
   personaNameKeys,
   type Persona,
   type PersonaActivation,
   type PersonaContent,
 } from '../../../personas/persona';
 import {
+  PersonaAuthorizationRevisionConflictError,
   PersonaNameConflictError,
   type CreatePersonaInput,
   type DeletePersonaInput,
@@ -21,6 +24,7 @@ import {
   type ListSessionPersonaActivationsInput,
   type RecordPersonaActivationIfManualCurrentInput,
   type RecordPersonaActivationInput,
+  type UpdatePersonaContextAuthorizationInput,
   type UpdatePersonaInput,
 } from '../../personaStore';
 import { isUniqueViolation } from '../client';
@@ -39,6 +43,8 @@ function toPersona(row: Selectable<PersonaTable>): Persona {
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
     updated_by: row.updated_by,
+    context_authorization: parsePersonaContextAuthorization(row.context_authorization),
+    authorization_revision: row.authorization_revision,
   };
 }
 
@@ -112,6 +118,8 @@ export class PostgresPersonaStore implements IPersonaStore<Transaction<Database>
           aliases: json(content.aliases),
           instructions: content.instructions,
           model_name: content.model_name,
+          context_authorization: json(structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION)),
+          authorization_revision: 0,
           created_at: now(),
           updated_at: now(),
           updated_by: input.updated_by,
@@ -129,7 +137,7 @@ export class PostgresPersonaStore implements IPersonaStore<Transaction<Database>
       // is gone, even if the names in the body happen to belong to another one.
       const existing = await trx
         .selectFrom('persona')
-        .select('id')
+        .select(['id', 'model_name', 'authorization_revision'])
         .where('tenant_id', '=', input.tenant_id)
         .where('created_by', '=', input.created_by)
         .where('id', '=', input.id)
@@ -146,6 +154,12 @@ export class PostgresPersonaStore implements IPersonaStore<Transaction<Database>
           aliases: json(content.aliases),
           instructions: content.instructions,
           model_name: content.model_name,
+          // A model change changes where granted context would go (CTX-04), so
+          // it consumes one authorization revision like a decision write.
+          authorization_revision:
+            content.model_name === existing.model_name
+              ? existing.authorization_revision
+              : existing.authorization_revision + 1,
           updated_at: now(),
           updated_by: input.updated_by,
         })
@@ -162,6 +176,45 @@ export class PostgresPersonaStore implements IPersonaStore<Transaction<Database>
         .execute();
       await this.#reserveNames({ owner: input, content, trx });
       return row === undefined ? undefined : toPersona(row);
+    });
+  }
+
+  async updatePersonaContextAuthorization(
+    input: UpdatePersonaContextAuthorizationInput,
+    transaction?: Transaction<Database>,
+  ): Promise<Persona | undefined> {
+    return await this.#write(transaction, async trx => {
+      const row = await trx
+        .updateTable('persona')
+        .set({
+          context_authorization: json(input.authorization),
+          authorization_revision: input.expected_authorization_revision + 1,
+          updated_at: now(),
+          updated_by: input.updated_by,
+        })
+        .where('tenant_id', '=', input.tenant_id)
+        .where('created_by', '=', input.created_by)
+        .where('id', '=', input.id)
+        .where('authorization_revision', '=', input.expected_authorization_revision)
+        .returningAll()
+        .executeTakeFirst();
+      if (row !== undefined) {
+        return toPersona(row);
+      }
+      const existing = await trx
+        .selectFrom('persona')
+        .select('id')
+        .where('tenant_id', '=', input.tenant_id)
+        .where('created_by', '=', input.created_by)
+        .where('id', '=', input.id)
+        .executeTakeFirst();
+      if (existing === undefined) {
+        return undefined;
+      }
+      throw new PersonaAuthorizationRevisionConflictError({
+        persona_id: input.id,
+        expected_authorization_revision: input.expected_authorization_revision,
+      });
     });
   }
 
