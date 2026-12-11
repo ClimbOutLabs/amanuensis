@@ -246,6 +246,8 @@ describe('runDataImport', () => {
           "  • 'Approve for this chat' choices do not carry over.",
           '  • Your permission history came along, with 3 past choices in it.',
           '  • 1 item from your feed came along.',
+          "  • Chef's model (test-provider/test-model) is not on this Aman. Chef keeps that setting and cannot answer until you point it at a model here in persona settings.",
+          "  • Researcher's model (test-provider/test-model) is not on this Aman. Researcher keeps that setting and cannot answer until you point it at a model here in persona settings.",
           '  • Not brought over: connector sign-ins and your own skills.',
           '    Sign in to your connectors again.',
           '  • Permissions start fresh, so each tool will ask again.',

@@ -1231,7 +1231,7 @@ function buildSummary({
     }
   } else if (modelProviders.notWrittenManaged > 0) {
     notes.push(
-      `Model settings did not come over, because this Aman's models are managed by TrueFoundry. Personas use the models it already has.`,
+      `Model settings did not come over, because this Aman's models are managed by TrueFoundry. Personas keep the models they had; point any that are missing at a model here in persona settings.`,
     );
   } else if (!modelProviders.sectionPresent) {
     notes.push(

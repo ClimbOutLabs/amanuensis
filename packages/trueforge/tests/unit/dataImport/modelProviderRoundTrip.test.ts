@@ -271,12 +271,15 @@ describe('model provider export and import round trip', () => {
       const providers = await sqlite.listProviders({ tenant_id: TENANT });
       expect(providers.map(provider => provider.name)).toEqual(['gateway']);
       const personas = await target.stores.personaStore.listPersonas({ tenant_id: TENANT, created_by: 'bob' });
-      expect(personas.map(persona => persona.model_name)).toEqual(['gateway/gw-1']);
+      // Owner decision B: the archived model name stays verbatim; no substitute is assigned.
+      expect(personas.map(persona => persona.model_name)).toEqual(['openai/gpt-test']);
       for (const summary of [dryRun.summary, result.summary]) {
         expect(summary).toContain(
-          "Model settings did not come over, because this Aman's models are managed by TrueFoundry. Personas use the models it already has.",
+          "Model settings did not come over, because this Aman's models are managed by TrueFoundry. Personas keep the models they had; point any that are missing at a model here in persona settings.",
         );
-        expect(summary).toContain('Helper was set to a model that is not on this Aman, so it now uses gateway/gw-1.');
+        expect(summary).toContain(
+          "Helper's model (openai/gpt-test) is not on this Aman. Helper keeps that setting and cannot answer until you point it at a model here in persona settings.",
+        );
         expect(summary).not.toContain('model provider');
       }
     } finally {

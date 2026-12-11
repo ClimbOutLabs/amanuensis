@@ -47,7 +47,7 @@ To go back to the main assistant, click the button and choose the first name in 
 
 ## Choose what a persona can read
 
-1. Find the persona's row. Under **What Zara can read**, tick **General Memory** if Zara may use your shared notes with Aman.
+1. Find the persona's row. In the card that says what the persona can read, tick **General Memory** if Zara may use your shared notes with Aman.
 2. Tick **Learned Profile** if Zara may use what Aman has learned about you.
 3. Click **Save choices**.
 
