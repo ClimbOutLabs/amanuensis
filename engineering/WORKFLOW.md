@@ -114,7 +114,9 @@ Muse-native skill discovery remains unqualified. The impact-review skill under `
 
 Within an approved stage and envelope, the coordinating agent owns the outcome. It runs routine commands, prepares evidence, dispatches and re-dispatches agents, resolves ordinary technical ambiguity, and corrects review findings without asking the owner to relay anything. One writer owns each file, and review depth stays proportional to risk: settled findings reopen only on new material evidence.
 
-Escalate to the owner only a meaningful product question, a consequential design choice, invariant arbitration, or a GOV-02 reserved decision. Before escalating, read the implementation and the governing authorities so the packet states the real decision, the feasible alternatives, their trade-offs and consequences, and a reasoned recommendation. After the owner decides, record the outcome in the canonical decision record or the change proposal, then continue without a second approval for work the decision already covers.
+Escalate to the owner only a meaningful product question, a consequential design choice, invariant arbitration, or a GOV-02 reserved decision. Before escalating, read the implementation and the governing authorities so the packet states the real decision, the feasible alternatives, their trade-offs and consequences, and a reasoned recommendation.
+
+Present every escalation in this order (owner expectation, 2026-12-11): start with the product question in plain language a non-technical reader understands on its own. Then current behavior, what is at stake, the alternatives, user-visible consequences, risks, and your recommendation. Put relevant technical details and invariant references afterward as supporting context, never as prerequisites for understanding the question. Do not remove engineering precision; arrange it so the decision is intelligible without reconstructing implementation context. After the owner decides, record the outcome in the canonical decision record or the change proposal, then continue without a second approval for work the decision already covers.
 
 ## Feedback loop for instrumentation
 
