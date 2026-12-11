@@ -20,7 +20,7 @@ mean public.
 
 Authoritative context: openspec/PRODUCT.md, openspec/INVARIANTS.md
 (INV-01, INV-02, INV-05, INV-09, INV-10, INV-14, INV-15),
-openspec/DECISIONS.md (DEC-13, DEC-14, DEC-16, DEC-17 as approved),
+openspec/DECISIONS.md (DEC-13, DEC-14, DEC-16 to DEC-18 as approved),
 and the approved Email SPEC as the structural example. Existing
 implementation and historical specs/ documents are evidence, not
 authority.
@@ -50,9 +50,13 @@ authority.
 - Retain general cross-persona and topic vault sharing as a supported,
   explicit, scoped, read-only and revocable capability, under the same
   authoritative authorization state as persona configuration cards.
-- Reconcile past-chat retrieval with one-way conversation privacy:
-  external inference never retrieves private historical conversation
-  content, regardless of memory-sharing permissions.
+- Restrict assistant-initiated past-chat search to private inference
+  only, enforced server-side against the effective destination for
+  the main assistant, personas, subagents, auxiliary inference and
+  unattended execution. External inference gets no past-chat search,
+  including its own history. Main-assistant conversations are no
+  longer universally accessible to personas. The user's sidebar
+  search is unaffected.
 
 ## Capabilities
 
@@ -99,12 +103,13 @@ Replace the Persona bullet and add after Model role:
 ### DECISIONS.md
 
 DEC-13 (Token Factory retirement) and DEC-14 (configuration
-continuity) are approved. Add DEC-15, DEC-16 and DEC-17:
+continuity) are approved. Add DEC-15, DEC-16, DEC-17 and DEC-18:
 
 ```markdown
-- DEC-15 Privacy-aware inference, Learned Profile sharing and Persona Context Authorization are as specified in their proposed SPECs. Model privacy is by user declaration, conversation privacy is one-way, auxiliary inference including subagents is covered, persona models are exclusive to persona settings, and past-chat retrieval requires both privacy eligibility and access authorization.
+- DEC-15 Privacy-aware inference, Learned Profile sharing and Persona Context Authorization are as specified in their proposed SPECs. Model privacy is by user declaration, conversation privacy is one-way, auxiliary inference including subagents is covered, and persona models are exclusive to persona settings.
 - DEC-16 Explicit persona context authorization is a security-related exception to DEC-14. Previously implicit persona access to General Memory and the Learned Profile is not grandfathered, for new or existing personas. Each authorization has one authoritative source of truth. Existing persona configurations, memories and other data are preserved, and no data deletion is authorized.
 - DEC-17 General cross-persona and topic vault sharing are retained as supported capabilities. Rationale: preserving valuable functionality and user autonomy through explicit authorization, without introducing unnecessary information-flow tracking. Sharing remains explicit, scoped, read-only and revocable, under one authoritative authorization state, with disclosure safeguards for new or expanded grants to external personas. Memory access follows established grants irrespective of the originating conversation's inference classification. Private historical conversation content remains independently protected. Existing explicit sharing grants are preserved under DEC-14; the DEC-16 exception for General Memory and the Learned Profile is unchanged.
+- DEC-18 Assistant-initiated past-chat search is restricted to private inference, enforced server-side against the effective inference destination, for the main assistant, personas, subagents, auxiliary inference and unattended execution. External inference has no past-chat search access, including its own historical conversations. General Memory and vault-sharing grants do not override this restriction. Main-assistant conversations are no longer universally accessible to personas. Existing conversations, indexes and memory contents are preserved, and users remain free to intentionally provide historical conversation content to external models. The authenticated user's sidebar search is unaffected. Rationale: persistent memory provides continuity without granting external inference searchable access to the user's historical conversations; the marginal convenience of external past-chat retrieval does not justify its disclosure surface. This is an explicit privacy-related exception to DEC-14.
 ```
 
 No INVARIANTS.md amendment is proposed. SPEC grants should be
@@ -124,16 +129,26 @@ designated scoped and revocable under INV-15 on approval.
 | DEC-14 Configuration continuity | PRIV-08, LP-05, CTX-06 |
 | DEC-16 Context authorization exception | CTX-01 to CTX-05, LP-05, PRIV-08 |
 | DEC-17 Vault sharing retained | CTX-05, CTX-06 |
-| Past-chat reconciliation | PRIV-09 |
+| DEC-18 Past-chat search restricted to private inference (supersedes earlier PRIV-09 policy) | PRIV-09 |
 | Material destination change invalidates designation; reclassification safeguards; main-assistant external warning; revocation limits | PRIV-01, PRIV-04, PRIV-05, CTX-04 |
 
 ## Accepted trade-offs and residual risks
 
 - Private conversations pause when no eligible private model exists,
   rather than degrading silently. Accepted for non-downgradeability.
-- Specification A exceeds the GOV-05 400-word target. The warning is
-  non-blocking. Splitting it further would separate interlocking
-  guarantees.
+- Specification A is 970 words after a GOV-04 and GOV-05 conciseness
+  review, down from 1,171. Repetition between PRIV-03 and PRIV-07,
+  duplicated governing definitions, and verbose scenarios were
+  removed; no requirement, guarantee, trade-off or scenario outcome
+  was removed. It still exceeds the 400-word target and the 700-word
+  warning threshold. The remaining length is essential complexity:
+  nine independently testable guarantees share one set of
+  classification definitions and one enforcement rule, and each
+  requires its own observable scenario. Splitting, for example
+  past-chat retrieval, would duplicate those definitions and the
+  effective-destination rule across two SPECs and would separate
+  interlocking guarantees, so it was rejected as a word-count
+  exercise rather than a product boundary.
 - Private classification is a user declaration, not a verified
   guarantee. A misdeclared model is trusted as declared; the product
   states this honestly.
@@ -149,6 +164,13 @@ designated scoped and revocable under INV-15 on approval.
   inference fails. Accepted as the DEC-16 security exception.
 - Warning examples are illustrative, not exhaustive. A user may
   authorize without seeing every affected item.
+- External inference loses assistant-initiated past-chat search,
+  including over its own historical conversations, and private
+  personas lose universal access to main-assistant conversations.
+  Accepted under DEC-18: persistent memory provides continuity
+  without searchable external access to historical conversations.
+  Indexes and contents are preserved, so the loss is of access,
+  not of data.
 
 ## Impact
 
