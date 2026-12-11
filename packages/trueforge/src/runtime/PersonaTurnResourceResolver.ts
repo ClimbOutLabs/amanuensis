@@ -136,6 +136,7 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
     personaKnowledgeHits?: readonly PersonaKnowledgeHit[],
     switchNotice?: PersonaSwitchNotice,
     guideSearch?: GuideSearchTurnContext,
+    refreshLearnedProfile?: (() => Promise<boolean>) | undefined,
   ) {
     // The configured persona owns assistant identity and voice while active, so
     // the deployment personalization is projected without its identity fields
@@ -147,6 +148,7 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
       speaker: persona === undefined ? 'default_assistant' : 'persona',
       // LP-03: a persona receives the Learned Profile only by explicit grant.
       includeLearnedProfile: persona === undefined ? true : persona.learned_profile_granted === true,
+      refreshLearnedProfile,
     });
     this.#persona = persona;
     this.#personaKnowledgeBlock = personaKnowledgeBlock;

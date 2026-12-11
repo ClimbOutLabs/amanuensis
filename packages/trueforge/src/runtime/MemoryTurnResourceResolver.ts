@@ -75,6 +75,10 @@ export interface MemoryTurnContext {
     | undefined;
   /** INV-05 per-item screen authorization (owner fork E); absent screens every item as before. */
   screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
+  /** DR-03: re-reads the current memory read plan per later iteration; absent disables revalidation. */
+  revalidateReadPlan?: (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;
+  /** DR-03: re-reads current LP visibility (grant + destination fingerprint) per iteration. */
+  refreshLearnedProfile?: (() => Promise<boolean>) | undefined;
 }
 
 /** Root-only: sub-agent threads get no memory capability (same gating as personalization/persona). */
@@ -108,6 +112,7 @@ function memoryCapabilitiesForTurn(input: {
       pageToolsWatch: input.pageTools?.watch,
       loadRecallExclusions: memory.loadRecallExclusions,
       screenAuthorize: memory.screenAuthorize,
+      revalidateReadPlan: memory.revalidateReadPlan,
     }),
   ];
 }
@@ -201,21 +206,30 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
     personaKnowledgeHits?: readonly PersonaKnowledgeHit[],
     switchNotice?: PersonaSwitchNotice,
   ) {
-    super(deps, profile, persona, personaKnowledgeBlock, personaKnowledgeHits, switchNotice, {
-      // A chat that turned the search provider off keeps it off for the guide too:
-      // the lookup the guide's tool is built from answers as if nothing were designated.
-      searchProviderServerName:
-        memory.searchProviderServerName === undefined
-          ? undefined
-          : async () => {
-              const designated = await memory.searchProviderServerName?.();
-              if (designated === undefined) {
-                return undefined;
-              }
-              const turnedOff = new Set(memory.turnedOffConnectorKeys ?? []);
-              return turnedOff.has(connectorOffKey(designated)) ? undefined : designated;
-            },
-    });
+    super(
+      deps,
+      profile,
+      persona,
+      personaKnowledgeBlock,
+      personaKnowledgeHits,
+      switchNotice,
+      {
+        // A chat that turned the search provider off keeps it off for the guide too:
+        // the lookup the guide's tool is built from answers as if nothing were designated.
+        searchProviderServerName:
+          memory.searchProviderServerName === undefined
+            ? undefined
+            : async () => {
+                const designated = await memory.searchProviderServerName?.();
+                if (designated === undefined) {
+                  return undefined;
+                }
+                const turnedOff = new Set(memory.turnedOffConnectorKeys ?? []);
+                return turnedOff.has(connectorOffKey(designated)) ? undefined : designated;
+              },
+      },
+      memory.refreshLearnedProfile,
+    );
     this.#memory = memory;
     this.#toolOutputScreen = toolOutputScreen;
     this.#personName = profile?.user_name ?? undefined;

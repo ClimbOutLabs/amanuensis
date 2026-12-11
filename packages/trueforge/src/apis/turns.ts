@@ -119,6 +119,7 @@ import { placeOfModelHost } from '../runtime/localModels';
 import { getMailAccountState } from '../runtime/mailAccount';
 import { mailAccountDirectory } from '../runtime/mailConnector';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
+import { sanitizeNamespace, vaultReadNamespaces } from '../runtime/memory/markdownMemoryFiles';
 import type { MemoryClient } from '../runtime/memory/memoryClient';
 import type { TurnToolResult } from '../runtime/memory/memoryNotesSummarize';
 import {
@@ -152,6 +153,7 @@ import type { PersonaSwitchNotice } from '../runtime/PersonaTurnResourceResolver
 import {
   classifyModelFqn,
   dispatchEligible,
+  grantMatchesRecipient,
   memoryReadPlanForActor,
   PrivacyDispatchGuardLLM,
   resolveTurnForegroundModelFqn,
@@ -1091,6 +1093,77 @@ function createTurnResolver(deps: {
               modelPrivacyStore,
             })
           )?.classification,
+      },
+      // DR-03: later iterations re-read the current read plan (fresh persona
+      // decisions + foreground designation) and rebuild/withhold gated blocks.
+      revalidateReadPlan: async () => {
+        const personaRecord =
+          deps.personaContext === undefined || personaStore?.getPersona === undefined
+            ? undefined
+            : await personaStore.getPersona({
+                tenant_id,
+                created_by: userRef,
+                id: deps.personaContext.persona_id,
+              });
+        const scope =
+          deps.personaContext === undefined
+            ? undefined
+            : {
+                personaName: deps.personaContext.persona_name,
+                personaId: deps.personaContext.persona_id,
+                generalMemoryGranted: personaRecord?.context_authorization.general_memory.status === 'granted',
+              };
+        const namespaces = (
+          await vaultReadNamespaces({
+            baseDir: configuration.MEMORY_MARKDOWN_DIR,
+            tenantNamespace: tenant_id,
+            scope,
+          })
+        ).map(sanitizeNamespace);
+        const foregroundFqn = await resolveTurnForegroundModelFqn({
+          tenant_id,
+          personaModelName: deps.personaContext?.model_name,
+          sessionAgent: session.record.agent,
+          agentStore,
+        });
+        const classified =
+          foregroundFqn === undefined
+            ? undefined
+            : await classifyModelFqn({
+                tenant_id,
+                fqn: foregroundFqn,
+                modelProviderStore,
+                modelPrivacyStore,
+              });
+        return { namespaces, includeRaw: classified?.classification === 'private' };
+      },
+      // DR-03: LP visibility re-read per iteration (grant + destination stamp).
+      refreshLearnedProfile: async () => {
+        if (deps.personaContext === undefined || personaStore?.getPersona === undefined) {
+          return true;
+        }
+        const record = await personaStore.getPersona({
+          tenant_id,
+          created_by: userRef,
+          id: deps.personaContext.persona_id,
+        });
+        const decision = record?.context_authorization.learned_profile;
+        if (decision?.status !== 'granted') {
+          return false;
+        }
+        const classified = await classifyModelFqn({
+          tenant_id,
+          fqn: deps.personaContext.model_name,
+          modelProviderStore,
+          modelPrivacyStore,
+        });
+        return (
+          classified !== undefined &&
+          grantMatchesRecipient({
+            granted_fingerprint: decision.destination_fingerprint,
+            recipient_class_fingerprint: classified.class_fingerprint,
+          })
+        );
       },
       // INV-05 screen boundary (owner fork E): only summary-class items with a
       // known non-private origin session may be POSTed to the screen.

@@ -700,6 +700,7 @@ export class MarkdownMemoryClient implements MemoryClient {
     const { gate, exclusions, ...rest } = params;
     return loadPagesForMessage({
       vaultDirs: vaults.map(vault => vault.dir),
+      vaultNamespaces: vaults.map(vault => sanitizeNamespace(vault.namespace)),
       writeVaultDir: this.namespaceDir(),
       gate: gate ?? (await this.meaningGate({ message: params.message })),
       skipLine:
