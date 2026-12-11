@@ -25,6 +25,10 @@ This directory holds feature specifications for Amanuensis. We practice Spec-Dri
 
 Mark the status at the top of each spec file.
 
+## Relationship to OpenSpec
+
+Approved and reconciled specifications live under `openspec/specs/`, with product authority in `openspec/PRODUCT.md`, `INVARIANTS.md`, and `DECISIONS.md`. That reconciled set is authoritative. Files in this legacy `specs/` folder that have not been reconciled stay as evidence of established intent: consult them when relevant, preserve their status as history, and surface conflicts instead of treating either copy as silently superseded. Mark a legacy file superseded only after its replacement is reconciled and approved. Do not move legacy files as part of unrelated work.
+
 ## Related
 
 - Implementation PRs must link their spec on the Spec line of `.github/pull_request_template.md`.

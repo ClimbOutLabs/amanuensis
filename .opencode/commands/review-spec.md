@@ -1,0 +1,10 @@
+---
+description: Invoke cold independent specification review for a pinned OpenSpec change and lens.
+agent: spec-reviewer
+---
+
+Review the exact change, candidate revision, and lens supplied in: $ARGUMENTS.
+
+Use `engineering/WORKFLOW.md` and the spec-reviewer role. Verify that this is a fresh independent context. If prior author or reviewer reasoning is present, stop and require a fresh session. Verify the candidate and approved owner decision sources before assessing. Return findings only; no edits or implementation. If input or required evidence is missing, report BLOCKED with what is needed.
+
+This command is a thin interactive adapter. It does not create an independent session by itself, and headless slash invocation remains unqualified. For headless work, use explicit invocation in a fresh session instead, for example `opencode run --standalone --agent spec-reviewer --model <provider/model> "<packet>"`, with a different provider than the author, then verify provider, model, and agent from the session export.
