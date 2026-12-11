@@ -70,6 +70,16 @@ Requirement IDs trace to the approved SPECs at `75f2da88e`.
 - [ ] Phone guard at prompt construction over all copies with schedule-persona authority in delivery payload (missing = withhold); per-reply guard. (DR-07, fork A)
 - [ ] Recovery completion marker (DB + vault files + counts) gating protected inference; fresh-instance restore path; interrupted/overlapping restore tests. (DR-08)
 
+## Round-4 recheck corrections (DR-02 to DR-08, candidate da7cd6143)
+
+- [ ] Safeguard hashes bind exact mutation + affected actors/scopes + access states + recipients + revisions; boot/import inside coordinator fail closed; aux granted-input omission absent matching stamp. (DR-02)
+- [ ] Immutable authority stamps on every rendered host-added block (memory, tracked items, pages, LP); missing/stale → rebuild or visible refusal on retry/resume/delegation/compaction. Captured-body marker assertions. (DR-03)
+- [ ] Titles omitted for every model recipient; past-chat tool-result replay rechecked at dispatch (designation + setting + scope); legacy `unknown` kind fail-closed with recognized-summary controls. (DR-04)
+- [ ] Guard on `askSummaryModel` seam incl. retry; nightly sort + disagreement consumers re-read live gate/model/rung per send. (DR-05)
+- [ ] Single `authorizeScreenPayload` POST boundary (memory/tool-output/staged-file); pages, untyped tool outputs, attachments unscreened; mock captures all paths + eligible control. (DR-06, fork E)
+- [ ] Phone: sticky binding before chat row, delivery authority in persisted call record, protected opening never persisted, guard over all copies. (DR-07, fork A)
+- [ ] Restore generation + DB/vault/sharing digests; unestablished legacy grants retained-but-withheld; fresh-instance recovery sequence; forward-fix when newer data exists (fork G). (DR-08)
+
 ## Stop conditions
 
 - Any wave needing a product-intent change, invariant change, or approved

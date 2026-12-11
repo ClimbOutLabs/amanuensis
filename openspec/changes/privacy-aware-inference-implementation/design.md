@@ -27,9 +27,13 @@ Core predicates:
   granted dispatch (DR-02): a grant fingerprint covers destination (type +
   base_url + model_id) **and** classification at confirmation time, and is
   checked **per recipient**: the foreground recipient against its stamp;
-  auxiliary recipients may receive granted context only when designated
-  private (no aux stamp exists), so an external auxiliary never receives
-  granted GM/LP/vault context. A grant withholds its source when the current
+  auxiliary recipients receive granted context only when their exact
+  destination matches a stamped grant — private designation alone does not
+  authorize a different auxiliary recipient, and absent a matching grant the
+  granted input is omitted from that auxiliary's dispatch (host-added
+  granted blocks are root-only by construction; the dispatch guard refuses
+  an auxiliary send whose assembly token carries granted blocks stamped for
+  a different recipient). A grant withholds its source when the current
   fingerprint (destination + classification) differs, until re-confirmed.
   Legacy v1 sharing-file grants are stamped with current fingerprints at
   first boot on the new binary, so unchanged-grant continuity holds after
@@ -61,11 +65,16 @@ designation, or a provider PUT/DELETE that would delete rows for models used
 by personas, requires the PRIV-04 safeguard as an atomic compare-and-commit:
 without confirmation the server responds 409 listing each affected persona
 and its context access (General Memory / Learned Profile / shared vaults,
-with decision states) plus a `safeguard_revision` hash of the exact affected
-set, destinations, and classifications; the confirmed retry must present that
-revision — any intervening change (model reassignment, destination edit,
+with decision states) plus a `safeguard_revision` hash binding the exact
+requested mutation, affected actors and source scopes, their current
+context-access states, effective recipients, destinations and
+classifications, and current store revisions; the confirmed retry must
+present that revision inside the shared commit boundary below — any
+intervening change (model reassignment, destination edit, decision edit,
 another persona affected) makes it stale and returns a fresh 409.
-Declining writes nothing.
+Declining writes nothing. Boot reconciliation and import run inside the
+same coordinator: where confirmation cannot be established (no interactive
+user), affected designations and grants are withheld, fail closed.
 
 Commit boundary (DR-02): disclosure-affecting writes — persona decision
 PATCH, persona model change, sharing PUT, designation PUT, provider
@@ -140,21 +149,27 @@ the turn then refuses — binding runs before the CTX-03 eligibility refusal.
 4. `llm()` backstop: role `chat` + designated private → bind before build;
    private conversation + external designation → visible refusal.
 5. Session creation with designated private initial model binds at create.
-6. Phone (DR-07, owner decision A): call sessions bind the same way in the
-   answerer path — designated-private default model binds on first answer;
-   private session + external default model refuses to answer, and the
-   refusal is preserved as an actionable failure (call log/activity), not
-   collapsed to a generic answer. The actual answerer model is reclassified
-   on every reply through the same send-time guard. Delivery-derived input
-   is guarded at prompt **construction**, covering every model-bound copy
-   (opening prompt and seeded history alike): reminder delivery carries the
-   originating schedule's persona binding in its payload; the call composer
-   includes linked text/links only when the schedule is not persona-bound or
-   the call model is designated private, and fails closed (withholds) when
-   the binding is missing or unresolvable. Otherwise the call still answers
-   (owner-approved guard). Phone otherwise keeps main-assistant scope: no
-   persona, memory, or LP context enters the call path (asserted by
-   construction test).
+6. Phone (DR-07, owner decision A): sticky privacy binds to the **call**
+   before its first private send, even when no chat row exists yet — the
+   answerer classifies the default model at call open and records binding
+   in call state; when a chat row is created/persisted the binding and the
+   delivery authority (originating schedule persona binding, withheld flag)
+   carry into the persisted call record. Designated-private default model
+   binds; private call + external default model refuses to answer, preserved
+   as an actionable failure (call log/activity), not a generic answer. Every
+   reply (opening and subsequent) reclassifies the actual answerer model
+   through the send-time guard. Delivery-derived input is guarded at prompt
+   **construction**, covering every model-bound copy (opening prompt and
+   seeded history alike): reminder delivery carries the originating
+   schedule's persona binding; the composer includes linked text/links only
+   when the schedule is not persona-bound or the call model is designated
+   private, and fails closed (withholds) when binding is missing or
+   unresolvable. Protected delivery text is **never persisted**: the stored
+   opening line for app display/continuation contains only the eligible
+   text (or a withheld marker), so app continuation cannot replay it to an
+   ineligible model. Otherwise the call still answers (owner-approved
+   guard). Phone otherwise keeps main-assistant scope: no persona, memory,
+   or LP context enters the call path (asserted by construction test).
 
 Import/export (DR-08, owner decisions B and D): `is_private` preserved on
 import (visible behavior); older archives without it upgrade to false
@@ -168,18 +183,25 @@ model names import verbatim; an unavailable archived model refuses visibly
 substitute recipient ever receives persona-owned data by import. Persona
 decisions and grants import as recorded; fingerprint mismatches withhold
 granted dispatch until re-confirmed (section 1). Recovery completion
-(DR-08): an import writes a `privacy_restore_state` row (`incomplete` at
-start, `complete` only after DB rows **and** vault files are written and
-counts verified against the archive manifest). While state is `incomplete`
-(or an enforcement-flagged half-restore is detected), protected inference
-refuses visibly — persona turns fail at the gate with a restore message,
-main-assistant GM/LP reads are withheld — until completion or an explicit
-operator rollback to the pre-import backup. Overlapping restore into a live
-instance keeps today's refusal; the supported recovery path is restore into
-a fresh instance (documented). Rollback (owner decision D): binary-only
-rollback over upgraded data is prohibited — rollback is forward-fix, or
-restore the pre-upgrade backup and re-import newer data through the
-protected importer into a fresh instance; verification records the runbook.
+(DR-08, owner decision G): an import writes a `privacy_restore_state` row
+carrying a common **restore generation** id and digests (DB rows digest,
+per-namespace vault file digests, sharing-file digest, archive manifest
+digest); state is `incomplete` at start and `complete` only after DB rows
+**and** vault files are written and digests verified against the manifest —
+counts alone never complete a restore. Grants bind at import: identity must
+be established by mapping archived persona ids/names to restored personas
+and stamping current fingerprints; legacy grants whose grantee, scope, or
+destination cannot be established are retained in the file but **withheld**
+(fingerprint null + withheld flag) until re-confirmed — withheld, never
+silently redirected. While state is `incomplete`, protected inference
+refuses visibly on every send path including background/nightly (gate +
+dispatch guard both consult the marker). Overlapping restore into a live
+instance keeps today's refusal; the one supported recovery sequence is
+restore into a fresh instance (documented step-by-step in verification).
+When post-upgrade data exists, recovery is forward-fix only (owner decision
+G, 2026-12-11): restoring an older copy would lose newer data, so it is
+prohibited with a plain warning; no importer merge is built in this change.
+Rollback otherwise follows owner decision D (no binary-only rollback).
 
 ## 5. Turn gate, resolvers, delayed work (CTX-03, PRIV-02/03/06/07, LP-02, DR-01/05/07)
 
@@ -241,12 +263,19 @@ Delayed/background work carries its originating authority (DR-05):
 - The summarization cascade (retain, notes, title, standalone profile
   learning) takes an authority snapshot from the source turn:
   `{sessionId, sourceTurnId, actorPersonaId, conversationPrivate,
-  decisionsRevision, grantFingerprints}`. At each rung's actual send,
-  `authorizeDispatch` re-reads the session's current sticky state and the
-  actor persona's current decisions/fingerprints; private source → private
-  rungs only; mismatched authority → rung skipped. Persona turns create no
+  decisionsRevision, grantFingerprints}`. The guard sits on the **actual
+  summary seam** (`askSummaryModel` client construction): the returned
+  client is dispatch-guarded, so both `createNonStream` calls and the
+  cutoff retry on the same client recheck at send. At each rung's actual
+  send the guard re-reads the session's current sticky state and the actor
+  persona's current decisions/fingerprints; private source → private rungs
+  only; mismatched authority → rung skipped. Persona turns create no
   learning member at all (LP-02), so delayed drain processing cannot relabel
-  persona input as main-assistant learning.
+  persona input as main-assistant learning. Nightly sorting and
+  disagreement scanning are distinct consumers of the same guarded seam:
+  each send re-reads the live owner gate, configured model, and effective
+  rung; missing source or stale authority skips that unit visibly
+  (audit/activity) while deterministic work continues.
 - Nightly tidy runs per vault with the vault owner's scope and model gate
   (owner decision F): for a persona vault, tidy is unattended persona-bound
   work (OD-2) bound to the persona's configured model, or a
@@ -271,28 +300,39 @@ Entry kinds: every new retain/export/import write carries
 `<!-- memory_kind: raw|summary -->`; classification (`classifyEntryKind`):
 
 - trailer → that kind;
-- no trailer + note marker → ambiguous: withheld from non-private
+- no trailer + note marker → **unknown**: withheld from non-private
   recipients, allowed for private recipients within scope;
 - no trailer + body starts `User: ` → raw;
-- no trailer otherwise → summary.
+- no trailer + recognized legacy person-facts shape (headed entry, `From
+  you` source line, no note marker) → summary, remains shareable;
+- anything else unrecognized (unheaded/curated/imported free text with no
+  trailer) → **unknown**, fail closed for non-private recipients. Import
+  tagging uses this same classification, so genuine legacy summaries (the
+  recognized shape) stay shareable while unproven text does not default to
+  summary.
 
 Export carries `memory_kind` on the wire entry and import re-emits the
 trailer, so kind survives round trips (DR-04); legacy exports without it fall
 through the same classification. Recall filtering happens at scan time,
 before ranking and before the screen sidecar.
 
-Final-send revalidation (CTX-04, DR-03, owner decision C): the memory
-capability caches structured items (namespace + kind per item, pages with
-vault identity). `processPreLLM` re-reads decisions, fingerprints, and the
-sharing file every iteration and filters/reformats when the allowed set
-shrank; the synchronous ephemeral hook splices the current block. LP uses
-the same pattern: a host preLLM guard refreshes a mutable visibility holder
-from the persona record each iteration (decision + fingerprint), and the
-personalization instruction builder reads the holder at request build.
-Build task verifies builders run per request; if they do not, the guard
-refuses the turn visibly when LP was revoked mid-turn rather than sending
-it (fail visible, never fail silent). The send-time guard (section 5) is the
-last check for every dispatch. History boundary (adopted, owner decision C):
+Final-send revalidation (CTX-04, DR-03, owner decision C): **each outbound
+body carries the immutable authority stamp of every host-added gated block
+actually rendered, including tracked items and LP. Missing or stale stamps
+cause rebuild or visible refusal on retry, resume, delegation, and
+compaction.** The memory capability caches structured items (namespace +
+kind per item, pages with vault identity) and stamps each rendered block
+(memory, tracked items, pages) with the read-plan revision + fingerprints
+used; `processPreLLM` re-reads decisions, fingerprints, and the sharing
+file every iteration and filters/reformats when the allowed set shrank; the
+synchronous ephemeral hook splices only stamped current blocks. LP follows
+the same rule: the personalization section actually rendered carries its
+holder revision stamp (decision + fingerprint at render). The send-time
+guard (section 5) compares every stamp present in the assembled body with
+current authority and refuses visibly on any missing/stale stamp — this
+fallback is binding, not a follow-up deferral. Resumed/retried sends
+re-assemble through the same processors, so stamps are regenerated or the
+send refuses. History boundary (adopted, owner decision C):
 host-added gated context (memory block, LP section, tracked-items block) is
 removable at final send; conversation history already exchanged in the
 thread — including tool results and replies from earlier turns — is not
@@ -301,26 +341,29 @@ shared-history product rule, consistent with DEC-17's rejection of
 provenance-based filtering. Revocation never deletes stored copies and
 never rewrites exchanged history.
 
-Screen sidecar (DR-06, INV-05, owner decision E): the screen has its own
-authorization check immediately before each POST, not just foreground
-eligibility. The operator-configured screen URL is authorized **only** for
-summary-class payloads whose source authority is current: memory items
-after raw/namespace filtering, carrying the recall eligibility token
-(allowed item ids + read-plan revision, revalidated at POST; mismatch →
-skip screening, send nothing) **and** an origin check — the item's origin
-session (session marker) must be known and not private; unknown origin
-(curated/imported/legacy without marker) is not screened. Raw-flagged and
-ambiguous-legacy items are never sent. **Private information and raw
-transcripts are never transmitted to the screen**: private-conversation
-payloads are excluded entirely, and origin-private summaries are excluded
-by the origin check. Tool-output screening applies only to non-memory tool
-outputs in non-private conversations, under the same token rule;
-memory-tool outputs are covered by recall screening. Pages/drafting lines
-are derived facts (summary class) and follow the memory-item rule with
-their vault in the token. Redirects are errors (`redirect: 'error'`),
+Screen sidecar (DR-06, INV-05, owner decision E): every screen POST — memory
+recall, tool-output, and staged-file extraction paths — funnels through one
+host boundary, `authorizeScreenPayload`, inside the screen client wrapper;
+no path can POST around it. The boundary requires, for the exact payload
+and the configured destination: host-verified class, current authority
+token, and known non-private origin. Eligible payloads are only memory
+summary items (kind `summary`, origin session marker resolving to a known
+non-private session, recall token revalidated at POST; mismatch → skip
+screening, send nothing). **Private information and raw transcripts are
+never transmitted**: raw/unknown items, private-conversation payloads, and
+origin-private summaries are excluded. Pages/drafting lines carry no
+verifiable origin today and are **not screened** (delivered unscreened to
+the authorized foreground recipient). Untyped tool outputs and extracted
+attachments are not screened. Redirects are errors (`redirect: 'error'`),
 never followed with payload. Purpose, destination (operator-configured
 URL), payload classes, and authorization (operator configuration for
-summary-class only) are documented in `docs/privacy.md`.
+eligible summary-class memory items only) are documented in
+`docs/privacy.md`, with mock-capture tests on all three paths plus eligible
+controls. Origin is the host-parsed session marker: vault files are the
+user's own data, so a deliberate marker edit by the user is intentional
+disclosure to the user's own configured destination, not a bypass — the
+boundary protects against accidental or stale-authority sends, which is
+the INV-05 purpose here.
 
 ## 7. Learned Profile (LP-01..05)
 
@@ -339,12 +382,17 @@ handler re-reads the search switch and rechecks designation and scope on
 every call. Scope per read plan (own, vault-granted, main only under GM
 grant or main actor), per message. Store filter gains `includeMainAssistant`
 (core input + PG/SQLite/InMemory queries, contract cases for all three).
-Hit metadata is scoped too (DR-04): chat titles are returned only to the
-main-assistant actor. Persona recipients never receive a title — the
-chat-wide title's origin cannot be established from the matched message
-alone, so it fails closed for every persona hit — and the UI shows
-date/snippet only. Snippets themselves are per-message scoped (section 8
-scope rules) and rechecked per call. Sidebar path
+Hit metadata is scoped too (DR-04): chat titles are omitted for **every**
+model recipient, main assistant included — a chat-wide title's origin
+cannot be established from the matched message, so no title is returned to
+any model; the UI shows date/snippet only. (The authenticated sidebar,
+which is the user's own UI, is unchanged.) Snippets are per-message scoped
+(section 8) and rechecked per call. Replay: past-chat tool results already
+in thread messages are structured tool-result parts; the dispatch guard
+detects their presence and rechecks designation + search setting + scope
+at send — an external or settings-off onward recipient refuses the dispatch
+rather than replaying raw results, and delegation of a thread carrying
+them follows the same check. Sidebar path
 unchanged and regression-tested. Sub-agents have no tool; delegation under a
 private conversation is omitted unless eligible (section 5), closing the
 private-helper relay path together with the per-call recheck.
@@ -442,11 +490,18 @@ pass evidence.
   configured model (or a designated-private rung), skipping visibly when
   neither is available; the external summaries-only rung is removed for
   persona vaults (section 5).
+- Fork G (DR-08 recovery, owner-confirmed): when data was created after the
+  upgrade, recovery is forward-fix only — restoring an older copy would lose
+  the newer data and is prohibited with a plain warning. Backup restore into
+  a fresh instance remains the path only when nothing newer would be lost
+  (section 4).
 
 ## 14. Risks and residuals
 
-- LP per-request builder behavior is verified in Wave 2; fallback is a
-  visible refusal on mid-turn revocation, never silent sending.
+- LP renders through the stamped-holder mechanism (section 6); any
+  architecture path that cannot stamp the rendered LP section refuses
+  visibly at dispatch rather than sending unstamped LP. This is the
+  designed behavior, not a deferred follow-up.
 - Legacy ambiguous note entries are withheld from non-private recipients
   (some legacy summarized notes hidden externally); data preserved at rest.
 - Eligibility changes apply before the next send via the dispatch guard
@@ -501,3 +556,17 @@ screen self-authorization with origin check and the private/raw exclusion
 (DR-06, owner fork E), phone guard at prompt construction over all copies
 (DR-07, owner fork A), recovery completion marker covering DB + files with
 fresh-instance restore (DR-08, owner forks B/D).
+
+Round-4 recheck of `da7cd6143` (HOLD; DR-01, DR-09, DR-10 CLOSED) is
+dispositioned by the v5 corrections above: exact-mutation/session-bound
+safeguard hashes with coordinator-covered boot/import fail-closed (DR-02),
+verbatim stamp contract for every rendered host-added block including
+tracked items and LP with binding refuse/rebuild fallback (DR-03), titles
+omitted for every model recipient, structured replay restriction, and
+unknown as the fail-closed legacy class (DR-04), guard on the actual
+`askSummaryModel` seam including retry and both nightly consumers (DR-05),
+single `authorizeScreenPayload` POST boundary with pages/untyped/attachment
+payloads unscreened (DR-06, fork E), call-record delivery authority with
+protected text never persisted and pre-chat sticky binding (DR-07, fork A),
+restore generation + digests with withheld unestablished legacy grants and
+forward-fix recovery (DR-08, forks B/D/G).
