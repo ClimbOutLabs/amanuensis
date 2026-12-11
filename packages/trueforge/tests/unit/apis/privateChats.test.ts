@@ -119,6 +119,7 @@ describe('private chats over HTTP', () => {
         personaStore: new SqlitePersonaStore(db),
         resolveAgentStore: () => agentStore,
         resolveModelProviderStore: () => modelProviderStore,
+        modelPrivacyStore: new ModelPrivacyStore(db),
         resolveRequestContext: () => caller,
       }),
     );

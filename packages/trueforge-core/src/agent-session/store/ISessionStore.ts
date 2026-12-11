@@ -543,7 +543,8 @@ export interface IndexChatMessagesInput {
  * 'only' limits persona messages to the listed ids, for an assistant reading another persona's
  * chats; 'all' returns every persona's, for the person searching their own chat list.
  */
-export type ChatSearchPersonaScope = { kind: 'all' } | { kind: 'only'; persona_ids: readonly string[] };
+export type ChatSearchPersonaScope =
+  { kind: 'all' } | { kind: 'only'; persona_ids: readonly string[]; include_main_assistant: boolean };
 
 export interface SearchChatHistoryInput {
   tenant_id: string;

@@ -15,6 +15,7 @@ import type {
   RawAssistantMessageWithUsage,
 } from '@truefoundry/trueforge-core/core';
 import { createHash } from 'node:crypto';
+import type { IAgentStore } from '../db/agentStore';
 import {
   destinationClassFingerprint,
   modelDestinationFingerprint,
@@ -77,10 +78,27 @@ export function classifyManifestModel(input: {
   };
 }
 
+/** The model that will actually answer this turn: the persona's, else the session agent's (inline or stored). */
+export async function resolveTurnForegroundModelFqn(input: {
+  tenant_id: string;
+  personaModelName: string | undefined;
+  sessionAgent: { type: 'inline'; spec: { model: { name: string } } } | { type: 'reference'; id: string };
+  agentStore: Pick<IAgentStore, 'getAgent'>;
+}): Promise<string | undefined> {
+  if (input.personaModelName !== undefined) {
+    return input.personaModelName;
+  }
+  if (input.sessionAgent.type === 'inline') {
+    return input.sessionAgent.spec.model.name;
+  }
+  const record = await input.agentStore.getAgent({ tenant_id: input.tenant_id, id: input.sessionAgent.id });
+  return record?.manifest.model.name;
+}
+
 export async function classifyModelFqn(input: {
   tenant_id: string;
   fqn: string;
-  modelProviderStore: IModelProviderStore;
+  modelProviderStore: Pick<IModelProviderStore, 'getProvider'>;
   modelPrivacyStore: IModelPrivacyStore;
 }): Promise<ClassifiedModel | undefined> {
   const parsed = parseModelFqn(input.fqn);

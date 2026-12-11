@@ -4863,7 +4863,7 @@ export function runStoreContractSuite<
         tenant_id: tenant,
         query: 'ferry',
         created_by_subject_id: createdBy,
-        personas: { kind: 'only', persona_ids: [] },
+        personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
         exclude_session_id: null,
         from: null,
         to: null,
@@ -5161,12 +5161,18 @@ export function runStoreContractSuite<
       const sharedOnly = await store.searchChatHistory(searchInput({ query: 'ferry note home' }));
       expect(sharedOnly).toEqual([]);
       const asHome = await store.searchChatHistory(
-        searchInput({ query: 'home ferry', personas: { kind: 'only', persona_ids: ['home'] } }),
+        searchInput({
+          query: 'home ferry',
+          personas: { kind: 'only', persona_ids: ['home'], include_main_assistant: true },
+        }),
       );
       expect(asHome.map(hit => hit.snippet)).toEqual(['Home ferry note']);
       await expect(
         store.searchChatHistory(
-          searchInput({ query: 'work ferry', personas: { kind: 'only', persona_ids: ['home'] } }),
+          searchInput({
+            query: 'work ferry',
+            personas: { kind: 'only', persona_ids: ['home'], include_main_assistant: true },
+          }),
         ),
       ).resolves.toEqual([]);
       const mainOnly = await store.searchChatHistory(searchInput({ query: 'ferry' }));

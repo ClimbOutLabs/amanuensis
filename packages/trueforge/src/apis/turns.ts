@@ -154,6 +154,7 @@ import {
   dispatchEligible,
   memoryReadPlanForActor,
   PrivacyDispatchGuardLLM,
+  resolveTurnForegroundModelFqn,
 } from '../runtime/privacyPolicy';
 import { privateChatExpiry, sessionKeepsNothing } from '../runtime/privateChat';
 import {
@@ -476,6 +477,8 @@ function createTurnResolver(deps: {
   memoryItemTrackingEnabled: boolean;
   /** The person's past-chat search switch for this turn; off, the search tool is not offered. */
   chatSearchEnabled: boolean;
+  /** PRIV-09 mount gate: the effective foreground recipient is designated private. */
+  chatSearchForegroundPrivate: boolean;
   /** Lists the person's personas, so the search keeps to the chats this persona may recall; absent, the tool is not offered. */
   personaStore: Pick<IPersonaStore, 'listPersonas' | 'getPersona'> | undefined;
   spaceStore: ISpaceStore;
@@ -547,6 +550,7 @@ function createTurnResolver(deps: {
     memoryRecallEnabled,
     memoryItemTrackingEnabled,
     chatSearchEnabled,
+    chatSearchForegroundPrivate,
     personaStore,
     spaceStore,
     googleConnectionStore,
@@ -1147,7 +1151,7 @@ function createTurnResolver(deps: {
       budget: tokenFactoryBudget,
       authority: { tenantId: tenant_id, userRef },
     },
-    chatSearchEnabled && personaStore !== undefined
+    chatSearchEnabled && chatSearchForegroundPrivate && personaStore !== undefined
       ? {
           sessionStore,
           personaStore,
@@ -1155,8 +1159,62 @@ function createTurnResolver(deps: {
           scope:
             deps.personaContext === undefined
               ? undefined
-              : { personaName: deps.personaContext.persona_name, personaId: deps.personaContext.persona_id },
+              : {
+                  personaName: deps.personaContext.persona_name,
+                  personaId: deps.personaContext.persona_id,
+                  generalMemoryGranted: deps.personaContext.general_memory_granted === true,
+                },
           authority: { tenantId: tenant_id, userRef },
+          // PRIV-09 per-call recheck: switch still on + foreground still designated private.
+          authorizeSearch: async () => {
+            const enabled = await readChatSearchEnabled({
+              sentinelSettingsStore: deps.sentinelSettingsStore,
+              tenant_id,
+              created_by: userRef,
+              logger,
+            });
+            if (!enabled) {
+              return false;
+            }
+            const foregroundFqn = await resolveTurnForegroundModelFqn({
+              tenant_id,
+              personaModelName: deps.personaContext?.model_name,
+              sessionAgent: session.record.agent,
+              agentStore,
+            });
+            if (foregroundFqn === undefined) {
+              return false;
+            }
+            const classified = await classifyModelFqn({
+              tenant_id,
+              fqn: foregroundFqn,
+              modelProviderStore,
+              modelPrivacyStore,
+            });
+            return classified?.classification === 'private';
+          },
+          // Re-read the persona's current General Memory decision per call (revocation between turns).
+          refreshScope: async () => {
+            if (deps.personaContext === undefined || personaStore?.getPersona === undefined) {
+              return deps.personaContext === undefined
+                ? undefined
+                : {
+                    personaName: deps.personaContext.persona_name,
+                    personaId: deps.personaContext.persona_id,
+                    generalMemoryGranted: deps.personaContext.general_memory_granted === true,
+                  };
+            }
+            const record = await personaStore.getPersona({
+              tenant_id,
+              created_by: userRef,
+              id: deps.personaContext.persona_id,
+            });
+            return {
+              personaName: deps.personaContext.persona_name,
+              personaId: deps.personaContext.persona_id,
+              generalMemoryGranted: record?.context_authorization.general_memory.status === 'granted',
+            };
+          },
         }
       : undefined,
   );
@@ -2115,6 +2173,25 @@ async function beginAcceptedTurnExecution(
         },
         mainModelName: session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined,
       });
+      const chatSearchForegroundPrivate = await (async (): Promise<boolean> => {
+        const fqn = await resolveTurnForegroundModelFqn({
+          tenant_id,
+          personaModelName: deps.personaContext?.model_name,
+          sessionAgent: session.record.agent,
+          agentStore: deps.agentStore,
+        });
+        return (
+          fqn !== undefined &&
+          (
+            await classifyModelFqn({
+              tenant_id,
+              fqn,
+              modelProviderStore: deps.modelProviderStore,
+              modelPrivacyStore: deps.modelPrivacyStore,
+            })
+          )?.classification === 'private'
+        );
+      })();
       const resolver = createTurnResolver({
         mcpCatalog: deps.mcpCatalog,
         chatDeletionStore: deps.chatDeletionStore,
@@ -2158,6 +2235,7 @@ async function beginAcceptedTurnExecution(
         memoryRecallEnabled,
         memoryItemTrackingEnabled,
         chatSearchEnabled,
+        chatSearchForegroundPrivate,
         personaStore: deps.personaStore,
         clientTimezone: deps.clientTimezone,
         spokenReply: deps.spokenReply,
@@ -3074,6 +3152,25 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       tenant_id: requestContext.tenant_id,
       logger: deps.logger,
     });
+    const chatSearchForegroundPrivate = await (async (): Promise<boolean> => {
+      const fqn = await resolveTurnForegroundModelFqn({
+        tenant_id: requestContext.tenant_id,
+        personaModelName: persona?.kind === 'persona' ? persona.persona.model_name : undefined,
+        sessionAgent: session.record.agent,
+        agentStore,
+      });
+      return (
+        fqn !== undefined &&
+        (
+          await classifyModelFqn({
+            tenant_id: requestContext.tenant_id,
+            fqn,
+            modelProviderStore,
+            modelPrivacyStore: deps.modelPrivacyStore,
+          })
+        )?.classification === 'private'
+      );
+    })();
     const resolver = createTurnResolver({
       mcpCatalog: deps.mcpCatalog,
       chatDeletionStore: deps.chatDeletionStore,
@@ -3111,6 +3208,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       memoryRecallEnabled,
       memoryItemTrackingEnabled,
       chatSearchEnabled,
+      chatSearchForegroundPrivate,
       personaStore: deps.personaStore,
       spaceStore: deps.spaceStore,
       googleConnectionStore: deps.googleConnectionStore,

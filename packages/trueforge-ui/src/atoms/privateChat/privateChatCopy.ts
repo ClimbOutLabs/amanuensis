@@ -14,7 +14,8 @@ export const PRIVATE_CHAT_HOVER_LINE =
 export const PRIVATE_CHAT_DELETE_WARNING =
   'Everything in this chat is deleted for good: every message, picture and file. It cannot be brought back.';
 
-export const PRIVATE_CHAT_LOCAL_LINE = 'Nothing from this chat is kept. It never leaves this machine.';
+export const PRIVATE_CHAT_LOCAL_LINE =
+  'Nothing from this chat is kept. It is answered only by models you marked private. That marking is your declaration, not a verified guarantee.';
 
 /** Shown until the server says where the chat is answered. */
 export const PRIVATE_CHAT_CHECKING_LINE = 'Nothing from this chat is kept here.';
@@ -30,10 +31,10 @@ function joinNames(names: readonly string[]): string {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`;
 }
 
-/** The banner's one line: whether the chat's words leave this machine, and to whom. */
+/** The banner's one line: whether every model that may answer is marked private, and if not, who answers instead. */
 export function privateChatBannerLine(privacy: TrueForgeApi.ChatPrivacy | undefined): string {
   if (privacy === undefined) return PRIVATE_CHAT_CHECKING_LINE;
   if (!privacy.leavesMachine) return PRIVATE_CHAT_LOCAL_LINE;
   const names = [...new Set(privacy.hostedProviders.map(hostedName))];
-  return `Nothing from this chat is kept here. It is answered by ${joinNames(names)}, so the words do leave this machine.`;
+  return `Nothing from this chat is kept here. It is answered by ${joinNames(names)}, which you have not marked private, so treat the words as external.`;
 }

@@ -1324,7 +1324,7 @@ describe('audit rows for schedule firings', () => {
       query: 'medicine',
       created_by_subject_id: 'alice',
       exclude_session_id: null,
-      personas: { kind: 'only', persona_ids: [] },
+      personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
       from: null,
       to: null,
       limit: 8,

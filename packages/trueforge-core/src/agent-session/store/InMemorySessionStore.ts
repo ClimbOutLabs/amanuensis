@@ -465,6 +465,14 @@ export class InMemorySessionStore<
         continue;
       }
       for (const [turnId, turn] of byTurn) {
+        if (
+          personaIds !== undefined &&
+          input.personas.kind === 'only' &&
+          !input.personas.include_main_assistant &&
+          turn.persona_id === null
+        ) {
+          continue;
+        }
         if (turn.persona_id !== null && personaIds !== undefined && !personaIds.has(turn.persona_id)) {
           continue;
         }

@@ -82,6 +82,7 @@ describe('archive chats', () => {
       userRef: owner,
       currentSessionId: 'another-chat',
       personaIds: [],
+      includeMainAssistant: true,
       input: { query: 'lighthouse' },
     });
     expect(hits.map(hit => hit.session_id)).toEqual(['chat-1']);
