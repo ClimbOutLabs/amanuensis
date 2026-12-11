@@ -58,12 +58,15 @@ Open **Export, import, and topics** at the bottom of the **Memories** tab.
 
 ## Share memories between personas
 
-A [persona](personas.md) is a helper with its own name that answers in your chats. Each persona keeps its own notes from its chats. Notes from chats with your main assistant are shared, so every persona can read them.
+A [persona](personas.md) is a helper with its own name that answers in your chats. Each persona keeps its own notes from its chats. Notes from chats with your main assistant are in **General Memory**. A persona reads them only after you allow it. See [Personas](personas.md).
 
 1. Open the **Sharing** tab.
 2. Find the row of the persona that should read more. Your main assistant has a row too. Each row says in words what it reads now.
 3. Click **Select** in that row. Under **Can also read notes from**, check each persona or topic whose notes it may read. Each change saves at once.
-4. Click **Done** to close the row.
+4. Under **Can also use**, tick **General Memory** or **Learned Profile** to change those choices for the persona. These are the same choices as on the persona card. If the persona's model is not marked private, Aman shows recent examples and asks you to confirm first. Cancelling saves nothing.
+5. Click **Done** to close the row.
+
+If a persona's model is not marked private, Aman shows recent examples before a new sharing grant. It asks you to confirm. Allowing it covers what is there now and anything added later. A grant covers summaries and worked-out facts. It does not give the persona your word-for-word saved chats.
 
 A persona's own notes stay private to it until you share them here.
 
@@ -98,7 +101,9 @@ Aman can look through your earlier chats when you ask, for example "What did we 
 1. Open the **Settings** tab.
 2. Turn on the switch named "Let Aman search your past chats when you ask".
 
-Aman then searches what you typed and its final replies. It never searches the chat you are in now. A persona only searches its own chats, chats with your main assistant, and chats of personas whose notes are shared with it.
+Aman then searches what you typed and its final replies. It never searches the chat you are in now. Only a model you marked private can search past chats.
+
+A private persona searches its own chats, chats of personas whose notes are shared with it, and chats with your main assistant only if you allowed it General Memory.
 
 The same switch lets you search inside your chats yourself. Click **Search chats** at the top of your chat list and type. Chats whose titles match come first. Chats where a message holds your words come under **In messages**.
 

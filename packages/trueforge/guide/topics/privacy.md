@@ -34,6 +34,32 @@ Some things go out, and only when needed:
 
     Use a model that runs on your computer. Then your chats never leave it. Web searches, maps and connectors still reach their own services.
 
+## Models you mark private
+
+You can mark a model private in **Settings**, **Models**. Tick **Private** beside the model.
+
+Marking a model private is your word that its answers stay private. Aman does not check this for you. A local address on its own does not mark a model private. Every model starts out not marked private.
+
+If you change where a marked model sends your chats, Aman stops treating it as private. Mark it private again under **Models** to turn the marking back on.
+
+A chat with a marked private model stays private. Aman will not switch that chat to a model that is not marked private. To use another model, start a new chat.
+
+## What a persona can read
+
+Each persona has two choices. **General Memory** is your shared notes with Aman. The **Learned Profile** is what Aman has learned about you.
+
+A persona cannot answer until you save a choice for both. Saving with both boxes off records "no" for both. That is a valid choice.
+
+If the persona's model is not marked private, Aman shows you recent examples first. It asks you to confirm. The examples are shown only on that screen. Allowing a source covers what is there now and anything added later.
+
+You can turn a source off at any time. Turning it off needs no confirmation. It stops future use at once. It cannot take back what was already shared.
+
+## Searching past chats
+
+Only a marked private model can search your past chats for you. A model that is not marked private cannot. This is true even for its own earlier chats.
+
+Your own search in the chat list is unchanged.
+
 ## Chat without leaving a trace
 
 An incognito chat is a chat Aman forgets when you close it. [Incognito chat](incognito.md) explains how to start one and what Aman keeps on purpose.

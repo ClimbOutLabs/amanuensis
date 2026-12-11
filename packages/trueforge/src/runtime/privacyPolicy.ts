@@ -91,7 +91,11 @@ export async function resolveTurnForegroundModelFqn(input: {
   if (input.sessionAgent.type === 'inline') {
     return input.sessionAgent.spec.model.name;
   }
-  const record = await input.agentStore.getAgent({ tenant_id: input.tenant_id, id: input.sessionAgent.id });
+  // A store failure reads as unclassified (external) rather than failing the turn:
+  // every privacy caller then takes its stricter branch, never a looser one.
+  const record = await input.agentStore
+    .getAgent({ tenant_id: input.tenant_id, id: input.sessionAgent.id })
+    .catch(() => undefined);
   return record?.manifest.model.name;
 }
 
@@ -103,6 +107,10 @@ export async function classifyModelFqn(input: {
 }): Promise<ClassifiedModel | undefined> {
   const parsed = parseModelFqn(input.fqn);
   if (parsed === undefined) {
+    return undefined;
+  }
+  // A store shape without the lookup cannot classify; unclassified reads as external (fail closed).
+  if (typeof input.modelProviderStore.getProvider !== 'function') {
     return undefined;
   }
   const record = await input.modelProviderStore.getProvider({

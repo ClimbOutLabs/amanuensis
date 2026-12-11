@@ -45,6 +45,22 @@ To go back to the main assistant, click the button and choose the first name in 
 
     Just mentioning a name doesn't switch personas. "I was reading about Zara yesterday" keeps the same speaker.
 
+## Choose what a persona can read
+
+1. Find the persona's row. Under **What Zara can read**, tick **General Memory** if Zara may use your shared notes with Aman.
+2. Tick **Learned Profile** if Zara may use what Aman has learned about you.
+3. Click **Save choices**.
+
+Until you save a choice for both, the persona cannot answer. If you leave the card without saving, nothing is recorded.
+
+If the persona's model is not marked private, Aman shows recent examples first and asks you to confirm. The examples are shown only on that screen. Allowing a source covers what is there now and anything added later. Click **Cancel** and nothing is saved.
+
+Saving with both boxes off records "no" for both. The persona can then answer, without either source.
+
+To stop a source, untick it and click **Save choices**. No confirmation is asked. It stops future use at once. It cannot take back what was already shared.
+
+You can make the same two choices on the **Memory** page, under **Sharing**. Both places edit the same record.
+
 ## Give a persona its own documents
 
 Each persona can have a private library of documents, links and notes. Only that persona searches them.
@@ -69,6 +85,7 @@ The top of this page also sets which model answers you and which does background
 
 - A persona changes who answers, not what Aman may do. Tools, approvals and safety rules stay the same.
 - Each persona keeps its own memories. On the **Memory** page you can choose which personas can read each other's notes. See [Memory](memory.md).
+- If you move a persona from a marked private model to a model that is not marked private, Aman shows its notes and asks you to confirm first. Cancelling keeps the persona where it was.
 - If a persona's model is removed, the persona stays. Its row says the model is missing, so you can pick another one.
 
 ## Related

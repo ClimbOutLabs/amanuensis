@@ -119,6 +119,18 @@ Names and other names must be unique across your personas. A duplicate is refuse
 
 If a persona's model is no longer set up, calling the persona fails with a clear message. The persona keeps its setting, so you can point it at another model instead of losing it.
 
+### What a persona can read
+
+Each persona carries two choices: whether it may use **General Memory** and whether it may use the **Learned Profile**. Both start undecided. A persona with an undecided choice cannot answer. The error points back to this card.
+
+Save both choices on the persona card under **What {name} can read**. Saving with both off records two denials. For a persona on a model that is not marked private, Aman shows recent actual examples first and asks you to confirm. The examples are shown only on that screen. Allowing a source covers current and future contents. Cancelling writes nothing.
+
+Turning a source off needs no confirmation. It stops future use at once, including context already queued for later sends. It cannot take back what was already shared.
+
+The **Memory → Sharing** panel shows the same two choices. Both places edit the same record. A new sharing grant to a persona on an external model asks for the same confirmation.
+
+Moving a persona from a marked private model to an external one asks for confirmation too. The dialog shows the persona's own notes and any granted access. Cancelling keeps the persona on its private model.
+
 ## API
 
 ```text
@@ -127,6 +139,8 @@ POST   /api/v1/personas
 PUT    /api/v1/personas/{persona_id}
 DELETE /api/v1/personas/{persona_id}
 GET    /api/v1/personas/{persona_id}/context
+PATCH  /api/v1/personas/{persona_id}/context-authorization
+GET    /api/v1/personas/{persona_id}/context-disclosure-examples
 GET    /api/v1/sessions/{session_id}/persona
 PUT    /api/v1/sessions/{session_id}/persona
 GET    /api/v1/sessions/{session_id}/persona-activations

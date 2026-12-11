@@ -171,6 +171,24 @@ You choose **Start incognito chat** on a new chat, before you send the first mes
 
 You can use a hosted model or a local one, and switch any time. You add models in **Settings**, **Models**. In **Settings**, **Roles and Personas**, you can also give helper jobs, such as memory summaries, their own model.
 
+### Marking a model private
+
+Tick **Private** beside a model under **Settings**, **Models** to mark it private. This is your declaration. Aman does not verify it. A local address alone does not mark a model private, and every model starts out not marked private.
+
+If the model's destination changes — its provider, address or model name — the marking no longer applies. The model reads as external until you mark it private again.
+
+A chat that becomes private stays private. Aman refuses to switch it to a model that is not marked private. Start a new chat for the other model. Next step: choose a marked private model, or start a new chat.
+
+### What a persona can read
+
+Each persona has two choices: **General Memory** (your shared notes with Aman) and the **Learned Profile** (what Aman has learned about you). Until both choices are saved, the persona cannot answer. Saving with both off records "no" for both.
+
+For a persona whose model is not marked private, Aman shows recent actual examples before you allow either source. The examples are shown only on that screen. Allowing a source covers current and future contents. Turning a source off stops future use at once and needs no confirmation. It cannot retract what was already shared.
+
+The same choices appear under **Memory**, **Sharing**. Both places edit the same record.
+
+Only marked private models can search your past chats. Your own sidebar search is unchanged. See [Memory](memory.md).
+
 ## Related
 
 - [Your privacy](../packages/trueforge/guide/topics/privacy.md)

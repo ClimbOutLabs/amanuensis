@@ -156,6 +156,7 @@ import {
   type ModelProviderImportPlan,
   type PersonaModelSwitch,
 } from './modelProviderImport';
+import { upgradeArchivedPersonaAuthorization } from './personaAuthorizationUpgrade';
 import { repairPersonaNames } from './personaNames';
 import { startReachSwitchesAsNew } from './reachUpgrade';
 import { assembleSessionParts } from './sessionParts';
@@ -804,7 +805,7 @@ function loadArchive(input: {
     personas: section('personas.json', ImportPersonasFileSchema, json => {
       const repaired = repairPersonaNames(json);
       personaRepairLines.push(...repaired.lines);
-      return repaired.json;
+      return upgradeArchivedPersonaAuthorization(repaired.json);
     }),
     personalization: section('personalization.json', ImportPersonalizationFileSchema),
     spaces: section('spaces.json', ImportSpacesFileSchema),
