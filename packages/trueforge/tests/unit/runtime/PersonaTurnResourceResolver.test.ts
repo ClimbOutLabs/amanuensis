@@ -197,11 +197,27 @@ describe('PersonaTurnResourceResolver', () => {
     const rendered = renderCapabilityInstructions(resolved.extraCapabilities ?? []);
     expect(rendered).toContain('<user-profile>Prefers plain English.</user-profile>');
     expect(rendered).toContain('<pinned-preferences>');
-    expect(rendered).toContain('The user values calm explanations.');
+    // LP-03: the Learned Profile reaches a persona only by explicit grant; this snapshot has none.
+    expect(rendered).not.toContain('The user values calm explanations.');
     expect(rendered).toContain('<persona-name>Zara</persona-name>');
     expect(rendered).not.toContain('<assistant-name>Testinatrix</assistant-name>');
     expect(rendered).not.toContain('<assistant-identity>A pirate software tester.</assistant-identity>');
     expect(rendered).not.toContain('<voice-guidance>Use pirate language and QA metaphors.</voice-guidance>');
+  });
+
+  it('includes the Learned Profile on a persona turn only when granted (LP-03)', async () => {
+    const granted: Persona = {
+      ...PERSONA,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: null },
+        learned_profile: { status: 'granted', destination_fingerprint: null },
+      },
+    };
+    const { resolver } = makeResolver(granted, PERSONALIZATION);
+    const resolved = await resolve(resolver, makeSpec());
+
+    const rendered = renderCapabilityInstructions(resolved.extraCapabilities ?? []);
+    expect(rendered).toContain('The user values calm explanations.');
   });
 
   it('lets a thin persona hold its identity against the deployment identity, with no caller flag', async () => {

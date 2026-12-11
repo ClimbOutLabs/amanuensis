@@ -151,6 +151,11 @@ export interface SummarizeTurnContext {
   profileLines?: readonly string[] | undefined;
   /** Test seam; production leaves it unset and resolves a model client over the configured provider. */
   resolveLlm?: ((modelFqn: string) => Promise<ILLM>) | undefined;
+  /**
+   * PRIV-03/07 rung eligibility rechecked at send time: resolves true when the
+   * rung model may process this (possibly private) turn's exchange right now.
+   */
+  authorizeSummaryDispatch?: ((modelFqn: string) => Promise<boolean>) | undefined;
 }
 
 /** A line as compared for the profile guard: case, surrounding space, and a leading bullet do not count. */
@@ -458,6 +463,7 @@ async function decideNotes({
     modelUsage: summarize.modelUsage,
     logger: params.logger,
     resolveLlm: summarize.resolveLlm,
+    authorizeSummaryDispatch: summarize.authorizeSummaryDispatch,
     itemLines: items?.lines,
     onItemFlags:
       items === undefined
@@ -526,6 +532,7 @@ async function decidePersonFacts(params: SubmitRetainParams, items?: TurnItemCon
       profileLines: params.profileLearning?.knownLines,
       vaultDir: params.client.pagesWriteDir?.(),
       resolveLlm: summarize.resolveLlm,
+      authorizeSummaryDispatch: summarize.authorizeSummaryDispatch,
       itemLines: items?.lines,
       onItemFlags:
         items === undefined

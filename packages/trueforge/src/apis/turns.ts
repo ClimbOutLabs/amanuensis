@@ -650,9 +650,11 @@ function createTurnResolver(deps: {
             isPrivate = true;
           }
           if (!dispatchEligible({ conversation_private: isPrivate, classification: classified.classification })) {
-            throw new Error(
+            const refusal = new Error(
               'This chat is private, so it needs a model you marked private. Choose a private model, or start a new chat for an external model.',
             );
+            refusal.name = 'PrivacyDispatchRefusedError';
+            throw refusal;
           }
         };
         return {
@@ -1073,6 +1075,19 @@ function createTurnResolver(deps: {
       sessionId,
       previousTurnId: previousTurnId ?? null,
       keepsNothing: sessionKeepsNothing({ session: session.record }),
+      privacy: {
+        loadConversationPrivate: async () =>
+          (await sessionStore.getSession({ tenant_id, session_id: sessionId }))?.privacy_established ?? false,
+        classifyModel: async fqn =>
+          (
+            await classifyModelFqn({
+              tenant_id,
+              fqn,
+              modelProviderStore,
+              modelPrivacyStore,
+            })
+          )?.classification,
+      },
       loadRecallExclusions:
         recallExclusionStore === undefined
           ? undefined
@@ -2052,6 +2067,7 @@ async function beginAcceptedTurnExecution(
         personName: deps.personalizationProfile?.user_name ?? undefined,
         profileLines: deps.personalizationProfile ? personalizationFactLines(deps.personalizationProfile) : undefined,
         assistantName: deps.personaContext?.persona_name ?? deps.personalizationProfile?.assistant_name ?? undefined,
+        privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
       });
       // The person's memory switch, read once per turn like the settings around it.
       const memoryRecallEnabled = await readMemoryRecallSetting({
@@ -2214,6 +2230,7 @@ async function beginAcceptedTurnExecution(
           memorySummarize,
           personaModelName: deps.personaContext?.model_name,
           personaActive: deps.personaContext !== undefined,
+          privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
           agentStore: deps.agentStore,
           globalSettingsStore: deps.globalSettingsStore,
           modelProviderStore: deps.modelProviderStore,
@@ -2244,6 +2261,7 @@ async function beginAcceptedTurnExecution(
           userText: extractUserMessageText(input ?? []),
           titlePrefix: params.session_title_prefix ?? '',
           logger: deps.logger,
+          modelPrivacyStore: deps.modelPrivacyStore,
         });
 
   await armTurnExecution({ turnDrains: deps.turnDrains, sessionId, logger: deps.logger });
@@ -2994,6 +3012,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
         (persona?.kind === 'persona' ? persona.persona.display_name : undefined) ??
         profile?.assistant_name ??
         undefined,
+      privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
     });
 
     // Read off the profile already loaded for the personalization context, so learning left off
@@ -3013,6 +3032,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       memorySummarize,
       personaModelName: persona?.kind === 'persona' ? persona.persona.model_name : undefined,
       personaActive: persona?.kind === 'persona',
+      privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
       agentStore,
       globalSettingsStore: deps.globalSettingsStore,
       modelProviderStore,
@@ -3534,6 +3554,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
                 userText: extractUserMessageText(body.input),
                 titlePrefix: '',
                 logger: deps.logger,
+                modelPrivacyStore: deps.modelPrivacyStore,
               });
         const drainInput = {
           trackedStream,

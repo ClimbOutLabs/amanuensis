@@ -62,6 +62,17 @@ export interface MemoryTurnContext {
   internalSourceState?: InternalSourceState | undefined;
   /** True in a private chat: memory is read as usual and nothing from the chat is saved. */
   keepsNothing: boolean;
+  /**
+   * Conversation-privacy resolver inputs (PRIV-03/07): whether this chat is
+   * privacy-established, and classification of any model FQN. Absent, no
+   * auxiliary omission applies (the dispatch guard still enforces PRIV-02).
+   */
+  privacy?:
+    | {
+        loadConversationPrivate: () => Promise<boolean>;
+        classifyModel: (fqn: string) => Promise<'private' | 'external' | undefined>;
+      }
+    | undefined;
 }
 
 /** Root-only: sub-agent threads get no memory capability (same gating as personalization/persona). */
@@ -169,6 +180,8 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
   readonly #toolOutputScreen: ToolOutputScreenConfig;
   readonly #personName: string | undefined;
   #chatWrotePages = false;
+  /** PRIV-03 omissions for this turn, named in the final reply. */
+  #privacyOmitted: string[] = [];
 
   /** True once a page tool has changed a page in this turn: the chat filed the message itself. */
   get chatWrotePages(): boolean {
@@ -208,6 +221,38 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
   /** True in an incognito chat: nothing from it may outlive it. */
   protected get keepsNothing(): boolean {
     return this.#memory.keepsNothing;
+  }
+
+  protected override appendFinalOutputNotices(
+    output: Parameters<PersonaTurnResourceResolver['appendFinalOutputNotices']>[0],
+  ): typeof output {
+    if (this.#privacyOmitted.length === 0) {
+      return output;
+    }
+    const notices = this.#privacyOmitted
+      .map(capability =>
+        capability === 'compaction'
+          ? 'Compaction was skipped because no private compaction model is configured. Choose a private compaction model to turn it back on.'
+          : 'Sub-agents were skipped because no private sub-agent model is configured. Choose a private sub-agent model to turn them back on.',
+      )
+      .join('\n\n');
+    const { content } = output;
+    if (typeof content === 'string') {
+      return { ...output, content: `${content}\n\n${notices}` };
+    }
+    if (Array.isArray(content)) {
+      const firstText = content.findIndex(part => part.type === 'text');
+      if (firstText >= 0) {
+        return {
+          ...output,
+          content: content.map((part, index) =>
+            index === firstText && part.type === 'text' ? { ...part, text: `${part.text}\n\n${notices}` } : part,
+          ),
+        };
+      }
+      return { ...output, content: [{ type: 'text', text: notices }, ...content] };
+    }
+    return output;
   }
 
   /**
@@ -314,7 +359,44 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
       searchProviderServerName === undefined
         ? calendarNarrowedSpec
         : withConnectorAttached(calendarNarrowedSpec, searchProviderServerName);
-    const resolved = await super.resolveAgentDefinition({ ...input, spec: effectiveSpec });
+    // PRIV-03: in a privacy-established chat, compaction and delegation run
+    // only on designated-private models. Ineligible auxiliaries are omitted
+    // from this turn's spec (the dispatch guard remains the backstop) and
+    // named in the final reply.
+    let privacySpec = effectiveSpec;
+    if (!isSubAgent && this.#memory.privacy !== undefined && (await this.#memory.privacy.loadConversationPrivate())) {
+      const aux = privacySpec.auxiliary_models;
+      if (privacySpec.config.context_management.compaction.enabled) {
+        const compactionFqn = aux?.compaction?.name ?? privacySpec.model.name;
+        if ((await this.#memory.privacy.classifyModel(compactionFqn)) !== 'private') {
+          privacySpec = {
+            ...privacySpec,
+            config: {
+              ...privacySpec.config,
+              context_management: {
+                ...privacySpec.config.context_management,
+                compaction: { ...privacySpec.config.context_management.compaction, enabled: false },
+              },
+            },
+          };
+          this.#privacyOmitted.push('compaction');
+        }
+      }
+      if (privacySpec.config.dynamic_sub_agents.enabled) {
+        const delegationFqn = aux?.delegation?.name ?? privacySpec.model.name;
+        if ((await this.#memory.privacy.classifyModel(delegationFqn)) !== 'private') {
+          privacySpec = {
+            ...privacySpec,
+            config: {
+              ...privacySpec.config,
+              dynamic_sub_agents: { ...privacySpec.config.dynamic_sub_agents, enabled: false },
+            },
+          };
+          this.#privacyOmitted.push('delegation');
+        }
+      }
+    }
+    const resolved = await super.resolveAgentDefinition({ ...input, spec: privacySpec });
     // An explicit recallEnabled on the turn wins over the spec (defaults to true per schema):
     // unattended runs pass false so their own earlier tasks cannot fingerprint-block their searches.
     const recallEnabled = this.#memory.recallEnabled ?? input.spec.config.memory.recall_enabled;

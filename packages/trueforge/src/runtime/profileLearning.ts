@@ -29,6 +29,7 @@
  * registry, the same way runtime/memory/memoryEvents.ts registers `aman.memory.recall`.
  */
 import type { SessionRecord, TurnStreamingEvent } from '@truefoundry/trueforge-core/agent-session';
+import type { ISessionStore } from '@truefoundry/trueforge-core/agent-session/store/ISessionStore';
 import { extractErrorLogFields, newEventId, type ILLM } from '@truefoundry/trueforge-core/core';
 import { createHash } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -36,8 +37,10 @@ import type { Logger } from 'winston';
 import type { IAgentStore } from '../db/agentStore';
 import type { ICompletedTurnEventStore } from '../db/completedTurnEvents';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import { PersonalizationRevisionConflictError, type IPersonalizationStore } from '../db/personalizationStore';
+import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
 import {
   LEARNED_PROFILE_MAX_CHARACTERS,
   sanitizeLearnedProfile,
@@ -56,6 +59,7 @@ import {
 } from './memory/memorySummarize';
 import { uuidv5 } from './memory/uuidv5';
 import type { TurnModelUsage } from './modelUsage';
+import { classifyModelFqn } from './privacyPolicy';
 import { sessionKeepsNothing } from './privateChat';
 import type { TokenFactoryBudget } from './tokenFactoryBudget';
 
@@ -295,6 +299,8 @@ export interface ProfileLearningFactCall {
   timeZone?: string | undefined;
   /** Test seam; production leaves it unset and resolves a model client over the configured provider. */
   resolveLlm?: ((modelFqn: string) => Promise<ILLM>) | undefined;
+  /** PRIV-03/07 rung eligibility rechecked at send (standalone learning call). */
+  authorizeSummaryDispatch?: ((modelFqn: string) => Promise<boolean>) | undefined;
 }
 
 /** Per-turn inputs the create-turn handler resolves up front and the drain carries to the pass. */
@@ -336,6 +342,9 @@ export async function profileLearningForTurn(params: {
   personaModelName: string | undefined;
   /** LP-02: a persona turn never contributes, including delayed drain processing judged by this turn-start actor. */
   personaActive?: boolean | undefined;
+  /** PRIV-03/07: session + designation stores for rung eligibility on the standalone call. */
+  privacy?:
+    { sessionStore: ISessionStore<SessionCustom, TurnCustom>; modelPrivacyStore: IModelPrivacyStore } | undefined;
   agentStore: IAgentStore;
   globalSettingsStore: IGlobalSettingsStore;
   modelProviderStore: IModelProviderStore;
@@ -376,6 +385,30 @@ export async function profileLearningForTurn(params: {
         modelUsage: params.modelUsage,
         personName: profile.user_name ?? undefined,
         timeZone: params.timeZone,
+        authorizeSummaryDispatch:
+          params.memorySummarize?.authorizeSummaryDispatch ??
+          (params.privacy === undefined
+            ? undefined
+            : async (fqn: string): Promise<boolean> => {
+                const privacyDeps = params.privacy;
+                if (privacyDeps === undefined) {
+                  return true;
+                }
+                const record = await privacyDeps.sessionStore.getSession({
+                  tenant_id: params.tenantId,
+                  session_id: params.sessionId,
+                });
+                if (record?.privacy_established !== true) {
+                  return true;
+                }
+                const classified = await classifyModelFqn({
+                  tenant_id: params.tenantId,
+                  fqn,
+                  modelProviderStore: params.modelProviderStore,
+                  modelPrivacyStore: privacyDeps.modelPrivacyStore,
+                });
+                return classified?.classification === 'private';
+              }),
       },
     };
   } catch (error) {
@@ -489,6 +522,7 @@ async function askForProfileLines(
     profileLines: knownLines,
     vaultDir: params.memoryClient?.pagesWriteDir?.(),
     resolveLlm: factCall.resolveLlm,
+    authorizeSummaryDispatch: factCall.authorizeSummaryDispatch,
   });
   return result.status === 'summarized' ? (result.profileLines ?? []) : [];
 }

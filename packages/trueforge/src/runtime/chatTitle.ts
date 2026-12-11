@@ -5,12 +5,14 @@ import type { Logger } from 'winston';
 
 import type { IAgentStore } from '../db/agentStore';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
 import type { EventSubscription } from './event-subscription';
 import { resolveSummarizationModelFqn, withRequestFields } from './memory/memorySummarize';
 import { flushModelUsage, modelIdentity, type ModelUsageDrainMember, type TurnModelUsage } from './modelUsage';
 import { shortCallRequestFields } from './oneShotModelCall';
+import { classifyModelFqn } from './privacyPolicy';
 import { getModelDetails } from './sessionResources';
 import { meterHelperLlm, type TokenFactoryBudget } from './tokenFactoryBudget';
 
@@ -55,6 +57,8 @@ export interface ChatTitleDrainMember {
   userText: string;
   /** Put in front of the subject title, as it was in front of the working title. Empty for most chats. */
   titlePrefix: string;
+  /** PRIV-03/07 final-send check for the detached title call; throwing keeps the working title. */
+  authorizeTitleDispatch?: (() => Promise<void>) | undefined;
 }
 
 /**
@@ -78,6 +82,8 @@ export async function resolveChatTitleContext(params: {
   userText: string;
   titlePrefix: string;
   logger: Logger;
+  /** PRIV-03/07: when supplied, a private chat's title is asked only of a designated-private model. */
+  modelPrivacyStore?: IModelPrivacyStore | undefined;
 }): Promise<ChatTitleDrainMember | undefined> {
   const { logger, sessionId } = params;
   try {
@@ -94,6 +100,37 @@ export async function resolveChatTitleContext(params: {
       logger.debug('Chat title skipped for this chat: no title model resolved', { sessionId });
       return undefined;
     }
+    // PRIV-03/07: a private chat's first exchange is titled only by a
+    // designated-private model; rechecked at the detached call too.
+    const privacyStore = params.modelPrivacyStore;
+    const authorizeTitleDispatch =
+      privacyStore === undefined
+        ? undefined
+        : async (): Promise<void> => {
+            const record = await params.sessionStore.getSession({ tenant_id: params.tenantId, session_id: sessionId });
+            if (record?.privacy_established !== true) {
+              return;
+            }
+            const classified = await classifyModelFqn({
+              tenant_id: params.tenantId,
+              fqn: modelName,
+              modelProviderStore: params.modelProviderStore,
+              modelPrivacyStore: privacyStore,
+            });
+            if (classified?.classification !== 'private') {
+              const refusal = new Error('This chat is private, so its title needs a model you marked private.');
+              refusal.name = 'PrivacyDispatchRefusedError';
+              throw refusal;
+            }
+          };
+    if (authorizeTitleDispatch !== undefined) {
+      try {
+        await authorizeTitleDispatch();
+      } catch {
+        logger.debug('Chat title skipped for this chat: the title model may not process a private chat', { sessionId });
+        return undefined;
+      }
+    }
     return {
       tenantId: params.tenantId,
       sessionStore: params.sessionStore,
@@ -103,6 +140,7 @@ export async function resolveChatTitleContext(params: {
       derivedTitle: params.derivedTitle,
       userText: params.userText,
       titlePrefix: params.titlePrefix,
+      authorizeTitleDispatch,
     };
   } catch (error) {
     logger.debug('Chat title skipped for this chat: the title model did not resolve', {
@@ -220,6 +258,7 @@ export async function generateChatSubjectTitle(params: {
   logger: Logger;
   userText: string;
   assistantText: string;
+  authorizeTitleDispatch?: (() => Promise<void>) | undefined;
 }): Promise<string | undefined> {
   const { providerConfig, modelProperties, streamTimeout } = await getModelDetails({
     tenant_id: params.tenantId,
@@ -252,6 +291,7 @@ export async function generateChatSubjectTitle(params: {
     modelKey: `${params.tenantId}/${params.modelName}`,
     logger: params.logger,
   });
+  await params.authorizeTitleDispatch?.();
   const result = await llm.createNonStream(request);
   return cleanChatTitleCandidate(assistantContentText(result.output.content ?? null));
 }
@@ -284,6 +324,7 @@ export async function runChatTitleFollowUp(params: {
       logger,
       userText: member.userText,
       assistantText: params.assistantText,
+      authorizeTitleDispatch: member.authorizeTitleDispatch,
     });
     if (candidate === undefined) {
       return;
