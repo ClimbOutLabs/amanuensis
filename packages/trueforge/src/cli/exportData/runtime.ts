@@ -125,6 +125,7 @@ async function buildSession<TTransaction>({
           turnArtifactStore: stores.turnArtifactStore,
           mcpServerStore: stores.mcpServerStore,
           modelProviderStore: stores.modelProviderStore,
+          modelPrivacyStore: stores.modelPrivacyStore,
           listAgents: () => listUserAgents(userId),
           memoryMarkdownDir: configuration.MEMORY_MARKDOWN_DIR,
           personaKnowledgeDir: configuration.PERSONA_KNOWLEDGE_DIR,

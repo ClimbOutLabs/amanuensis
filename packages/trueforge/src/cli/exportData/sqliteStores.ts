@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 
 import { DeliveryStore } from '../../db/deliveryStore';
 import { migrateSqliteToLatest } from '../../db/migrateSqlite';
+import { ModelPrivacyStore } from '../../db/modelPrivacyStore';
 import { ReachSettingsStore } from '../../db/reachSettingsStore';
 import { SentinelAuditStore } from '../../db/sentinelAuditStore';
 import { SqliteAgentStore } from '../../db/sqlite/agent-store/SqliteAgentStore';
@@ -53,6 +54,7 @@ export async function openSqliteStores(options: {
     turnArtifactStore: new SqliteTurnArtifactStore(db),
     agentStore: new SqliteAgentStore(db),
     modelProviderStore: new SqliteModelProviderStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
     sandboxProviderStore: new SqliteSandboxProviderStore(db),
     mcpServerStore: new SqliteMcpServerStore(db),
     tokenStore: new SqliteOAuthTokenStore(db),

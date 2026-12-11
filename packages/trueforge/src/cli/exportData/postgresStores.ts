@@ -2,6 +2,7 @@ import type { Transaction } from 'kysely';
 
 import { DeliveryStore } from '../../db/deliveryStore';
 import { migrateToLatest } from '../../db/migratePostgres';
+import { ModelPrivacyStore } from '../../db/modelPrivacyStore';
 import { PostgresAgentStore } from '../../db/postgres/agent-store/PostgresAgentStore';
 import { createDb } from '../../db/postgres/client';
 import { PostgresGlobalSettingsStore } from '../../db/postgres/global-settings-store/PostgresGlobalSettingsStore';
@@ -62,6 +63,7 @@ export async function openPostgresStores(options: {
     turnArtifactStore: new PostgresTurnArtifactStore(db),
     agentStore: new PostgresAgentStore(db),
     modelProviderStore: new PostgresModelProviderStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
     sandboxProviderStore: new PostgresSandboxProviderStore(db),
     mcpServerStore: new PostgresMcpServerStore(db),
     tokenStore: new PostgresOAuthTokenStore(db),

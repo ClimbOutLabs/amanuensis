@@ -39,6 +39,7 @@ import { sessionPartIndex, sessionPartName } from '../dataExport/sessionRecords'
 import { ZIP_MAX_ENTRIES } from '../dataExport/zipStreamWriter';
 import type { IDeliveryStore } from '../db/deliveryStore';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
+import type { IModelPrivacyStore, ModelPrivacyDesignation } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IReachSettingsStore } from '../db/reachSettingsStore';
 import type { ISentinelAuditStore } from '../db/sentinelAuditStore';
@@ -65,11 +66,14 @@ import {
   parseVaultTombstones,
   personaVaultNamespace,
   REVIEWED_FROM_YOU_FILE,
+  sanitizeNamespace,
   upgradeLegacyEntries,
+  VAULT_SHARING_FILE,
   VAULT_TOMBSTONES_FILE,
   vaultEntryTimestamp,
   vaultFilesystemNamespace,
   withSourceLines,
+  writeVaultSharing,
 } from '../runtime/memory/markdownMemoryFiles';
 import { isInPageFolder, pageFolder, parsePageFilePath } from '../runtime/memory/memoryPages';
 import { ensureMemorySourceLines } from '../runtime/memory/memorySourceLines';
@@ -83,6 +87,7 @@ import { MEMORY_SUMMARIZE_SETTING_KEY } from '../runtime/memorySummarizeSettings
 import { DEFAULT_CHAT_MODEL_SETTING_KEY } from '../runtime/tokenFactoryProvider';
 import { TOOL_OUTPUT_SCREEN_ENABLED_SETTING_KEY } from '../runtime/toolOutputScreenSettings';
 import type { ImportDataResult } from '../schemas/dataImport';
+import type { ModelProviderManifest } from '../schemas/modelProvider';
 import type { ReachSettings } from '../schemas/reach';
 import { TEXT_WORDS_MAX, type TextContactExport } from '../schemas/textMessages';
 import { newId } from '../utils/id';
@@ -151,7 +156,9 @@ import {
 import { writePersonaKnowledge, type KnowledgeEmbedder } from './knowledgeImport';
 import { countingLeftOut, isRecord, type LeftOutCounts } from './lenient';
 import {
+  destinationFingerprintOf,
   planModelProviderImport,
+  planSharingRestore,
   planUnavailablePersonaModels,
   type ModelProviderImportPlan,
   type UnavailablePersonaModel,
@@ -168,6 +175,8 @@ export interface DataImportDeps<TTransaction> extends PreflightDeps<TTransaction
   globalSettingsStore: IGlobalSettingsStore<TTransaction>;
   /** Provider setups are restored in the same commit as the rest; keys never travel, so none are written from the archive. */
   modelProviderStore: IModelProviderStore<TTransaction>;
+  /** Designations restore with the setups when fingerprints match; absent, models land external. */
+  modelPrivacyStore?: IModelPrivacyStore | undefined;
   /** Permission history is imported with the same commit as the rest, and never removed again. */
   auditStore: Pick<ISentinelAuditStore, 'importRecords'>;
   /** The feed comes along with the same commit. Push devices never do. */
@@ -1076,6 +1085,88 @@ function pluralize(count: number, singular: string, plural: string): string {
   return `${String(count)} ${count === 1 ? singular : plural}`;
 }
 
+/**
+ * Designations the archive carries that still match the destination they land on
+ * (DR-08): keyed `${provider}\0${model_id}` to the matched destination fingerprint.
+ * A designation whose destination changed starts external instead of reviving.
+ */
+function restoredDesignationFingerprints(input: {
+  entries: readonly ImportModelProviderRecord[];
+  finalManifests: ReadonlyMap<string, ModelProviderManifest>;
+}): Map<string, string> {
+  const restored = new Map<string, string>();
+  for (const entry of input.entries) {
+    const manifest = input.finalManifests.get(entry.name);
+    if (manifest === undefined) {
+      continue;
+    }
+    for (const designation of entry.privacy_designations ?? []) {
+      const fingerprint = destinationFingerprintOf({ manifest, modelId: designation.model_id });
+      if (fingerprint !== undefined && fingerprint === designation.destination_fingerprint) {
+        restored.set(`${entry.name}\u0000${designation.model_id}`, fingerprint);
+      }
+    }
+  }
+  return restored;
+}
+
+/** Resolves the designation fingerprint binding a model, from restored rows first, then existing ones. */
+function makeDesignatedFingerprintFor(input: {
+  restored: ReadonlyMap<string, string>;
+  existing: readonly ModelPrivacyDesignation[];
+}): (args: { providerName: string; manifest: ModelProviderManifest; modelId: string }) => string | undefined {
+  return ({ providerName, manifest, modelId }) => {
+    const fingerprint = destinationFingerprintOf({ manifest, modelId });
+    if (fingerprint === undefined) {
+      return undefined;
+    }
+    if (input.restored.get(`${providerName}\u0000${modelId}`) === fingerprint) {
+      return fingerprint;
+    }
+    const existing = input.existing.find(
+      row => row.provider_name === providerName && row.model_id === modelId && row.designated_private,
+    );
+    return existing?.destination_fingerprint === fingerprint ? fingerprint : undefined;
+  };
+}
+
+/** The archived sharing config, or undefined when the export carries none (older exports). */
+function parseArchivedSharing(
+  raw: Buffer | undefined,
+): { shares: Record<string, string[]>; stamps: Record<string, Record<string, string>> } | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.toString('utf8'));
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || !isRecord(parsed['shares'])) {
+    return undefined;
+  }
+  const shares: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(parsed['shares'])) {
+    if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
+      shares[key] = value;
+    }
+  }
+  const stamps: Record<string, Record<string, string>> = {};
+  if (isRecord(parsed['grant_fingerprints'])) {
+    for (const [key, value] of Object.entries(parsed['grant_fingerprints'])) {
+      if (isRecord(value)) {
+        stamps[key] = Object.fromEntries(
+          Object.entries(value).flatMap(([namespace, fingerprint]) =>
+            typeof fingerprint === 'string' ? [[namespace, fingerprint]] : [],
+          ),
+        );
+      }
+    }
+  }
+  return { shares, stamps };
+}
+
 /** A name that holds something besides spaces, else null. */
 function presentName(value: string | null): string | null {
   return value !== null && value.trim() !== '' ? value : null;
@@ -1110,6 +1201,8 @@ interface ModelProviderSummary {
   notWrittenManaged: number;
   /** Personas whose archived model is not here; they keep that model name verbatim (owner decision B). */
   unavailablePersonaModels: readonly UnavailablePersonaModel[];
+  /** Restored sharing grants that could not be established; preserved but paused until re-confirmed (DR-08). */
+  withheldSharingGrants: number;
 }
 
 function buildSummary({
@@ -1246,6 +1339,11 @@ function buildSummary({
   if (modelProviders.unavailablePersonaModels.length > PERSONA_CHANGES_SHOWN) {
     notes.push(
       `And ${String(modelProviders.unavailablePersonaModels.length - PERSONA_CHANGES_SHOWN)} more personas have a model that is not on this Aman.`,
+    );
+  }
+  if (modelProviders.withheldSharingGrants > 0) {
+    notes.push(
+      `${pluralize(modelProviders.withheldSharingGrants, 'sharing grant', 'sharing grants')} came over paused, so those personas cannot read the shared notes yet. Review them under Settings, Memory, Sharing.`,
     );
   }
   notes.push('Not brought over: connector sign-ins and your own skills.\n    Sign in to your connectors again.');
@@ -1778,12 +1876,14 @@ async function importArchive<TTransaction>(
   const providerSummaryOf = (
     plan: ModelProviderImportPlan,
     unavailablePersonaModels: UnavailablePersonaModel[],
+    withheldSharingGrants = 0,
   ): ModelProviderSummary => ({
     restored: plan.writes.length,
     needsKeyNames: plan.writes.filter(write => write.needsKey).map(write => write.name),
     sectionPresent: contents.modelProvidersSectionPresent,
     notWrittenManaged: deps.modelProviderStore.managedElsewhere ? modelProviders.length : 0,
     unavailablePersonaModels,
+    withheldSharingGrants,
   });
   if (lock === undefined) {
     const existingProviders = await deps.modelProviderStore.listProviders({ tenant_id: tenantId });
@@ -1796,6 +1896,31 @@ async function importArchive<TTransaction>(
       personas: personas.map(entry => entry.persona),
       plan,
     });
+    const dryFinalManifests = new Map(existingProviders.map(record => [record.name, record.manifest]));
+    for (const write of plan.writes) {
+      dryFinalManifests.set(write.name, write.manifest);
+    }
+    const dryRestored = restoredDesignationFingerprints({ entries: modelProviders, finalManifests: dryFinalManifests });
+    const dryExistingDesignations =
+      deps.modelPrivacyStore === undefined
+        ? []
+        : await deps.modelPrivacyStore.listDesignations({ tenant_id: tenantId });
+    const dryArchivedSharing = parseArchivedSharing(
+      contents.files.get(`memory/${contents.sourceTenantId}/${VAULT_SHARING_FILE}`),
+    );
+    const drySharingRestore =
+      dryArchivedSharing === undefined
+        ? undefined
+        : planSharingRestore({
+            archivedShares: dryArchivedSharing.shares,
+            archivedStamps: dryArchivedSharing.stamps,
+            personas: personas.map(entry => entry.persona),
+            finalManifests: dryFinalManifests,
+            designatedFingerprintFor: makeDesignatedFingerprintFor({
+              restored: dryRestored,
+              existing: dryExistingDesignations,
+            }),
+          });
     const result: Omit<ImportDataResult, 'summary'> = {
       chats: sessions.ids.length,
       memories: memoryCount,
@@ -1823,7 +1948,7 @@ async function importArchive<TTransaction>(
         trimmedSpaces,
         callYouName,
         nameNotIncluded: callYouName === null,
-        modelProviders: providerSummaryOf(plan, unavailablePersonaModels),
+        modelProviders: providerSummaryOf(plan, unavailablePersonaModels, drySharingRestore?.withheldCount ?? 0),
         dryRun: true,
       }),
     };
@@ -1910,8 +2035,16 @@ async function importArchive<TTransaction>(
       sectionPresent: contents.modelProvidersSectionPresent,
       notWrittenManaged: 0,
       unavailablePersonaModels: [],
+      withheldSharingGrants: 0,
     };
     await lock.pauseRenewal();
+    // Designation reads happen outside the transaction: the privacy store takes no
+    // transaction, and a second connection would wait on the import's own transaction.
+    const preExistingDesignations =
+      deps.modelPrivacyStore === undefined
+        ? []
+        : await deps.modelPrivacyStore.listDesignations({ tenant_id: tenantId });
+    const designationsToRestore: { providerName: string; modelId: string; fingerprint: string }[] = [];
     await deps.withTransaction(async tx => {
       for (const { persona } of personas) {
         await deps.personaStore.createPersona(
@@ -2088,7 +2221,53 @@ async function importArchive<TTransaction>(
         personas: personas.map(entry => entry.persona),
         plan: providerPlan,
       });
-      modelProviderSummary = providerSummaryOf(providerPlan, unavailablePersonaModels);
+      // Designations restore only where their fingerprint still matches the destination they land on (DR-08).
+      const finalManifests = new Map(existingProviders.map(record => [record.name, record.manifest]));
+      for (const write of providerPlan.writes) {
+        finalManifests.set(write.name, write.manifest);
+      }
+      const restoredDesignations = restoredDesignationFingerprints({
+        entries: modelProviders,
+        finalManifests,
+      });
+      for (const [key, fingerprint] of restoredDesignations) {
+        const separator = key.indexOf('\u0000');
+        designationsToRestore.push({
+          providerName: key.slice(0, separator),
+          modelId: key.slice(separator + 1),
+          fingerprint,
+        });
+      }
+      // Sharing grants are re-established against the restored personas and destinations;
+      // anything unestablished is preserved paused (empty stamp) until re-confirmed.
+      const archivedSharing = parseArchivedSharing(
+        contents.files.get(`memory/${contents.sourceTenantId}/${VAULT_SHARING_FILE}`),
+      );
+      let withheldSharingGrants = 0;
+      if (archivedSharing !== undefined) {
+        const restored = planSharingRestore({
+          archivedShares: archivedSharing.shares,
+          archivedStamps: archivedSharing.stamps,
+          personas: personas.map(entry => entry.persona),
+          finalManifests,
+          designatedFingerprintFor: makeDesignatedFingerprintFor({
+            restored: restoredDesignations,
+            existing: preExistingDesignations,
+          }),
+        });
+        withheldSharingGrants = restored.withheldCount;
+        await writeVaultSharing({
+          baseDir: deps.memoryMarkdownDir,
+          tenantNamespace: sanitizeNamespace(tenantId),
+          sharing: {
+            version: 2,
+            revision: 1,
+            shares: archivedSharing.shares,
+            grant_fingerprints: restored.stamps,
+          },
+        });
+      }
+      modelProviderSummary = providerSummaryOf(providerPlan, unavailablePersonaModels, withheldSharingGrants);
 
       for (const entry of sessions.entries()) {
         for (const activation of entry.persona_activations) {
@@ -2147,6 +2326,17 @@ async function importArchive<TTransaction>(
       await lock.removeIn(tx);
     });
     lock.committed();
+    if (deps.modelPrivacyStore !== undefined) {
+      for (const designation of designationsToRestore) {
+        await deps.modelPrivacyStore.setDesignation({
+          tenant_id: tenantId,
+          provider_name: designation.providerName,
+          model_id: designation.modelId,
+          destination_fingerprint: designation.fingerprint,
+          designated_private: true,
+        });
+      }
+    }
     // The restored chats join the past-chat search through one pass, which runs only if the person turns the search on.
     if (sessions.ids.length > 0) {
       await requestChatSearchBackfill({

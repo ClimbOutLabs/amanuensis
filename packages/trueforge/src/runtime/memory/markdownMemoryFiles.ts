@@ -898,7 +898,7 @@ const VAULT_MARKER_PREFIX = '> vault-entry ';
  */
 
 /** Sharing config file inside the tenant's own namespace directory. */
-const VAULT_SHARING_FILE = '.vault-sharing.json';
+export const VAULT_SHARING_FILE = '.vault-sharing.json';
 
 /** One vault edit/delete marker. `text` is the replacement text for updates. */
 export interface VaultTombstone {

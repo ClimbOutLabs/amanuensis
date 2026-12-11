@@ -35,10 +35,12 @@ Core predicates:
   an auxiliary send whose assembly token carries granted blocks stamped for
   a different recipient). A grant withholds its source when the current
   fingerprint (destination + classification) differs, until re-confirmed.
-  Legacy v1 sharing-file grants are stamped with current fingerprints at
-  first boot on the new binary, so unchanged-grant continuity holds after
-  upgrade while later destination changes invalidate (DEC-14 preserved, not
-  portable).
+  Legacy v1 sharing-file grants already live on this instance are stamped
+  with current fingerprints at first boot on the new binary, so
+  unchanged-grant continuity holds after upgrade while later destination
+  changes invalidate (DEC-14 preserved, not portable). Grants an import
+  restored are never upgraded by boot stamping; they follow the
+  establishment rule in section 4.
 - `rawAccessFor({designation, scopeKind, chatSearchEnabled})` — the single
   raw-delivery decision used by recall, past-chat, import tagging, and
   nightly tidy (DR-04). Past-chat delivery additionally requires the search
@@ -125,8 +127,10 @@ GET returns the revision (and fingerprints). PUT requires
 grantee's current fingerprint (destination + classification) per namespace.
 Writes are atomic tmp-file-plus-rename under the revision check, replacing
 the plain file replacement (DR-02). First boot on the new binary stamps
-legacy v1 grants with current fingerprints (section 1). Every writer goes
-through the server endpoint.
+legacy v1 grants already live on this instance with current fingerprints
+(section 1); restore-imported grants are established or withheld at import
+(section 4) and boot stamping never upgrades a withheld grant. Every writer
+goes through the server endpoint.
 
 ## 4. Conversation privacy storage (PRIV-02, PRIV-08, DR-08)
 
@@ -164,10 +168,11 @@ the turn then refuses — binding runs before the CTX-03 eligibility refusal.
    schedule's persona binding; the composer includes linked text/links only
    when the schedule is not persona-bound or the call model is designated
    private, and fails closed (withholds) when binding is missing or
-   unresolvable. Protected delivery text is **never persisted**: the stored
-   opening line for app display/continuation contains only the eligible
-   text (or a withheld marker), so app continuation cannot replay it to an
-   ineligible model. Otherwise the call still answers (owner-approved
+   unresolvable. Protected delivery text is **never persisted**: the persisted
+   opening used for app continuation excludes protected delivery text even
+   when the original call recipient was eligible; only the unprotected opening
+   and, where needed, a withheld marker are stored, so app continuation cannot
+   replay it to any later recipient. Otherwise the call still answers (owner-approved
    guard). Phone otherwise keeps main-assistant scope: no persona, memory,
    or LP context enters the call path (asserted by construction test).
 
@@ -192,8 +197,13 @@ counts alone never complete a restore. Grants bind at import: identity must
 be established by mapping archived persona ids/names to restored personas
 and stamping current fingerprints; legacy grants whose grantee, scope, or
 destination cannot be established are retained in the file but **withheld**
-(fingerprint null + withheld flag) until re-confirmed — withheld, never
-silently redirected. While state is `incomplete`, protected inference
+(empty fingerprint stamp) until re-confirmed — withheld, never silently
+redirected. First-boot stamping on an instance that already ran before this
+change is continuity for grants already live there; it never applies to
+grants an import restored: on first boot and after restore, stamp a legacy
+grant only when its original grantee, scope, and destination are established
+and still match; otherwise preserve it as withheld across restarts until
+explicit reconfirmation. While state is `incomplete`, protected inference
 refuses visibly on every send path including background/nightly (gate +
 dispatch guard both consult the marker). Overlapping restore into a live
 instance keeps today's refusal; the one supported recovery sequence is
@@ -263,7 +273,7 @@ Delayed/background work carries its originating authority (DR-05):
 - The summarization cascade (retain, notes, title, standalone profile
   learning) takes an authority snapshot from the source turn:
   `{sessionId, sourceTurnId, actorPersonaId, conversationPrivate,
-  decisionsRevision, grantFingerprints}`. The guard sits on the **actual
+decisionsRevision, grantFingerprints}`. The guard sits on the **actual
   summary seam** (`askSummaryModel` client construction): the returned
   client is dispatch-guarded, so both `createNonStream` calls and the
   cutoff retry on the same client recheck at send. At each rung's actual
@@ -304,7 +314,7 @@ Entry kinds: every new retain/export/import write carries
   recipients, allowed for private recipients within scope;
 - no trailer + body starts `User: ` → raw;
 - no trailer + recognized legacy person-facts shape (headed entry, `From
-  you` source line, no note marker) → summary, remains shareable;
+you` source line, no note marker) → summary, remains shareable;
 - anything else unrecognized (unheaded/curated/imported free text with no
   trailer) → **unknown**, fail closed for non-private recipients. Import
   tagging uses this same classification, so genuine legacy summaries (the
@@ -359,11 +369,13 @@ never followed with payload. Purpose, destination (operator-configured
 URL), payload classes, and authorization (operator configuration for
 eligible summary-class memory items only) are documented in
 `docs/privacy.md`, with mock-capture tests on all three paths plus eligible
-controls. Origin is the host-parsed session marker: vault files are the
-user's own data, so a deliberate marker edit by the user is intentional
-disclosure to the user's own configured destination, not a bypass — the
-boundary protects against accidental or stale-authority sends, which is
-the INV-05 purpose here.
+controls. At the POST boundary, verify the exact summary's non-private
+origin using host-recorded provenance independent of editable vault text:
+the session marker only locates the origin session, and the host session
+record's privacy state decides. If that evidence is missing or disagrees
+with the marker, skip screening and send nothing. The boundary protects
+against accidental or stale-authority sends, which is the INV-05 purpose
+here; the user's own files being editable never substitutes for the record.
 
 ## 7. Learned Profile (LP-01..05)
 
@@ -392,7 +404,11 @@ in thread messages are structured tool-result parts; the dispatch guard
 detects their presence and rechecks designation + search setting + scope
 at send — an external or settings-off onward recipient refuses the dispatch
 rather than replaying raw results, and delegation of a thread carrying
-them follows the same check. Sidebar path
+them follows the same check. Raw past-chat results carried in helper
+returns retain host-side source-scope metadata (the recorded tool call and
+its search scope); before sending them onward, recheck the actual
+recipient's designation, current search setting, and scope, and omit or
+refuse the return if authority cannot be established. Sidebar path
 unchanged and regression-tested. Sub-agents have no tool; delegation under a
 private conversation is omitted unless eligible (section 5), closing the
 private-helper relay path together with the per-call recheck.
@@ -431,7 +447,9 @@ Both-dialect migrations (section 4/12 of the change record): designation
 table; persona `context_authorization` + `authorization_revision` columns;
 session `is_private`; enforcement flag row. Designation deletion is part of
 provider/boot/import writes (section 2); sharing file v1→v2 upgrade stamps
-legacy grants at first boot. Rollback per owner decision D (section 4): no
+legacy grants already live on this instance at first boot, while
+restore-imported grants are established or withheld at import (section 4).
+Rollback per owner decision D (section 4): no
 binary-only rollback over upgraded data.
 
 ## 13. Verification (DR-09)
@@ -455,6 +473,22 @@ warnings); `openspec validate privacy-aware-inference-implementation
 failure is a tool-policy mismatch with GOV-05 (warning-only above 700 words),
 recorded here rather than relabeled; non-strict validation is the recorded
 pass evidence.
+
+Coordinator check record (round 5, on candidate `daa959cac`, OpenSpec 2.3.0,
+Node v22.23.2): `openspec list --specs` exit 0 PASS (4 specs listed);
+`openspec validate --specs` exit 0 (4 passed, warnings retained);
+`openspec validate --specs --strict` exit 1 (1 passed, 3 failed — the same
+long-requirement warnings, including pre-existing Email; the CLI's strict
+threshold is 500 characters while GOV-05 policy is warning-only above 700
+words, so this remains the recorded tool-policy mismatch, not a privacy-spec
+error); `openspec validate privacy-aware-inference-implementation --type
+change --strict` exit 0 PASS (`skip_specs` honored). Round-5 recheck verdict
+was HOLD with four P1 design-text gaps (DR-04 helper-return replay, DR-06
+screen origin provenance, DR-07 persisted phone opening, DR-08 boot-stamp vs
+restore establishment); the operative sentences for each are now in sections
+4, 6, and 8 above, with matching implementation fixes for DR-07 (persisted
+opening excludes protected delivery text) and DR-08 (sharing/designation
+round-trip with withheld stamps).
 
 ## Owner design decisions 2026-12-11
 

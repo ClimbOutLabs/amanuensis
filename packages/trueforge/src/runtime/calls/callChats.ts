@@ -256,6 +256,11 @@ export function createCallChats({
       const guardedOpening = includeDeliveryText
         ? opening
         : 'The phone helper called about a reminder. Details are in the app.';
+      // The persisted opening never carries persona-bound delivery text, even when this call's
+      // model may hear it: app continuation can later answer on a different recipient (DR-07).
+      const persistedOpening = personaBoundDelivery
+        ? 'The phone helper called about a reminder. Details are in the app.'
+        : opening;
       let begunSessionId: string | undefined;
       const authorizeReply = async (): Promise<boolean> => {
         if (classifyCallModel === undefined) {
@@ -295,7 +300,7 @@ export function createCallChats({
               session_id: session.session_id,
             });
           }
-          await write({ session_id: session.session_id, text: recordStart(guardedOpening) });
+          await write({ session_id: session.session_id, text: recordStart(persistedOpening) });
           return session.session_id;
         })();
         return begun;

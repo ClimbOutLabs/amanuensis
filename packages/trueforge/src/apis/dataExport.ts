@@ -27,6 +27,7 @@ import type { IAgentStore } from '../db/agentStore';
 import type { IDeliveryStore } from '../db/deliveryStore';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -59,6 +60,7 @@ export interface DataExportRouterDeps<TTransaction> {
   tokenStore: IOAuthTokenStore<TTransaction>;
   resolveMcpServerStore: (c?: Context) => IMcpServerWithAuthStore<TTransaction>;
   resolveModelProviderStore: (c: Context) => IModelProviderStore<TTransaction>;
+  modelPrivacyStore?: IModelPrivacyStore | undefined;
   resolveAgentStore: (c: Context) => IAgentStore<TTransaction>;
   authorizer: Authorizer;
   /** Every secret value this server holds; the same source the outbound secret guard reads. */
@@ -138,6 +140,7 @@ export function createDataExportRouter<TTransaction>(deps: DataExportRouterDeps<
               turnArtifactStore: deps.turnArtifactStore,
               mcpServerStore,
               modelProviderStore: deps.resolveModelProviderStore(c),
+              modelPrivacyStore: deps.modelPrivacyStore,
               listAgents: () =>
                 listManageableAgents({ store: agentStore, context: requestContext, authorizer: deps.authorizer }),
               memoryMarkdownDir: configuration.MEMORY_MARKDOWN_DIR,

@@ -15,6 +15,11 @@ import { McpCatalog } from '../../../src/catalog/McpCatalog';
 import { runDataImport, type DataImportDeps } from '../../../src/dataImport/importService';
 import { DeliveryStore } from '../../../src/db/deliveryStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import {
+  ModelPrivacyStore,
+  destinationClassFingerprint,
+  modelDestinationFingerprint,
+} from '../../../src/db/modelPrivacyStore';
 import type { IModelProviderStore } from '../../../src/db/modelProviderStore';
 import { ReachSettingsStore } from '../../../src/db/reachSettingsStore';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
@@ -33,6 +38,11 @@ import { SqliteTurnArtifactStore } from '../../../src/db/sqlite/turn-artifact-st
 import type { Database } from '../../../src/db/sqlite/types';
 import { TextContactStore } from '../../../src/db/textContactStore';
 import { EMBEDDING_DIMENSIONS } from '../../../src/runtime/memory/embeddingModel';
+import {
+  readVaultSharing,
+  sanitizeNamespace,
+  writeVaultSharing,
+} from '../../../src/runtime/memory/markdownMemoryFiles';
 import { trueFoundryManaged } from '../../../src/truefoundry/errors';
 import { exportInstanceArchive } from '../../fixtures/dataTransferExport';
 import type { DataTransferSeedStores } from '../../fixtures/dataTransferSeed';
@@ -70,6 +80,7 @@ async function makeInstance(label: string): Promise<Instance> {
       turnArtifactStore: new SqliteTurnArtifactStore(db),
       mcpServerStore: new SqliteMcpServerStore(db),
       modelProviderStore: new SqliteModelProviderStore(db),
+      modelPrivacyStore: new ModelPrivacyStore(db),
       deliveryStore: new DeliveryStore(db),
       reachSettingsStore: new ReachSettingsStore(db),
       textContactStore: new TextContactStore(db),
@@ -96,6 +107,7 @@ function importDeps(instance: Instance): DataImportDeps<Tx> {
     auditStore: instance.stores.auditStore,
     mcpServerStore: instance.stores.mcpServerStore,
     modelProviderStore: instance.stores.modelProviderStore,
+    modelPrivacyStore: instance.stores.modelPrivacyStore,
     deliveryStore: instance.stores.deliveryStore,
     reachSettingsStore: instance.stores.reachSettingsStore,
     textContactStore: instance.stores.textContactStore,
@@ -285,6 +297,106 @@ describe('model provider export and import round trip', () => {
     } finally {
       await source.close();
       await target.close();
+    }
+  });
+
+  it('restores a private designation and re-establishes a sharing grant; a stale stamp stays paused', async () => {
+    const source = await makeInstance('source-dr08');
+    const target = await makeInstance('target-dr08');
+    try {
+      await seedSource(source);
+      const destination = modelDestinationFingerprint({
+        provider_type: 'openai',
+        base_url: 'https://api.openai.com/v1',
+        model_id: 'gpt-test',
+      });
+      const sourcePrivacy = source.stores.modelPrivacyStore;
+      if (sourcePrivacy === undefined) {
+        throw new Error('source privacy store missing');
+      }
+      await sourcePrivacy.setDesignation({
+        tenant_id: TENANT,
+        provider_name: 'openai',
+        model_id: 'gpt-test',
+        destination_fingerprint: destination,
+        designated_private: true,
+      });
+      const classFingerprint = destinationClassFingerprint({
+        destination_fingerprint: destination,
+        designated_private: true,
+      });
+      await writeVaultSharing({
+        baseDir: source.memoryDir,
+        tenantNamespace: sanitizeNamespace(TENANT),
+        sharing: {
+          version: 2,
+          revision: 3,
+          shares: { 'persona-helper': ['topic:garden'] },
+          grant_fingerprints: { 'persona-helper': { 'topic:garden': classFingerprint } },
+        },
+      });
+
+      const archive = await exportInstanceArchive({ instance: source, tenantId: TENANT, subjectId: 'alice' });
+      const result = await runDataImport(importDeps(target), {
+        archive,
+        subject: { tenantId: TENANT, subjectId: 'bob', subjectDisplayName: 'bob', agentIds: [] },
+        maxBytes: 1024 * 1024 * 1024,
+      });
+      expect(result.summary).not.toContain('came over paused');
+
+      const targetPrivacy = target.stores.modelPrivacyStore;
+      if (targetPrivacy === undefined) {
+        throw new Error('target privacy store missing');
+      }
+      const designation = await targetPrivacy.getDesignation({
+        tenant_id: TENANT,
+        provider_name: 'openai',
+        model_id: 'gpt-test',
+      });
+      expect(designation?.designated_private).toBe(true);
+      expect(designation?.destination_fingerprint).toBe(destination);
+
+      const sharing = await readVaultSharing({
+        baseDir: target.memoryDir,
+        tenantNamespace: sanitizeNamespace(TENANT),
+      });
+      expect(sharing.shares).toEqual({ 'persona-helper': ['topic:garden'] });
+      expect(sharing.grant_fingerprints).toEqual({ 'persona-helper': { 'topic:garden': classFingerprint } });
+    } finally {
+      await source.close();
+      await target.close();
+    }
+
+    // Same round trip with a stamp that no longer matches: the grant is preserved paused.
+    const staleSource = await makeInstance('source-dr08-stale');
+    const staleTarget = await makeInstance('target-dr08-stale');
+    try {
+      await seedSource(staleSource);
+      await writeVaultSharing({
+        baseDir: staleSource.memoryDir,
+        tenantNamespace: sanitizeNamespace(TENANT),
+        sharing: {
+          version: 2,
+          revision: 3,
+          shares: { 'persona-helper': ['topic:garden'] },
+          grant_fingerprints: { 'persona-helper': { 'topic:garden': 'stale-fingerprint' } },
+        },
+      });
+      const archive = await exportInstanceArchive({ instance: staleSource, tenantId: TENANT, subjectId: 'alice' });
+      const result = await runDataImport(importDeps(staleTarget), {
+        archive,
+        subject: { tenantId: TENANT, subjectId: 'bob', subjectDisplayName: 'bob', agentIds: [] },
+        maxBytes: 1024 * 1024 * 1024,
+      });
+      expect(result.summary).toContain('1 sharing grant came over paused');
+      const sharing = await readVaultSharing({
+        baseDir: staleTarget.memoryDir,
+        tenantNamespace: sanitizeNamespace(TENANT),
+      });
+      expect(sharing.grant_fingerprints).toEqual({ 'persona-helper': { 'topic:garden': '' } });
+    } finally {
+      await staleSource.close();
+      await staleTarget.close();
     }
   });
 });

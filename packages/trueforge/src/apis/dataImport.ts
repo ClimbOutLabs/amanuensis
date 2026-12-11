@@ -22,6 +22,7 @@ import type { AgentRecord, IAgentStore } from '../db/agentStore';
 import type { IDeliveryStore } from '../db/deliveryStore';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonaStore } from '../db/personaStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
@@ -56,6 +57,7 @@ export interface DataImportRouterDeps<TTransaction> {
   tokenStore: IOAuthTokenStore<TTransaction>;
   resolveMcpServerStore: (c?: Context, runAsAgent?: AgentRecord) => IMcpServerWithAuthStore<TTransaction>;
   resolveModelProviderStore: (c: Context) => IModelProviderStore<TTransaction>;
+  modelPrivacyStore?: IModelPrivacyStore | undefined;
   resolveAgentStore: (c: Context) => IAgentStore<TTransaction>;
   mcpCatalog: McpCatalog;
   withTransaction: WithTransaction<TTransaction>;
@@ -136,6 +138,7 @@ export function createDataImportRouter<TTransaction>(deps: DataImportRouterDeps<
           turnArtifactStore: deps.turnArtifactStore,
           mcpServerStore: deps.resolveMcpServerStore(c),
           modelProviderStore: deps.resolveModelProviderStore(c),
+          modelPrivacyStore: deps.modelPrivacyStore,
           agentStore,
           mcpCatalog: deps.mcpCatalog,
           withTransaction: deps.withTransaction,

@@ -49,7 +49,13 @@ async function setup({
   answers = ['It starts at 3pm.'],
   noModel = false,
   noChat = false,
-}: { answers?: string[]; noModel?: boolean; noChat?: boolean } = {}) {
+  callClassification,
+}: {
+  answers?: string[];
+  noModel?: boolean;
+  noChat?: boolean;
+  callClassification?: 'private' | 'external' | undefined;
+} = {}) {
   const db = createSqliteDb(':memory:');
   await migrateSqliteToLatest(db);
   const sessionStore = new SqliteSessionStore(db);
@@ -63,6 +69,7 @@ async function setup({
     sessionStore,
     sessions: () => sessions,
     answerer: () => Promise.resolve(noModel ? undefined : ask),
+    classifyCallModel: callClassification === undefined ? undefined : () => Promise.resolve(callClassification),
     now: () => new Date('2026-11-06T15:00:00.000Z'),
   });
   if (!noChat) {
@@ -135,6 +142,34 @@ describe('the chat a phone call talks in', () => {
     });
     expect(turns.data).toHaveLength(1);
     expect(JSON.stringify(turns.data[0]?.state)).toContain('Hi, this is Mannie.');
+  });
+
+  it('never persists persona-bound delivery text, even when the call model may hear it (DR-07)', async () => {
+    const t = await setup({ callClassification: 'private' });
+    const chat = await t.chats.open({
+      owner: OWNER,
+      names: NAMES,
+      opening: 'Hi, this is Mannie. Zara asked me to remind you about the harbour keys.',
+      delivery: {
+        ...delivery(null),
+        kind: 'reminder',
+        persona_id: 'persona-zara',
+        text: 'Ask Dana about the harbour keys.',
+      },
+      call_id: 'call-dr07',
+    });
+    if (chat === undefined) {
+      throw new Error('expected a conversation');
+    }
+    await say(chat, 'what is it?');
+    // The designated-private call model hears the full opening.
+    expect(JSON.stringify(t.asked[0]?.messages)).toContain('harbour keys');
+
+    const sessionId = await writtenTo(chat);
+    const turns = await t.sessionStore.listTurns({ session_id: sessionId, limit: 10, page_token: undefined });
+    const persisted = JSON.stringify(turns.data[0]?.state);
+    expect(persisted).not.toContain('harbour keys');
+    expect(persisted).toContain('The phone helper called about a reminder. Details are in the app.');
   });
 
   it('writes nothing until the person has heard the message, then writes the chat once', async () => {

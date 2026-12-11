@@ -60,6 +60,7 @@ export async function exportInstanceArchive<TTransaction>({
     turnArtifactStore: stores.turnArtifactStore,
     mcpServerStore: stores.mcpServerStore,
     modelProviderStore: stores.modelProviderStore,
+    modelPrivacyStore: stores.modelPrivacyStore,
     listAgents: async () =>
       (
         await stores.agentStore.listAgents({

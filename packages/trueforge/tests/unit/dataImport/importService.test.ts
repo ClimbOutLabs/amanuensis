@@ -27,6 +27,7 @@ import type { KnowledgeEmbedder } from '../../../src/dataImport/knowledgeImport'
 import { EXPIRED_APPROVAL_NOTICE } from '../../../src/dataImport/sessionRestore';
 import { DeliveryStore } from '../../../src/db/deliveryStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { ReachSettingsStore } from '../../../src/db/reachSettingsStore';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
@@ -112,6 +113,7 @@ async function makeInstance(label: string): Promise<Instance> {
     turnArtifactStore: new SqliteTurnArtifactStore(db),
     mcpServerStore: new SqliteMcpServerStore(db),
     modelProviderStore: new SqliteModelProviderStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
   };
   const embeddedTexts: string[] = [];
   return {
@@ -151,6 +153,7 @@ function importDeps(instance: Instance): DataImportDeps<Tx> {
     textContactStore: instance.stores.textContactStore,
     mcpServerStore: instance.stores.mcpServerStore,
     modelProviderStore: instance.stores.modelProviderStore,
+    modelPrivacyStore: instance.stores.modelPrivacyStore,
     agentStore: instance.stores.agentStore,
     mcpCatalog: McpCatalog.loadShipped(),
     withTransaction: callback => instance.db.transaction().execute(callback),

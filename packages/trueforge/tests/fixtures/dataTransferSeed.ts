@@ -171,6 +171,7 @@ export interface DataTransferSeedStores<TTransaction> {
   turnArtifactStore: ITurnArtifactStore<TTransaction>;
   mcpServerStore: IMcpServerStore<TTransaction>;
   modelProviderStore: IModelProviderStore<TTransaction>;
+  modelPrivacyStore?: import('../../src/db/modelPrivacyStore').ModelPrivacyStore | undefined;
 }
 
 export interface SeedRichInstanceInput<TTransaction> {

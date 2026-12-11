@@ -33,6 +33,7 @@ import type { AgentRecord } from '../db/agentStore';
 import type { IDeliveryStore } from '../db/deliveryStore';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IMcpServerStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -54,6 +55,7 @@ import {
   CURATED_MEMORY_FILE,
   DAILY_LOG_FILE_PATTERN,
   REVIEWED_FROM_YOU_FILE,
+  VAULT_SHARING_FILE,
   VAULT_TOMBSTONES_FILE,
   personaForVaultFilesystemNamespace,
   sanitizeNamespace,
@@ -136,6 +138,8 @@ export interface DataExportDeps<TTransaction> {
   mcpServerStore: IMcpServerStore<TTransaction>;
   /** Only the setups are read; a provider's key never leaves (see modelProviders.ts). */
   modelProviderStore: Pick<IModelProviderStore<TTransaction>, 'listProviders'>;
+  /** Designations travel with the setups (destination fingerprints only); absent, none are written. */
+  modelPrivacyStore?: Pick<IModelPrivacyStore, 'listDesignations'> | undefined;
   /** The agents the user may manage; the entry point resolves them because access rules differ per deployment. */
   listAgents: () => Promise<readonly AgentRecord[]>;
   /** Root dir of the Markdown memory files. */
@@ -525,10 +529,19 @@ export async function runDataExport<TTransaction>(
   // model_providers.json: each provider's setup (type, address, models), never its key.
   async function* providerEntries(): AsyncIterable<unknown> {
     const providers = await deps.modelProviderStore.listProviders({ tenant_id: tenantId });
+    const designations =
+      deps.modelPrivacyStore === undefined
+        ? []
+        : (await deps.modelPrivacyStore.listDesignations({ tenant_id: tenantId })).filter(
+            row => row.designated_private,
+          );
     for (const provider of providers) {
       const entry = exportableModelProvider(provider, scrub);
       if (entry !== null) {
-        yield entry;
+        const own = designations
+          .filter(row => row.provider_name === provider.name)
+          .map(row => ({ model_id: row.model_id, destination_fingerprint: row.destination_fingerprint }));
+        yield own.length === 0 ? entry : { ...entry, privacy_designations: own };
       }
     }
   }
@@ -700,6 +713,7 @@ const MARKDOWN_MEMORY_FILES = [
   VAULT_TOMBSTONES_FILE,
   REVIEWED_FROM_YOU_FILE,
   HANDLED_NOTES_FILE,
+  VAULT_SHARING_FILE,
 ] as const;
 
 /** Persona names held by everyone else who has chats on this instance. */
@@ -846,7 +860,58 @@ async function writeMarkdownPages<TTransaction>(
   }
 }
 
-/** Verbatim Markdown-backend files: MEMORY.md, daily logs, tombstones, reviewed notes, pages. Derived caches and sharing config stay behind. */
+/**
+ * The caller's own sharing grants, for the archive. The sharing file is tenant-wide, so
+ * grants naming other people's personas stay behind; a namespace the caller was granted
+ * still travels, keyed by the caller's own persona record.
+ */
+function sharingConfigForExport(text: string, personas: readonly Persona[]): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== 'object' || parsed === null) {
+    return undefined;
+  }
+  const record = parsed as Record<string, unknown>;
+  const shares = record['shares'];
+  if (typeof shares !== 'object' || shares === null) {
+    return undefined;
+  }
+  const ownKeys = new Set(personas.flatMap(persona => [persona.id, persona.display_name]));
+  const keptShares: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(shares)) {
+    if (ownKeys.has(key) && Array.isArray(value) && value.every(item => typeof item === 'string')) {
+      keptShares[key] = value;
+    }
+  }
+  if (Object.keys(keptShares).length === 0) {
+    return undefined;
+  }
+  const rawStamps = record['grant_fingerprints'];
+  const stamps: Record<string, Record<string, string>> = {};
+  if (typeof rawStamps === 'object' && rawStamps !== null) {
+    for (const [key, value] of Object.entries(rawStamps)) {
+      if (key in keptShares && typeof value === 'object' && value !== null) {
+        stamps[key] = Object.fromEntries(
+          Object.entries(value).flatMap(([namespace, fingerprint]) =>
+            typeof fingerprint === 'string' ? [[namespace, fingerprint]] : [],
+          ),
+        );
+      }
+    }
+  }
+  return JSON.stringify({
+    version: 2,
+    revision: typeof record['revision'] === 'number' ? record['revision'] : 0,
+    shares: keptShares,
+    grant_fingerprints: stamps,
+  });
+}
+
+/** Verbatim Markdown-backend files: MEMORY.md, daily logs, tombstones, reviewed notes, pages, and the caller's sharing grants. Derived caches stay behind. */
 async function writeMarkdownMemoryFiles<TTransaction>(
   context: ExportContext<TTransaction>,
   input: { markdownDir: string; personas: readonly Persona[] },
@@ -868,7 +933,10 @@ async function writeMarkdownMemoryFiles<TTransaction>(
     for (const fileName of MARKDOWN_MEMORY_FILES) {
       const text = await regularFileText(path.join(dirPath, fileName));
       if (text !== undefined) {
-        await context.zip.addTextEntry(`memory/${dirName}/${fileName}`, context.scrub.text(text));
+        const exportedText = fileName === VAULT_SHARING_FILE ? sharingConfigForExport(text, input.personas) : text;
+        if (exportedText !== undefined) {
+          await context.zip.addTextEntry(`memory/${dirName}/${fileName}`, context.scrub.text(exportedText));
+        }
       }
     }
     await writeMarkdownPages(context, { dirName, dirPath });

@@ -4,6 +4,7 @@ import type { IDeliveryStore } from '../../db/deliveryStore';
 import type { IGlobalSettingsStore } from '../../db/globalSettingsStore';
 import type { IGoogleConnectionStore } from '../../db/googleConnectionStore';
 import type { IMcpServerStore } from '../../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../../db/modelProviderStore';
 import type { IPersonalizationStore } from '../../db/personalizationStore';
 import type { IPersonaStore } from '../../db/personaStore';
@@ -31,6 +32,7 @@ export interface ExportStores<TTransaction> {
   turnArtifactStore: ITurnArtifactStore<TTransaction>;
   agentStore: IAgentStore<TTransaction>;
   modelProviderStore: IModelProviderStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
   sandboxProviderStore: ISandboxProviderStore<TTransaction>;
   mcpServerStore: IMcpServerStore<TTransaction>;
   tokenStore: IOAuthTokenStore<TTransaction>;
