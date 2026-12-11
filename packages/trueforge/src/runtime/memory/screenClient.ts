@@ -57,6 +57,12 @@ export interface ScreenClientConfig {
   fetchImpl?: typeof fetch;
   /** Overrides {@link DEFAULT_MAX_RESPONSE_BYTES}; primarily for tests. */
   maxResponseBytes?: number;
+  /**
+   * Host authorization boundary (INV-05): checked immediately before every POST.
+   * False refuses the send and returns an unknown verdict without any network call.
+   */
+  authorizePayload?:
+    ((input: { payloadKind: 'memory' | 'tool-output' | 'staged-file' }) => Promise<boolean>) | undefined;
 }
 
 /**
@@ -100,6 +106,8 @@ export class ScreenClient {
   private readonly threshold: number;
   private readonly fetchImpl: typeof fetch;
   private readonly maxResponseBytes: number;
+  private readonly authorizePayload:
+    ((input: { payloadKind: 'memory' | 'tool-output' | 'staged-file' }) => Promise<boolean>) | undefined;
 
   constructor(input: ScreenClientConfig) {
     this.url = input.url.replace(/\/+$/, '');
@@ -107,6 +115,7 @@ export class ScreenClient {
     this.threshold = input.threshold;
     this.fetchImpl = input.fetchImpl ?? fetch;
     this.maxResponseBytes = input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+    this.authorizePayload = input.authorizePayload;
   }
 
   /**
@@ -120,7 +129,17 @@ export class ScreenClient {
    * the model. The sidecar windows long inputs and reports the worst window, so length is bounded
    * there, not by dropping the tail the model would still see.
    */
-  async classify(params: { text: string; timeoutMs: number }): Promise<ScreenClassifyResult> {
+  async classify(params: {
+    text: string;
+    timeoutMs: number;
+    payloadKind?: 'memory' | 'tool-output' | 'staged-file' | undefined;
+  }): Promise<ScreenClassifyResult> {
+    if (
+      this.authorizePayload !== undefined &&
+      !(await this.authorizePayload({ payloadKind: params.payloadKind ?? 'tool-output' }))
+    ) {
+      return unknownResult('screen_not_configured', 'screen payload not authorized for this destination');
+    }
     if (this.url === '') {
       return unknownResult('screen_not_configured', 'screen url not configured');
     }
@@ -128,6 +147,8 @@ export class ScreenClient {
     try {
       const response = await this.fetchImpl(`${this.url}/classify`, {
         method: 'POST',
+        // Redirects are refused rather than followed with payload (DR-06).
+        redirect: 'error',
         headers: {
           'content-type': 'application/json',
           ...(this.authToken === '' ? {} : { authorization: `Bearer ${this.authToken}` }),

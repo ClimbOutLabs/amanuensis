@@ -1092,6 +1092,19 @@ function createTurnResolver(deps: {
             })
           )?.classification,
       },
+      // INV-05 screen boundary (owner fork E): only summary-class items with a
+      // known non-private origin session may be POSTed to the screen.
+      screenAuthorize: async metadata => {
+        if (metadata?.['memory_kind'] !== 'summary') {
+          return false;
+        }
+        const originSessionId = metadata['session_id'];
+        if (originSessionId === undefined || originSessionId === '') {
+          return false;
+        }
+        const origin = await sessionStore.getSession({ tenant_id, session_id: originSessionId });
+        return origin !== undefined && !origin.privacy_established;
+      },
       loadRecallExclusions:
         recallExclusionStore === undefined
           ? undefined

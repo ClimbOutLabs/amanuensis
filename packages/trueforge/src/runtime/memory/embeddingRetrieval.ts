@@ -10,7 +10,7 @@ import { PromiseTimeoutError, withTimeout } from '@truefoundry/trueforge-core/co
 import path from 'node:path';
 import { EMBEDDING_DIMENSIONS, getSharedEmbeddingModel, type EmbeddingModel } from './embeddingModel';
 import { EmbeddingStore, hashEntryText, LOG_VECTORS_FILE } from './embeddingStore';
-import { namespaceDirFor, scanNamespaceEntries, withoutSourceLines } from './markdownMemoryFiles';
+import { namespaceDirFor, scanNamespaceEntries, withoutSourceLines, type MemoryEntryKind } from './markdownMemoryFiles';
 import { trackMemoryBackgroundWork } from './memoryBackgroundWork';
 
 /** How many vector hits lead the ranking; bounded work per recall. */
@@ -172,6 +172,7 @@ export interface EmbeddingSubsystemOptions {
 export interface RankedMemory {
   id: string;
   text: string;
+  kind: MemoryEntryKind;
 }
 
 /**
@@ -363,8 +364,8 @@ export class EmbeddingSubsystem {
   async fusedRank(input: {
     query: string;
     keywordHits: RankedMemory[];
-    /** Live id → text from the caller's fresh scan; vector hits resolve here. */
-    entryTexts: Map<string, string>;
+    /** Live id → text and kind from the caller's fresh scan; vector hits resolve here. */
+    entryTexts: ReadonlyMap<string, { text: string; kind: MemoryEntryKind }>;
     /** Entries recall must not return (the chat being answered); also left out of the baseline. */
     excludeIds?: ReadonlySet<string> | undefined;
     /** Query-embedding budget; falls back to FUSED_RANK_DEFAULT_TIMEOUT_MS when absent. */
@@ -422,9 +423,9 @@ export class EmbeddingSubsystem {
       for (const id of fused) {
         // Text comes only from the live scan: the store keeps vectors and
         // hashes, never plaintext, so a deleted memory cannot resurface here.
-        const text = input.entryTexts.get(id);
-        if (text !== undefined) {
-          results.push({ id, text });
+        const entry = input.entryTexts.get(id);
+        if (entry !== undefined) {
+          results.push({ id, text: entry.text, kind: entry.kind });
         }
       }
       // A fused id missing from the live scan means the store and the scan

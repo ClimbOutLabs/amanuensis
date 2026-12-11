@@ -27,6 +27,9 @@ export function toolOutputScreenCapability(input: {
       url: input.config.url,
       authToken: input.config.authToken,
       threshold: input.config.threshold,
+      // INV-05 boundary: this client is authorized for tool-output payloads
+      // only; staged-file text is never POSTed (screenStagedFiles below).
+      authorizePayload: async ({ payloadKind }) => payloadKind === 'tool-output',
     });
-  return toolOutputScreen({ classifier, timeoutMs: input.config.timeoutMs });
+  return toolOutputScreen({ classifier, timeoutMs: input.config.timeoutMs, screenStagedFiles: false });
 }

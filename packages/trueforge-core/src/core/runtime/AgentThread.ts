@@ -3849,7 +3849,11 @@ export class AgentThread {
     signal: AbortSignal | undefined;
   }): Promise<TextContentPart> {
     for (const screen of this.untrustedTextScreens) {
-      const decision = await screen.screenText({ text: input.part.text, signal: input.signal });
+      const decision = await screen.screenText({
+        text: input.part.text,
+        signal: input.signal,
+        payloadKind: 'staged-file',
+      });
       if (decision.action === 'withheld') {
         return buildIngestionUnavailableNote(
           input.file,

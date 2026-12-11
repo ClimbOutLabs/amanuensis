@@ -73,6 +73,8 @@ export interface MemoryTurnContext {
         classifyModel: (fqn: string) => Promise<'private' | 'external' | undefined>;
       }
     | undefined;
+  /** INV-05 per-item screen authorization (owner fork E); absent screens every item as before. */
+  screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
 }
 
 /** Root-only: sub-agent threads get no memory capability (same gating as personalization/persona). */
@@ -105,6 +107,7 @@ function memoryCapabilitiesForTurn(input: {
       keepsNothing: memory.keepsNothing,
       pageToolsWatch: input.pageTools?.watch,
       loadRecallExclusions: memory.loadRecallExclusions,
+      screenAuthorize: memory.screenAuthorize,
     }),
   ];
 }
@@ -364,32 +367,42 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
     // from this turn's spec (the dispatch guard remains the backstop) and
     // named in the final reply.
     let privacySpec = effectiveSpec;
-    if (!isSubAgent && this.#memory.privacy !== undefined && (await this.#memory.privacy.loadConversationPrivate())) {
+    const privacyDeps = this.#memory.privacy;
+    const conversationPrivate =
+      !isSubAgent && privacyDeps !== undefined ? await privacyDeps.loadConversationPrivate() : false;
+    if (conversationPrivate && privacyDeps !== undefined) {
+      privacySpec = AgentSpecSchema.parse(privacySpec);
       const aux = privacySpec.auxiliary_models;
-      if (privacySpec.config.context_management.compaction.enabled) {
+      if ((privacySpec.config?.context_management?.compaction.enabled ?? true) === true) {
         const compactionFqn = aux?.compaction?.name ?? privacySpec.model.name;
-        if ((await this.#memory.privacy.classifyModel(compactionFqn)) !== 'private') {
+        if ((await privacyDeps.classifyModel(compactionFqn)) !== 'private') {
           privacySpec = {
             ...privacySpec,
             config: {
               ...privacySpec.config,
               context_management: {
-                ...privacySpec.config.context_management,
-                compaction: { ...privacySpec.config.context_management.compaction, enabled: false },
+                ...(privacySpec.config?.context_management ?? {}),
+                compaction: {
+                  ...(privacySpec.config?.context_management?.compaction ?? { enabled: true }),
+                  enabled: false,
+                },
               },
             },
           };
           this.#privacyOmitted.push('compaction');
         }
       }
-      if (privacySpec.config.dynamic_sub_agents.enabled) {
+      if ((privacySpec.config?.dynamic_sub_agents.enabled ?? true) === true) {
         const delegationFqn = aux?.delegation?.name ?? privacySpec.model.name;
-        if ((await this.#memory.privacy.classifyModel(delegationFqn)) !== 'private') {
+        if ((await privacyDeps.classifyModel(delegationFqn)) !== 'private') {
           privacySpec = {
             ...privacySpec,
             config: {
               ...privacySpec.config,
-              dynamic_sub_agents: { ...privacySpec.config.dynamic_sub_agents, enabled: false },
+              dynamic_sub_agents: {
+                ...(privacySpec.config?.dynamic_sub_agents ?? { enabled: true }),
+                enabled: false,
+              },
             },
           };
           this.#privacyOmitted.push('delegation');
@@ -407,7 +420,10 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
       isSubAgent,
       pageTools: this.#pageTools({ input, recallEnabled, isSubAgent }),
     });
-    const outputScreen = toolOutputScreenCapability({ config: this.#toolOutputScreen });
+    // Private-conversation tool outputs are never POSTed to the screen (fork E).
+    const outputScreen = conversationPrivate
+      ? undefined
+      : toolOutputScreenCapability({ config: this.#toolOutputScreen });
     const extraCapabilities = [
       ...memoryCapabilities,
       ...(outputScreen === undefined ? [] : [outputScreen]),
