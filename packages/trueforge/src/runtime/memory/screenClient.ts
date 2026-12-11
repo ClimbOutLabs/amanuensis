@@ -59,7 +59,8 @@ export interface ScreenClientConfig {
   maxResponseBytes?: number;
   /**
    * Host authorization boundary (INV-05): checked immediately before every POST.
-   * False refuses the send and returns an unknown verdict without any network call.
+   * False — or no authorizer installed at all — refuses the send and returns an
+   * unknown verdict without any network call (fail closed, DR-06 round 7).
    */
   authorizePayload?:
     ((input: { payloadKind: 'memory' | 'tool-output' | 'staged-file' }) => Promise<boolean>) | undefined;
@@ -135,7 +136,7 @@ export class ScreenClient {
     payloadKind?: 'memory' | 'tool-output' | 'staged-file' | undefined;
   }): Promise<ScreenClassifyResult> {
     if (
-      this.authorizePayload !== undefined &&
+      this.authorizePayload === undefined ||
       !(await this.authorizePayload({ payloadKind: params.payloadKind ?? 'tool-output' }))
     ) {
       return unknownResult('screen_not_configured', 'screen payload not authorized for this destination');

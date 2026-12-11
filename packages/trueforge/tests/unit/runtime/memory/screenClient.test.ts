@@ -13,12 +13,15 @@ function makeClient(overrides?: {
   authToken?: string;
   threshold?: number;
   maxResponseBytes?: number;
+  authorizePayload?:
+    ((input: { payloadKind: 'memory' | 'tool-output' | 'staged-file' }) => Promise<boolean>) | undefined;
 }) {
   return new ScreenClient({
     url: overrides?.url ?? 'https://screen.example',
     authToken: overrides?.authToken ?? 'tok',
     threshold: overrides?.threshold ?? 0.5,
     fetchImpl: overrides?.fetchImpl ?? jest.fn(),
+    authorizePayload: overrides?.authorizePayload ?? (async () => true),
     ...(overrides?.maxResponseBytes !== undefined ? { maxResponseBytes: overrides.maxResponseBytes } : {}),
   });
 }
@@ -210,5 +213,39 @@ describe('ScreenClient.classify', () => {
     expect(result.reason).toContain('exceeds the 100 byte limit');
     expect(cancelled).toBe(true);
     expect(remainingChunks.length).toBeGreaterThan(0);
+  });
+});
+
+describe('ScreenClient authorization boundary (DR-06 round 7)', () => {
+  it('posts nothing when no authorizer is installed (fail closed)', async () => {
+    const fetchImpl = makeFetchMock(jsonResponse({ label: 'benign', score: 0.02, flagged: false }));
+    const client = new ScreenClient({
+      url: 'https://screen.example',
+      authToken: 'tok',
+      threshold: 0.5,
+      fetchImpl,
+    });
+    const result = await client.classify({ text: 'private summary text', timeoutMs: 1000, payloadKind: 'memory' });
+    expect(result).toMatchObject({ ok: false, reasonCode: 'screen_not_configured' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('posts nothing when the installed authorizer refuses this payload kind', async () => {
+    const fetchImpl = makeFetchMock(jsonResponse({ label: 'benign', score: 0.02, flagged: false }));
+    const client = makeClient({
+      fetchImpl,
+      authorizePayload: async ({ payloadKind }) => payloadKind === 'tool-output',
+    });
+    const result = await client.classify({ text: 'private summary text', timeoutMs: 1000, payloadKind: 'memory' });
+    expect(result).toMatchObject({ ok: false, reasonCode: 'screen_not_configured' });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('posts an eligible summary as the positive control', async () => {
+    const fetchImpl = makeFetchMock(jsonResponse({ label: 'benign', score: 0.02, flagged: false }));
+    const client = makeClient({ fetchImpl, authorizePayload: async ({ payloadKind }) => payloadKind === 'memory' });
+    const result = await client.classify({ text: 'eligible summary', timeoutMs: 1000, payloadKind: 'memory' });
+    expect(result).toMatchObject({ ok: true, flagged: false });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
   });
 });
