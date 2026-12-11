@@ -102,6 +102,7 @@ describe('beginTurnExecution turn-summarization wiring', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const record = await sessionStore.getSession({ tenant_id: TENANT_ID, session_id: 's1' });
     if (record === undefined) {

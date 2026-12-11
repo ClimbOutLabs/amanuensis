@@ -256,6 +256,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await sessionStore.createSession({
       tenant_id: 'default',
@@ -268,6 +269,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const start = new Date(Date.now() - 60 * 60 * 1000);
     const end = new Date(Date.now() + 60 * 60 * 1000);
@@ -317,6 +319,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const managerAuthorizer: Authorizer = {
       listAgentAccess: input =>
@@ -419,6 +422,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
 
     const created = await app.request('/', jsonInit('POST', { agent: { spec: inlineSpec } }));
@@ -971,6 +975,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const forbidden = await app.request(
       '/api/internal/sessions/get-or-create-by-external-id',

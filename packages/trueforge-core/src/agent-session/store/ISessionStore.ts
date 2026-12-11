@@ -42,6 +42,7 @@ export type CreateSessionInput<TSessionCustom extends object = Record<string, ne
   | 'source'
   | 'is_incognito'
   | 'private_expires_at'
+  | 'privacy_established'
 > & {
   custom: TSessionCustom | null;
 };
@@ -132,6 +133,12 @@ export interface SetPrivateExpiryInput {
   tenant_id: string;
   session_id: string;
   private_expires_at: Date;
+}
+
+/** Establishes one-way conversation privacy (PRIV-02) on an existing session. */
+export interface EstablishSessionPrivacyInput {
+  tenant_id: string;
+  session_id: string;
 }
 
 export interface ListExpiredPrivateSessionsInput {
@@ -616,6 +623,16 @@ export interface ISessionStore<
    * `updated_at` and `last_activity_timestamp_ms` are left alone.
    */
   setPrivateExpiry(input: SetPrivateExpiryInput): Promise<void>;
+
+  /**
+   * Establishes one-way conversation privacy: flips `privacy_established`
+   * false→true and never back (PRIV-02). Idempotent: an already-established
+   * session returns unchanged. A missing session rejects with
+   * `SessionNotFoundError`. Returns the session as stored after the call.
+   * Not session activity: `updated_at` and `last_activity_timestamp_ms` are
+   * left alone.
+   */
+  establishSessionPrivacy(input: EstablishSessionPrivacyInput): Promise<SessionRecord<TSessionCustom>>;
 
   /**
    * Private chats in every tenant whose deletion time is at or before `now`, soonest first,

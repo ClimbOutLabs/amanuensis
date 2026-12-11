@@ -120,6 +120,7 @@ async function createSessionWithSandboxTurn(params: {
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   const record = await params.sessionStore.getSession({
     tenant_id: STANDALONE_REQUEST_CONTEXT.tenant_id,

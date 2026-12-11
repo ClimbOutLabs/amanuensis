@@ -45,6 +45,7 @@ async function seedChat(
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   await store.indexChatMessages({
     tenant_id: TENANT,

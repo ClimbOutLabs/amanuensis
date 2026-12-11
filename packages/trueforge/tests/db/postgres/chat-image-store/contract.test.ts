@@ -38,6 +38,7 @@ describePg('PostgresChatImageStore (IChatImageStore contract)', () => {
           custom: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         });
       }
     }

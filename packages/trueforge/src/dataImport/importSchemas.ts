@@ -418,6 +418,8 @@ export const ImportSessionRecordSchema = z.object({
   // Exports made before private chats lack both fields; such a chat was an ordinary one.
   is_incognito: z.boolean().default(false),
   private_expires_at: ArchivedInstantSchema.nullable().default(null),
+  // Exports made before conversation privacy lack this field; such a chat was not privacy-established.
+  privacy_established: z.boolean().default(false),
 });
 export type ImportSessionRecord = z.infer<typeof ImportSessionRecordSchema>;
 

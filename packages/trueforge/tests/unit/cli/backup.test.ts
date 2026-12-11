@@ -236,6 +236,7 @@ describe('backupSqliteFile', () => {
         custom: null,
         is_incognito: isPrivate,
         private_expires_at: isPrivate ? new Date(Date.now() + 60 * 60 * 1000) : null,
+        privacy_established: false,
       });
       await sessions.createTurn(
         makeCreateTurnInput({

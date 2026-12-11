@@ -29,6 +29,7 @@ function session({ id, owner, updated }: { id: string; owner: string; updated: s
     custom: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   };
 }
 

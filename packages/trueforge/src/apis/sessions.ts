@@ -94,6 +94,7 @@ export function toWireSession(record: SessionRecord): Session {
     source: record.source,
     is_incognito: record.is_incognito,
     private_expires_at: record.private_expires_at === null ? null : record.private_expires_at.toISOString(),
+    privacy_established: record.privacy_established,
   };
 }
 
@@ -613,6 +614,17 @@ export function createSessionsRouter(deps: SessionsRouterDeps) {
     }
     if (body.is_incognito !== undefined && body.is_incognito !== existing.is_incognito) {
       return c.json({ error: { message: PRIVATE_CHAT_FLAG_CHANGE_MESSAGE } }, 422);
+    }
+    if (body.privacy_established !== undefined && body.privacy_established !== existing.privacy_established) {
+      return c.json(
+        {
+          error: {
+            message:
+              'A chat becomes private on its own when a private model is used, and it cannot move back. Start a new chat if you need an external model.',
+          },
+        },
+        422,
+      );
     }
     // Inline sessions may replace their agent; named (reference) sessions
     // cannot — the store rejects that with SessionStoreInvariantError → 422 below.

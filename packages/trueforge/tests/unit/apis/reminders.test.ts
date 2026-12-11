@@ -134,6 +134,7 @@ async function build(input: {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
   }
   let current = ALICE;

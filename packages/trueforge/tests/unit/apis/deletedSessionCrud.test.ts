@@ -129,6 +129,7 @@ describe('public CRUD after session deletion', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     expect((await app.request('/s1', { method: 'DELETE' })).status).toBe(204);
 

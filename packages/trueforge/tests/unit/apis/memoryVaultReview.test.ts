@@ -57,6 +57,7 @@ describe('the review of older notes', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await store.createTurn(
       makeCreateTurnInput<TurnCustom>({

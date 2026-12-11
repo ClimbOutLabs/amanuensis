@@ -324,6 +324,8 @@ async function createRestoredSession(
     // Private chats never reach an import (see withoutPrivateChats), so a restored chat is an ordinary one.
     is_incognito: false,
     private_expires_at: null,
+    // Conversation privacy is visible behavior (it refuses external models), so it survives restore.
+    privacy_established: session.privacy_established,
   });
   context.onSessionCreated?.(session.session_id);
   if (session.folder_id !== null) {

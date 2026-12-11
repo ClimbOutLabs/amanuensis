@@ -27,6 +27,7 @@ async function storeWithChat(metadata: Record<string, string>) {
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
     custom: null,
   });
   return sessionStore;

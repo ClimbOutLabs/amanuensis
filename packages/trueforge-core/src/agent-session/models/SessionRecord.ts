@@ -38,6 +38,13 @@ export interface SessionRecord<TCustom extends object = Record<string, never>> {
   /** When a private chat is deleted if it is not closed first. Null exactly when `is_incognito` is false. */
   private_expires_at: Date | null;
   /**
+   * One-way conversation privacy (PRIV-02): established before the first private
+   * inference dispatch and never downgraded. Distinct from `is_incognito`
+   * ("keeps nothing"): a privacy-established chat may still be remembered; it
+   * simply may never move to external inference.
+   */
+  privacy_established: boolean;
+  /**
    * Session tip — used for `previous_turn_id: 'auto'` resolution and turn
    * listing anchors. Advanced only by `createTurn` (atomic link).
    */

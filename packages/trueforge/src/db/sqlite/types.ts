@@ -132,6 +132,8 @@ export interface SessionTable {
   external_id: string | null;
   /** 1 for a private chat, fixed at create. */
   is_incognito: number;
+  /** One-way conversation privacy (PRIV-02); distinct from is_incognito. */
+  privacy_established: number;
   /** When a private chat is deleted; null exactly when `is_incognito` is 0. */
   private_expires_at: string | null;
   custom: JsonbColumn<Record<string, unknown>> | null;

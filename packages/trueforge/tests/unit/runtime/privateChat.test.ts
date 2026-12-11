@@ -109,6 +109,7 @@ describe('a finished turn in a private chat and a normal chat', () => {
       source: null,
       is_incognito: isIncognito,
       private_expires_at: isIncognito ? new Date(Date.now() + 60_000) : null,
+      privacy_established: false,
     });
     const createInput = makeCreateTurnInput<TurnCustom>({ sessionId, turnId });
     createInput.turn.input = [{ type: EventType.USER_MESSAGE, content: QUESTION }];

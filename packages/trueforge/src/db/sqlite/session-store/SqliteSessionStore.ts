@@ -24,6 +24,7 @@ import type {
   CreateTurnInput,
   DeleteSessionFolderInput,
   DeleteSessionInput,
+  EstablishSessionPrivacyInput,
   ExpiredPrivateSession,
   FindChatsBySandboxIdsInput,
   FreezeAndGetTurnInput,
@@ -118,6 +119,7 @@ import {
 import {
   createSession as createSessionQuery,
   deleteSession as deleteSessionQuery,
+  establishSessionPrivacy as establishSessionPrivacyQuery,
   findChatsBySandboxIds as findChatsBySandboxIdsQuery,
   getOwnedIds as getOwnedIdsQuery,
   getSessionByExternalId as getSessionByExternalIdQuery,
@@ -191,6 +193,10 @@ export class SqliteSessionStore implements ISessionStore<SessionCustom, TurnCust
 
   setPrivateExpiry(input: SetPrivateExpiryInput): Promise<void> {
     return setPrivateExpiryQuery(this.db, input);
+  }
+
+  establishSessionPrivacy(input: EstablishSessionPrivacyInput): Promise<SessionRecord<SessionCustom>> {
+    return establishSessionPrivacyQuery(this.db, input);
   }
 
   listExpiredPrivateSessions(input: ListExpiredPrivateSessionsInput): Promise<ExpiredPrivateSession[]> {

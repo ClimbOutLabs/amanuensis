@@ -27,6 +27,7 @@ describe('archive chats', () => {
       source: null,
       is_incognito: input.incognito,
       private_expires_at: input.incognito ? new Date(Date.now() + 60_000) : null,
+      privacy_established: false,
     });
   }
 

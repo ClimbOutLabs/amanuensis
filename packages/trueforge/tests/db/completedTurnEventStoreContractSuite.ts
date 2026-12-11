@@ -111,6 +111,7 @@ export function runCompletedTurnEventStoreContractSuite(params: {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await store.createTurn(makeCreateTurnInput({ sessionId: SESSION_ID, turnId: TURN_ID }));
     const state = makeDoneTurnState();

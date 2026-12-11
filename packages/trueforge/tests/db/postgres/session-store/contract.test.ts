@@ -81,6 +81,7 @@ describePg('PostgresSessionStore (ISessionStore contract)', () => {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await db
       .updateTable('session')

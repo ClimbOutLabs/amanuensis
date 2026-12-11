@@ -77,6 +77,7 @@ export async function seedDoneChat({
     custom: null,
     is_incognito: privateUntil !== undefined,
     private_expires_at: privateUntil ?? null,
+    privacy_established: false,
   });
   if (title !== null) {
     await store.updateSession({

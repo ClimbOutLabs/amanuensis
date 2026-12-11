@@ -84,6 +84,7 @@ describe('SqliteChatDeletionStore on disk', () => {
       custom: null,
       is_incognito: true,
       private_expires_at: new Date(Date.now() + 60 * 60 * 1000),
+      privacy_established: false,
     });
     await sessions.createTurn(
       makeCreateTurnInput({

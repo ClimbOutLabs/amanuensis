@@ -140,6 +140,7 @@ describe('bug-report HTTP endpoint', () => {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
 
     const res = await app.request('/other-user-session/bug-report', jsonInit('POST', {}));

@@ -99,6 +99,7 @@ async function seedChat({
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   for (const seed of turns) {
     const base = makeCreateTurnInput<TurnCustom>({

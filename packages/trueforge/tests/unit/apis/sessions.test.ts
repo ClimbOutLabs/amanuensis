@@ -61,6 +61,7 @@ function sessionRecord(overrides: Partial<Pick<SessionRecord, 'repository_id' | 
     agent: { type: 'reference', id: 'agent-1', name: 'test-agent' },
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
     title: null,
     folder_id: null,
     repository_id: null,

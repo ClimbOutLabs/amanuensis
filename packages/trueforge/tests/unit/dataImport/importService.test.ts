@@ -1085,6 +1085,7 @@ describe('export and import round trip', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await source.stores.sessionStore.createTurn(
         makeCreateTurnInput({
@@ -1871,6 +1872,7 @@ describe('runDataImport refuses an instance that is not fresh', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const error = await importError(target, archive);
       expect(error).toMatchObject({ status: 409 });
@@ -2099,6 +2101,7 @@ describe('runDataImport failure handling', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await sql`CREATE TRIGGER import_fail_space_update BEFORE UPDATE ON space BEGIN SELECT RAISE(ABORT, 'injected failure'); END`.execute(
         target.db,
@@ -2216,6 +2219,7 @@ describe('runDataImport failure handling', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const error = await importError(target, archive);
       expect(error).toMatchObject({ status: 409 });
@@ -2754,6 +2758,7 @@ describe('runDataImport at scale', () => {
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         });
         await inMemory.createTurn(
           makeCreateTurnInput({
@@ -4316,6 +4321,7 @@ async function seedLongChat(
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   let previousTurnId: string | undefined;
   for (let index = 0; index < turns; index += 1) {
@@ -4628,6 +4634,7 @@ async function seedEditedFirstMessageChat(instance: Instance): Promise<void> {
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   const turns = [
     { turnId: 'edited-turn-1', previousTurnId: undefined, question: 'Plan a walk', answer: 'Sure.' },
@@ -5823,6 +5830,7 @@ describe('runDataImport and private chats', () => {
         source: null,
         is_incognito: true,
         private_expires_at: new Date(Date.now() + 60_000),
+        privacy_established: false,
       });
 
       const archive = await exportArchive(source);

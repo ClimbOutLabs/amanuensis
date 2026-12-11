@@ -1120,6 +1120,7 @@ describe('audit rows for schedule firings', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const { schedule, pendingRun } = await built.scheduleStore.createScheduleAndRun({
       tenant_id: 'default',
@@ -1198,6 +1199,7 @@ describe('audit rows for schedule firings', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const { pendingRun } = await built.scheduleStore.createScheduleAndRun({
       tenant_id: 'default',
@@ -1281,6 +1283,7 @@ describe('audit rows for schedule firings', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const sentinelSettingsStore = new SqliteSentinelSettingsStore(built.db);
     await sentinelSettingsStore.patch({

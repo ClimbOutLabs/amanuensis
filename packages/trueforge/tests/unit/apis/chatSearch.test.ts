@@ -64,6 +64,7 @@ describe('chat list search route', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await store.updateSession({
       tenant_id: 'default',

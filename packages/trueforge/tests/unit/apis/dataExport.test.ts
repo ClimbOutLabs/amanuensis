@@ -142,6 +142,7 @@ async function seedSession(
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   if (input.folderId !== undefined) {
     await store.setSessionFolder({

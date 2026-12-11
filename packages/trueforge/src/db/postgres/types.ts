@@ -150,6 +150,8 @@ export interface SessionTable {
   external_id: string | null;
   /** A private chat, fixed at create. */
   is_incognito: boolean;
+  /** One-way conversation privacy (PRIV-02); distinct from is_incognito. */
+  privacy_established: boolean;
   /** When a private chat is deleted; null exactly when `is_incognito` is false (`session_private_expiry_check`). */
   private_expires_at: Date | null;
   /** top: caller-owned opaque extension; never mixed with store state */

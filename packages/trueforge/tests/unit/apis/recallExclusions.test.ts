@@ -51,6 +51,7 @@ describe('POST /api/v1/sessions/{session_id}/recall-exclusions', () => {
       external_id: null,
       is_incognito: true,
       private_expires_at: new Date(Date.now() + 60 * 60 * 1000),
+      privacy_established: false,
     });
   });
 

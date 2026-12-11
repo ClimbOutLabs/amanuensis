@@ -131,6 +131,7 @@ async function createChat(options?: { incognito?: boolean }) {
     source: null,
     is_incognito: options?.incognito ?? false,
     private_expires_at: options?.incognito === true ? privateChatExpiry({ from: new Date() }) : null,
+    privacy_established: false,
   });
   const turnDrains = new TurnDrainRegistry();
   const deps = {

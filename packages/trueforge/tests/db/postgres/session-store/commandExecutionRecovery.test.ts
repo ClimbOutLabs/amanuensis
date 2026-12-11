@@ -48,6 +48,7 @@ describeRealStores('command execution recovery across Postgres and Redis replica
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await store.createTurn(makeCreateTurnInput({ sessionId, turnId }));
   });

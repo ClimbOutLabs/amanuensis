@@ -14,12 +14,14 @@ import type {
 import { SessionExternalIdConflictError } from './store/SessionStoreErrors';
 
 /** Create fields `Sessions.create` defaults when the caller leaves them out. */
-type DefaultedCreateField = 'custom' | 'metadata' | 'source' | 'is_incognito' | 'private_expires_at';
+type DefaultedCreateField =
+  'custom' | 'metadata' | 'source' | 'is_incognito' | 'private_expires_at' | 'privacy_established';
 
 /**
  * Domain create input: same as `CreateSessionInput`, but `custom`, `metadata`, `source`,
- * `is_incognito` and `private_expires_at` are optional — `Sessions.create` defaults them
- * (`null` / `{}` / `null` / `false` / `null`). The store contract requires those fields explicitly.
+ * `is_incognito`, `private_expires_at` and `privacy_established` are optional — `Sessions.create`
+ * defaults them (`null` / `{}` / `null` / `false` / `null` / `false`). The store contract requires
+ * those fields explicitly.
  */
 export type SessionsCreateInput<TSessionCustom extends object> = Omit<
   CreateSessionInput<TSessionCustom>,
@@ -54,6 +56,7 @@ export class Sessions<
       source: input.source ?? null,
       is_incognito: input.is_incognito ?? false,
       private_expires_at: input.private_expires_at ?? null,
+      privacy_established: input.privacy_established ?? false,
     });
     const record = await this.store.getSession({
       tenant_id: input.tenant_id,

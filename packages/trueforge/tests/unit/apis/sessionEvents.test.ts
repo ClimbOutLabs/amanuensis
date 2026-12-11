@@ -157,6 +157,7 @@ async function createSession({ store, sessionId }: { store: SessionStore; sessio
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
 }
 

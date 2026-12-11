@@ -178,6 +178,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const tokenStore = new SqliteOAuthTokenStore(db);
@@ -272,6 +273,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const app = new OpenAPIHono();
       app.route(
@@ -374,6 +376,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await modelProviderStore.upsertProvider({
         tenant_id: 'default',
@@ -553,6 +556,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       // The route itself resolves the referenced agent once, up front, for authorization; that
@@ -667,6 +671,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       // Turn 1 of this chat is still saving its sandbox files.
@@ -799,6 +804,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const sessions = {
         get: () =>
@@ -923,6 +929,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const tokenStore = new SqliteOAuthTokenStore(db);
       const app = new OpenAPIHono();
