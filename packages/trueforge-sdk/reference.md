@@ -2079,6 +2079,150 @@ await client.personas.getContext("persona_id");
 </dl>
 </details>
 
+<details><summary><code>client.personas.<a href="/src/api/resources/personas/client/Client.ts">updateContextAuthorization</a>(persona_id, { ...params }) -> TrueForge.GetPersonaResponse</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+Records the General Memory and Learned Profile decisions for one persona (CTX-02). Granting either source to an external persona requires confirmed=true after the disclosure dialog. The write is compare-and-commit on authorization_revision.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```typescript
+await client.personas.updateContextAuthorization("persona_id", {
+    expectedAuthorizationRevision: 1
+});
+
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**persona_id:** `string` — Stable persona identifier.
+
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**request:** `TrueForge.UpdatePersonaContextAuthorizationRequest`
+
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**requestOptions:** `PersonasClient.RequestOptions`
+
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
+<details><summary><code>client.personas.<a href="/src/api/resources/personas/client/Client.ts">getDisclosureExamples</a>(persona_id, { ...params }) -> TrueForge.GetPersonaDisclosureExamplesResponse</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```typescript
+await client.personas.getDisclosureExamples("persona_id");
+
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**persona_id:** `string` — Stable persona identifier.
+
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**request:** `TrueForge.GetDisclosureExamplesPersonasRequest`
+
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**requestOptions:** `PersonasClient.RequestOptions`
+
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
 <details><summary><code>client.personas.<a href="/src/api/resources/personas/client/Client.ts">listKnowledge</a>(persona_id) -> TrueForge.ListKnowledgeDocumentsResponse</code></summary>
 <dl>
 <dd>
@@ -10067,6 +10211,7 @@ Replace the whole per-persona sharing config. An omitted persona loses its share
 
 ```typescript
 await client.memory.vault.updateSharing({
+    expectedRevision: 1,
     shares: {
         "key": ["value"]
     }
@@ -12737,7 +12882,74 @@ await client.settings.modelProviders.createOrUpdate({
 </dl>
 </details>
 
-<details><summary><code>client.settings.modelProviders.<a href="/src/api/resources/settings/resources/modelProviders/client/Client.ts">delete</a>(name) -> TrueForge.DeleteModelProviderResponse</code></summary>
+<details><summary><code>client.settings.modelProviders.<a href="/src/api/resources/settings/resources/modelProviders/client/Client.ts">updatePrivacy</a>({ ...params }) -> TrueForge.GetModelPrivacyResponse</code></summary>
+<dl>
+<dd>
+
+#### 📝 Description
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+Records the user declaration that one configured model is private (or removes it), bound to the model’s current destination. Removing a designation used by personas first returns the safeguard list (409) naming each affected persona.
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### 🔌 Usage
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+```typescript
+await client.settings.modelProviders.updatePrivacy({
+    designatedPrivate: true,
+    modelId: "model_id",
+    providerName: "provider_name"
+});
+
+```
+</dd>
+</dl>
+</dd>
+</dl>
+
+#### ⚙️ Parameters
+
+<dl>
+<dd>
+
+<dl>
+<dd>
+
+**request:** `TrueForge.settings.UpdateModelPrivacyRequest`
+
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**requestOptions:** `ModelProvidersClient.RequestOptions`
+
+</dd>
+</dl>
+</dd>
+</dl>
+
+
+</dd>
+</dl>
+</details>
+
+<details><summary><code>client.settings.modelProviders.<a href="/src/api/resources/settings/resources/modelProviders/client/Client.ts">delete</a>(name, { ...params }) -> TrueForge.DeleteModelProviderResponse</code></summary>
 <dl>
 <dd>
 
@@ -12767,6 +12979,14 @@ await client.settings.modelProviders.delete("name");
 <dd>
 
 **name:** `TrueForge.ResourceName`
+
+</dd>
+</dl>
+
+<dl>
+<dd>
+
+**request:** `TrueForge.settings.DeleteModelProvidersRequest`
 
 </dd>
 </dl>

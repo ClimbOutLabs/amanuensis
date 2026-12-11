@@ -17,6 +17,7 @@ export const ReminderDelivery: core.serialization.ObjectSchema<
     kind: core.serialization.stringLiteral("reminder"),
     level: DeliveryLevel,
     link: DeliveryLink.nullable(),
+    personaId: core.serialization.property("persona_id", core.serialization.string().optionalNullable()),
     reason: core.serialization.string(),
     seenAt: core.serialization.property("seen_at", core.serialization.string().nullable()),
     text: core.serialization.string(),
@@ -30,6 +31,7 @@ export declare namespace ReminderDelivery {
         kind: "reminder";
         level: DeliveryLevel.Raw;
         link?: DeliveryLink.Raw | null;
+        persona_id?: (string | null | undefined) | null;
         reason: string;
         seen_at?: string | null;
         text: string;

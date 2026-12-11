@@ -214,7 +214,7 @@ describe("SessionRepositoryClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { repository_id: "x", workspace_cwd: "x" };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -312,7 +312,7 @@ describe("SessionRepositoryClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -770,7 +770,7 @@ describe("SessionRepositoryClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { branch: "x", clone_url: "x" };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()

@@ -155,7 +155,7 @@ describe("TextsClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { mode: "private" };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -301,7 +301,7 @@ describe("TextsClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { phone: "x" };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -541,7 +541,7 @@ describe("TextsClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { word: "x" };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()

@@ -17,6 +17,10 @@ import { Icon } from '@/icons/Icon.js';
 import {
   isEnvManagedProvider,
   modelProviderCheckOf,
+  privacySafeguardOf,
+  type UiModelPrivacyDesignation,
+  type UiModelPrivacyUpdate,
+  type UiPrivacySafeguard,
   type UiStreamTimeout,
 } from '@/plugins/trueforge-agent-server-adapter/catalogs/modelProviderCatalog.js';
 import { useCatalogServer } from '@/server/ServerContext.js';
@@ -29,6 +33,76 @@ function catalogBaseUrl(provider: ModelProviderCatalogEntry): string {
     return provider.baseUrl;
   }
   return '';
+}
+
+/** The port type is owned outside this package; the privacy calls are detected by shape. */
+function parseDesignation(value: unknown): UiModelPrivacyDesignation {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('The server returned an unexpected privacy response.');
+  }
+  const record: Record<string, unknown> = { ...value };
+  if (
+    typeof record.providerName !== 'string' ||
+    typeof record.modelId !== 'string' ||
+    typeof record.privacyDesignatedPrivate !== 'boolean' ||
+    typeof record.destinationFingerprint !== 'string'
+  ) {
+    throw new Error('The server returned an unexpected privacy response.');
+  }
+  return {
+    providerName: record.providerName,
+    modelId: record.modelId,
+    privacyDesignatedPrivate: record.privacyDesignatedPrivate,
+    destinationFingerprint: record.destinationFingerprint,
+  };
+}
+
+function modelPrivacyUpdaterOf(
+  catalog: object,
+): ((req: UiModelPrivacyUpdate) => Promise<UiModelPrivacyDesignation>) | undefined {
+  if (!('updateModelPrivacy' in catalog)) {
+    return undefined;
+  }
+  const candidate: unknown = Reflect.get(catalog, 'updateModelPrivacy');
+  if (typeof candidate !== 'function') {
+    return undefined;
+  }
+  return async req => parseDesignation(await Reflect.apply(candidate, catalog, [req]));
+}
+
+function deleteWithConfirmationOf(
+  catalog: object,
+): ((req: { id: string; safeguardRevision: string }) => Promise<void>) | undefined {
+  if (!('deleteModelProviderWithConfirmation' in catalog)) {
+    return undefined;
+  }
+  const candidate: unknown = Reflect.get(catalog, 'deleteModelProviderWithConfirmation');
+  if (typeof candidate !== 'function') {
+    return undefined;
+  }
+  return async req => {
+    await Reflect.apply(candidate, catalog, [req]);
+  };
+}
+
+/** True when a configured-model row carries the designation flag (hosts that list it). */
+function modelIsDesignatedPrivate(model: object): boolean {
+  return 'privacyDesignatedPrivate' in model && model.privacyDesignatedPrivate === true;
+}
+
+/** One persona's access in the safeguard dialog, in plain words. */
+function safeguardAccessLines(persona: UiPrivacySafeguard['affectedPersonas'][number]): string[] {
+  const access = (status: string, source: string): string =>
+    status === 'granted'
+      ? `can use ${source}`
+      : status === 'denied'
+        ? `cannot use ${source}`
+        : `has not decided on ${source}`;
+  return [
+    access(persona.generalMemory, 'General Memory'),
+    access(persona.learnedProfile, 'the Learned Profile'),
+    ...(persona.sharedVaults.length > 0 ? [`can read shared notes from ${persona.sharedVaults.join(', ')}`] : []),
+  ];
 }
 
 const ModelSettings = () => {
@@ -54,6 +128,15 @@ const ModelSettings = () => {
     provider: ModelProviderBase;
     model: ModelEntry;
   } | null>(null);
+  // PRIV-04: a change that would reclassify a model personas rely on waits here for confirmation.
+  const [safeguardOpen, setSafeguardOpen] = useState<{
+    safeguard: UiPrivacySafeguard;
+    title: string;
+    confirmLabel: string;
+    retry: () => Promise<void>;
+  } | null>(null);
+
+  const updateModelPrivacy = modelPrivacyUpdaterOf(modelCatalog);
 
   const modelProviderIconMap = useMemo(() => {
     return (catalog ?? []).reduce(
@@ -175,31 +258,84 @@ const ModelSettings = () => {
     );
   };
 
-  const handleReplaceKey = async (provider: ModelProviderBase, draft: ModelProviderKeyDraft) => {
+  const handleReplaceKey = async (
+    provider: ModelProviderBase,
+    draft: ModelProviderKeyDraft,
+    confirmation?: { safeguardRevision: string },
+  ) => {
     setKeyError(null);
-    await runMutation(
-      async () => {
-        await modelCatalog.updateModelProvider({
-          id: provider.id,
-          type: provider.type,
-          name: provider.name,
-          ...(draft.baseUrl ? { baseUrl: draft.baseUrl } : {}),
-          // Empty key means "keep the existing one" for hosts that support it.
-          apiKey: draft.apiKey,
-          models: provider.models,
+    const req = {
+      id: provider.id,
+      type: provider.type,
+      name: provider.name,
+      ...(draft.baseUrl ? { baseUrl: draft.baseUrl } : {}),
+      // Empty key means "keep the existing one" for hosts that support it.
+      apiKey: draft.apiKey,
+      models: provider.models,
+    };
+    try {
+      await runMutation(
+        async () => {
+          const widened =
+            confirmation === undefined
+              ? req
+              : { ...req, confirmDesignationLoss: true, safeguardRevision: confirmation.safeguardRevision };
+          await modelCatalog.updateModelProvider(widened);
+        },
+        err => {
+          if (privacySafeguardOf(err) === undefined) {
+            setKeyError(getErrorMessage(err, 'Request failed'));
+          }
+        },
+      );
+    } catch (err) {
+      const safeguard = privacySafeguardOf(err);
+      if (safeguard !== undefined && confirmation === undefined) {
+        setSafeguardOpen({
+          safeguard,
+          title: 'This save changes a private model',
+          confirmLabel: 'Save anyway',
+          retry: () => handleReplaceKey(provider, draft, { safeguardRevision: safeguard.revision }),
         });
-      },
-      err => setKeyError(getErrorMessage(err, 'Request failed')),
-    );
+        return;
+      }
+      throw err;
+    }
     toaster?.showSuccess({ title: `${provider.name} updated` });
   };
 
   const handleRemoveProvider = (provider: ModelProviderBase) => {
     if (!modelCatalog.deleteModelProvider) return;
 
-    void runMutation(async () => {
-      await modelCatalog.deleteModelProvider!({ id: provider.id });
-    }).catch(() => {});
+    void runMutation(
+      async () => {
+        await modelCatalog.deleteModelProvider!({ id: provider.id });
+      },
+      err => {
+        if (privacySafeguardOf(err) === undefined) {
+          setError(getErrorMessage(err, 'Request failed'));
+        }
+      },
+    ).catch((err: unknown) => {
+      const safeguard = privacySafeguardOf(err);
+      const deleteWithConfirmation = deleteWithConfirmationOf(modelCatalog);
+      if (safeguard !== undefined && deleteWithConfirmation !== undefined) {
+        setSafeguardOpen({
+          safeguard,
+          title: `Remove ${provider.name}?`,
+          confirmLabel: 'Remove provider anyway',
+          retry: async () => {
+            setBusy(true);
+            try {
+              await deleteWithConfirmation({ id: provider.id, safeguardRevision: safeguard.revision });
+              await refresh();
+            } finally {
+              setBusy(false);
+            }
+          },
+        });
+      }
+    });
   };
 
   const handleUpdateModels = (provider: ModelProviderBase, models: ModelEntry[]) => {
@@ -236,25 +372,85 @@ const ModelSettings = () => {
     }, 0);
   };
 
-  const handleUpdateCustomProvider = async (draft: CustomProviderDraft) => {
+  const handlePrivacyToggle = async (provider: ModelProviderBase, model: ModelEntry, designatedPrivate: boolean) => {
+    const update = modelPrivacyUpdaterOf(modelCatalog);
+    if (update === undefined) return;
+    const base: UiModelPrivacyUpdate = { providerName: provider.id, modelId: model.id, designatedPrivate };
+    setBusy(true);
+    setError(null);
+    try {
+      await update(base);
+      await refresh();
+    } catch (err) {
+      const safeguard = privacySafeguardOf(err);
+      if (safeguard !== undefined) {
+        setSafeguardOpen({
+          safeguard,
+          title: `Stop marking ${model.name} private?`,
+          confirmLabel: 'Stop marking it private',
+          retry: async () => {
+            setBusy(true);
+            try {
+              await update({ ...base, confirmed: true, safeguardRevision: safeguard.revision });
+              await refresh();
+            } finally {
+              setBusy(false);
+            }
+          },
+        });
+      } else {
+        setError(getErrorMessage(err, 'Request failed'));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUpdateCustomProvider = async (
+    draft: CustomProviderDraft,
+    confirmation?: { safeguardRevision: string },
+  ) => {
     if (!customProviderToEdit) return;
 
     const provider = customProviderToEdit;
     setFormError(null);
-    await runMutation(
-      async () => {
-        await modelCatalog.updateModelProvider({
-          id: provider.id,
-          type: provider.type,
-          name: provider.name,
-          baseUrl: draft.baseUrl,
-          apiKey: draft.apiKey,
-          models: draft.models,
-          ...(draft.streamTimeout === undefined ? {} : { streamTimeout: draft.streamTimeout }),
+    const req = {
+      id: provider.id,
+      type: provider.type,
+      name: provider.name,
+      baseUrl: draft.baseUrl,
+      apiKey: draft.apiKey,
+      models: draft.models,
+      ...(draft.streamTimeout === undefined ? {} : { streamTimeout: draft.streamTimeout }),
+    };
+    try {
+      await runMutation(
+        async () => {
+          const widened =
+            confirmation === undefined
+              ? req
+              : { ...req, confirmDesignationLoss: true, safeguardRevision: confirmation.safeguardRevision };
+          await modelCatalog.updateModelProvider(widened);
+        },
+        err => {
+          if (privacySafeguardOf(err) === undefined) {
+            setFormError(getErrorMessage(err, 'Request failed'));
+          }
+        },
+      );
+    } catch (err) {
+      const safeguard = privacySafeguardOf(err);
+      if (safeguard !== undefined && confirmation === undefined) {
+        setSafeguardOpen({
+          safeguard,
+          title: 'This save changes a private model',
+          confirmLabel: 'Save anyway',
+          retry: () => handleUpdateCustomProvider(draft, { safeguardRevision: safeguard.revision }),
         });
-      },
-      err => setFormError(getErrorMessage(err, 'Request failed')),
-    );
+        return;
+      }
+      throw err;
+    }
     setTimeout(() => {
       toaster?.showSuccess({
         title: 'Model provider updated',
@@ -421,6 +617,21 @@ const ModelSettings = () => {
                               className="flex min-h-10 items-center gap-3 border-b border-border px-3 py-2 text-sm text-text-primary last:border-b-0"
                             >
                               <span className="min-w-0 flex-1 truncate">{model.name}</span>
+                              {updateModelPrivacy === undefined ? null : (
+                                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-text-secondary">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Mark ${model.name} private`}
+                                    className="size-4 cursor-pointer accent-primary-button-bg"
+                                    checked={modelIsDesignatedPrivate(model)}
+                                    disabled={busy}
+                                    onChange={event => {
+                                      void handlePrivacyToggle(provider, model, event.target.checked);
+                                    }}
+                                  />
+                                  Private
+                                </label>
+                              )}
                               {envManaged ? null : (
                                 <button
                                   type="button"
@@ -612,6 +823,56 @@ const ModelSettings = () => {
                   Remove provider
                 </Button>
               ) : null}
+            </footer>
+          </CenteredModal>
+
+          <CenteredModal
+            open={safeguardOpen !== null}
+            onOpenChange={open => {
+              if (!open) setSafeguardOpen(null);
+            }}
+            title={safeguardOpen?.title ?? ''}
+            contentSized
+            className="md:max-w-md"
+          >
+            <div className="px-5 py-5">
+              <p className="text-sm text-text-secondary">{safeguardOpen?.safeguard.message ?? ''}</p>
+              <p className="mt-2 text-sm text-text-secondary">
+                These personas use this model as private. After this change, their private chats pause until a private
+                model is picked for them.
+              </p>
+              {safeguardOpen === null
+                ? null
+                : safeguardOpen.safeguard.affectedPersonas.map(persona => (
+                    <div key={persona.personaId} className="mt-4">
+                      <h4 className="text-sm font-medium text-text-primary">{persona.displayName}</h4>
+                      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-text-secondary">
+                        {safeguardAccessLines(persona).map(line => (
+                          <li key={line}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+              <p className="mt-4 text-sm text-text-secondary">Cancelling writes nothing.</p>
+            </div>
+            <footer className="flex justify-end gap-2 border-t border-border px-5 py-4">
+              <Button variant="ghost" type="button" onClick={() => setSafeguardOpen(null)} disabled={busy}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  const pending = safeguardOpen;
+                  setSafeguardOpen(null);
+                  if (pending) {
+                    void pending.retry().catch((err: unknown) => setError(getErrorMessage(err, 'Request failed')));
+                  }
+                }}
+              >
+                {safeguardOpen?.confirmLabel ?? 'Confirm'}
+              </Button>
             </footer>
           </CenteredModal>
         </div>

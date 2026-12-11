@@ -10,6 +10,10 @@ export const AvailableModel: core.serialization.ObjectSchema<serializers.Availab
     core.serialization.object({
         modelId: core.serialization.property("model_id", core.serialization.string()),
         name: core.serialization.string(),
+        privacyDesignatedPrivate: core.serialization.property(
+            "privacy_designated_private",
+            core.serialization.boolean().optional(),
+        ),
         properties: ModelProperties,
         provider: AvailableModelProvider,
     });
@@ -18,6 +22,7 @@ export declare namespace AvailableModel {
     export interface Raw {
         model_id: string;
         name: string;
+        privacy_designated_private?: boolean | null;
         properties: ModelProperties.Raw;
         provider: AvailableModelProvider.Raw;
     }

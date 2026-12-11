@@ -7,6 +7,8 @@ export interface AvailableModel {
     modelId: string;
     /** Fully qualified name `provider_name/model_name`, e.g. "openai/gpt-5-6-sol". Unique within a tenant. */
     name: string;
+    /** True only when the user has designated this model private for its current destination. Absent means false. */
+    privacyDesignatedPrivate?: boolean;
     properties: TrueForge.ModelProperties;
     provider: TrueForge.AvailableModelProvider;
 }

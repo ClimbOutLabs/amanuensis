@@ -8,6 +8,9 @@ export const UpdateMemoryVaultSharingRequest: core.serialization.Schema<
     serializers.memory.UpdateMemoryVaultSharingRequest.Raw,
     TrueForge.memory.UpdateMemoryVaultSharingRequest
 > = core.serialization.object({
+    confirmed: core.serialization.boolean().optional(),
+    disclosureRevision: core.serialization.property("disclosure_revision", core.serialization.string().optional()),
+    expectedRevision: core.serialization.property("expected_revision", core.serialization.number()),
     shares: core.serialization.record(
         core.serialization.string(),
         core.serialization.list(core.serialization.string()),
@@ -16,6 +19,9 @@ export const UpdateMemoryVaultSharingRequest: core.serialization.Schema<
 
 export declare namespace UpdateMemoryVaultSharingRequest {
     export interface Raw {
+        confirmed?: boolean | null;
+        disclosure_revision?: string | null;
+        expected_revision: number;
         shares: Record<string, string[]>;
     }
 }

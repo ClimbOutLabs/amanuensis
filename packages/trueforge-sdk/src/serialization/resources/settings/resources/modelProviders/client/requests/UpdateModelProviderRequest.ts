@@ -9,11 +9,18 @@ export const UpdateModelProviderRequest: core.serialization.Schema<
     serializers.settings.UpdateModelProviderRequest.Raw,
     TrueForge.settings.UpdateModelProviderRequest
 > = core.serialization.object({
+    confirmDesignationLoss: core.serialization.property(
+        "confirm_designation_loss",
+        core.serialization.boolean().optional(),
+    ),
     manifest: ModelProviderManifest,
+    safeguardRevision: core.serialization.property("safeguard_revision", core.serialization.string().optional()),
 });
 
 export declare namespace UpdateModelProviderRequest {
     export interface Raw {
+        confirm_designation_loss?: boolean | null;
         manifest: ModelProviderManifest.Raw;
+        safeguard_revision?: string | null;
     }
 }

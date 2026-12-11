@@ -57,7 +57,9 @@ describe('PersonaSettings', () => {
 
     expect(await screen.findByRole('heading', { name: 'Zara' })).toBeInTheDocument();
     expect(screen.getByText(/Also: Z/)).toBeInTheDocument();
-    expect(screen.getByText(/haiku/)).toBeInTheDocument();
+    expect(screen.getAllByText(/haiku/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/is an external model. It is not marked private/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Not decided yet/)).toBeInTheDocument();
   });
 
   it('creates a persona from the typed name, aliases, role, and model', async () => {
@@ -154,5 +156,105 @@ describe('PersonaSettings', () => {
     renderSettings({ listPersonas: async () => [{ ...ZARA, model_name: 'mystery/gone-model' }] });
 
     expect(await screen.findByText(/not in the current model catalog/i)).toBeInTheDocument();
+  });
+
+  it('records two denials when the context card is approved with both boxes off, writing no confirmation', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    renderSettings({ listPersonas: async () => [ZARA], updatePersonaContextAuthorization });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'denied',
+        learned_profile: 'denied',
+        expected_authorization_revision: 0,
+      });
+    });
+  });
+
+  it('shows actual examples and binds the disclosure revision before granting to an external model', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: ['Prefers morning meetings'],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-1',
+    }));
+    renderSettings({
+      listPersonas: async () => [ZARA],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara read General Memory/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    expect(screen.getAllByText(/not the full list/).length).toBeGreaterThan(0);
+    expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        confirmed: true,
+        disclosure_revision: 'rev-1',
+        expected_authorization_revision: 0,
+      });
+    });
+  });
+
+  it('writes nothing when the disclosure dialog is cancelled', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-1',
+    }));
+    renderSettings({
+      listPersonas: async () => [ZARA],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara use the Learned Profile/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+
+    expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+  });
+
+  it('grants to a designated-private model without the disclosure dialog', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-1',
+    }));
+    const privateModels = models.map(model => ({ ...model, privacyDesignatedPrivate: true }));
+    renderSettings(
+      { listPersonas: async () => [ZARA], updatePersonaContextAuthorization, getPersonaDisclosureExamples },
+      async () => privateModels,
+    );
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara read General Memory/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        expected_authorization_revision: 0,
+      });
+    });
+    expect(getPersonaDisclosureExamples).not.toHaveBeenCalled();
   });
 });

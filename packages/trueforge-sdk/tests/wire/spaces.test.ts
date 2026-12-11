@@ -76,7 +76,7 @@ describe("SpacesClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server.mockEndpoint().get("/api/v1/spaces").respondWith().statusCode(409).jsonBody(rawResponseBody).build();
 
@@ -216,7 +216,7 @@ describe("SpacesClient", () => {
             expected_aggregate_revision: 1,
             space: { body: "body", name: "x", purpose: "x", status: "active" },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -495,7 +495,7 @@ describe("SpacesClient", () => {
             expected_revision: 1,
             space: { body: "body", name: "x", purpose: "x", status: "active" },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -582,7 +582,7 @@ describe("SpacesClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -808,7 +808,7 @@ describe("SpacesClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { expected_aggregate_revision: 1, expected_revision: 1, revision: 1 };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()

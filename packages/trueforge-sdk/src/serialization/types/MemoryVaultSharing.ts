@@ -8,6 +8,16 @@ export const MemoryVaultSharing: core.serialization.ObjectSchema<
     serializers.MemoryVaultSharing.Raw,
     TrueForge.MemoryVaultSharing
 > = core.serialization.object({
+    grantFingerprints: core.serialization.property(
+        "grant_fingerprints",
+        core.serialization
+            .record(
+                core.serialization.string(),
+                core.serialization.record(core.serialization.string(), core.serialization.string()),
+            )
+            .optional(),
+    ),
+    revision: core.serialization.number().optional(),
     shares: core.serialization.record(
         core.serialization.string(),
         core.serialization.list(core.serialization.string()),
@@ -16,6 +26,8 @@ export const MemoryVaultSharing: core.serialization.ObjectSchema<
 
 export declare namespace MemoryVaultSharing {
     export interface Raw {
+        grant_fingerprints?: Record<string, Record<string, string>> | null;
+        revision?: number | null;
         shares: Record<string, string[]>;
     }
 }

@@ -6,9 +6,19 @@ import { useDraftCatalog } from '@/atoms/draft/DraftCatalogProvider.js';
 import { displayModelLabel } from '@/atoms/draft/DraftModelCatalogPanel.js';
 import { auiSettingsInputClass } from '@/atoms/lib/inputClasses.js';
 import { Button } from '@/atoms/primitives/Button.js';
-import { EMPTY_PERSONA_DRAFT, usePersonas, type Persona, type PersonaDraft } from '@/components/PersonaContext.js';
+import {
+  EMPTY_PERSONA_DRAFT,
+  usePersonas,
+  type Persona,
+  type PersonaApi,
+  type PersonaContextAuthorization,
+  type PersonaDisclosureExamples,
+  type PersonaDraft,
+} from '@/components/PersonaContext.js';
+import { PersonaDisclosureDialog, type DisclosureExampleSection } from '@/components/PersonaDisclosureDialog.js';
 import { Icon } from '@/icons/Icon.js';
 import { getErrorMessage } from '@/utils/getErrorMessage.js';
+import { isModelDesignatedPrivate } from '@/utils/modelPrivacy.js';
 import { PersonaKnowledgeSection } from './PersonaKnowledge.js';
 
 function toDraft(persona: Persona): PersonaDraft {
@@ -186,13 +196,216 @@ const PersonaForm: FC<PersonaFormProps> = ({
   );
 };
 
+/** Both decisions unconfigured when the host does not carry them yet. */
+function recordedAuthorization(persona: Persona): PersonaContextAuthorization {
+  return (
+    persona.context_authorization ?? {
+      general_memory: { status: 'unconfigured', destination_fingerprint: null },
+      learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+    }
+  );
+}
+
+/** True when the catalog row for this model name is designated private (absent means external). */
+function modelIsDesignatedPrivate(models: readonly object[], modelName: string): boolean {
+  return models.some(model => 'name' in model && model.name === modelName && isModelDesignatedPrivate(model));
+}
+
+/**
+ * The CTX-02 context-access card: two independent choices for one persona, saved
+ * in one write against the same record the memory-sharing panel edits (CTX-05).
+ * Viewing or leaving without saving writes nothing. Granting a source to an
+ * external model first shows the disclosure dialog with actual examples.
+ */
+const PersonaContextCard: FC<{
+  persona: Persona;
+  models: readonly object[];
+  getDisclosureExamples: PersonaContextCardDeps['getDisclosureExamples'];
+  updateContextAuthorization: PersonaContextCardDeps['updateContextAuthorization'];
+}> = ({ persona, models, getDisclosureExamples, updateContextAuthorization }) => {
+  const recorded = recordedAuthorization(persona);
+  const revision = persona.authorization_revision ?? 0;
+  const [generalOn, setGeneralOn] = useState(recorded.general_memory.status === 'granted');
+  const [learnedOn, setLearnedOn] = useState(recorded.learned_profile.status === 'granted');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dialogExamples, setDialogExamples] = useState<PersonaDisclosureExamples | null>(null);
+
+  // A saved write bumps the revision; the card then shows the recorded choices again.
+  useEffect(() => {
+    setGeneralOn(recorded.general_memory.status === 'granted');
+    setLearnedOn(recorded.learned_profile.status === 'granted');
+    // recorded is derived from persona; the revision is the change signal.
+  }, [revision]);
+
+  const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
+  const bothDecided =
+    recorded.general_memory.status !== 'unconfigured' && recorded.learned_profile.status !== 'unconfigured';
+  const desiredGeneral = generalOn ? 'granted' : 'denied';
+  const desiredLearned = learnedOn ? 'granted' : 'denied';
+  const unchanged =
+    bothDecided &&
+    desiredGeneral === recorded.general_memory.status &&
+    desiredLearned === recorded.learned_profile.status;
+  const newExternalGrant =
+    !designatedPrivate &&
+    ((desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted') ||
+      (desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted'));
+
+  const writeDecisions = (confirmed: boolean, disclosureRevision?: string) => {
+    if (updateContextAuthorization === undefined) {
+      setError('This server does not support persona context choices. Update Aman, then try again.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void updateContextAuthorization(persona.id, {
+      general_memory: desiredGeneral,
+      learned_profile: desiredLearned,
+      ...(confirmed ? { confirmed: true } : {}),
+      ...(disclosureRevision === undefined ? {} : { disclosure_revision: disclosureRevision }),
+      expected_authorization_revision: revision,
+    })
+      .then(() => setDialogExamples(null))
+      .catch((caught: unknown) =>
+        setError(getErrorMessage(caught, 'Could not save these choices. Review the card, then save again.')),
+      )
+      .finally(() => setBusy(false));
+  };
+
+  const save = () => {
+    if (!newExternalGrant) {
+      writeDecisions(false);
+      return;
+    }
+    if (getDisclosureExamples === undefined) {
+      setError('The examples for this choice could not be loaded. Check your connection, then try again.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    void getDisclosureExamples(persona.id)
+      .then(examples => setDialogExamples(examples))
+      .catch((caught: unknown) =>
+        setError(getErrorMessage(caught, 'The examples for this choice could not be loaded. Try again.')),
+      )
+      .finally(() => setBusy(false));
+  };
+
+  const dialogSections: DisclosureExampleSection[] =
+    dialogExamples === null
+      ? []
+      : [
+          ...(desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted'
+            ? [{ heading: 'General Memory — your shared notes', examples: dialogExamples.general_memory }]
+            : []),
+          ...(desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted'
+            ? [
+                {
+                  heading: 'Learned Profile — what Aman has learned about you',
+                  examples: dialogExamples.learned_profile,
+                },
+              ]
+            : []),
+        ];
+
+  return (
+    <div className="rounded-lg border border-border bg-secondary-bg/30 p-3">
+      <h6 className="text-sm font-medium text-text-primary">What {persona.display_name} can read</h6>
+      <p className="mt-0.5 text-sm text-text-secondary">
+        {designatedPrivate
+          ? `${displayModelLabel(persona.model_name)} is marked private by you. It is not a verified guarantee.`
+          : `${displayModelLabel(persona.model_name)} is an external model. It is not marked private. It can receive what you share with it.`}
+      </p>
+      {!bothDecided ? (
+        <p className="mt-2 text-sm text-text-secondary">
+          Not decided yet. {persona.display_name} cannot answer until you save a choice for both sources. Saving with
+          both boxes off records “no” for both.
+        </p>
+      ) : null}
+      <div className="mt-3 space-y-2">
+        <label className="flex cursor-pointer items-start gap-2 text-sm text-text-primary">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary-button-bg"
+            checked={generalOn}
+            disabled={busy}
+            onChange={event => setGeneralOn(event.target.checked)}
+            aria-label={`Let ${persona.display_name} read General Memory`}
+          />
+          <span>
+            General Memory
+            <span className="block text-text-secondary">Your shared notes with Aman.</span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2 text-sm text-text-primary">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary-button-bg"
+            checked={learnedOn}
+            disabled={busy}
+            onChange={event => setLearnedOn(event.target.checked)}
+            aria-label={`Let ${persona.display_name} use the Learned Profile`}
+          />
+          <span>
+            Learned Profile
+            <span className="block text-text-secondary">What Aman has learned about you.</span>
+          </span>
+        </label>
+      </div>
+      <p className="mt-2 text-xs text-text-secondary">
+        Turning a source off stops future use. It cannot take back what was already shared.
+      </p>
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-failure-bg">
+          {error}
+        </p>
+      ) : null}
+      <div className="mt-3 flex justify-end">
+        <Button type="button" variant="secondary" size="small" disabled={busy || unchanged} onClick={save}>
+          Save choices
+        </Button>
+      </div>
+      <PersonaDisclosureDialog
+        open={dialogExamples !== null}
+        title={`Let ${persona.display_name} use this?`}
+        modelLabel={displayModelLabel(persona.model_name)}
+        modelDesignatedPrivate={designatedPrivate}
+        sections={dialogSections}
+        confirmLabel="Allow and save"
+        busy={busy}
+        onConfirm={() => {
+          if (dialogExamples !== null) {
+            writeDecisions(true, dialogExamples.disclosure_revision);
+          }
+        }}
+        onCancel={() => setDialogExamples(null)}
+      />
+    </div>
+  );
+};
+
+type PersonaContextCardDeps = {
+  getDisclosureExamples: PersonaApi['getPersonaDisclosureExamples'];
+  updateContextAuthorization: PersonaApi['updatePersonaContextAuthorization'];
+};
+
 /**
  * Personas are edited here rather than written into prompt text, so the model
  * a persona answers on is a real, inspectable assignment and not something
  * buried in an instruction.
  */
 const PersonaSettings = () => {
-  const { personas, loading, loadError, createPersona, updatePersona, deletePersona } = usePersonas();
+  const {
+    personas,
+    loading,
+    loadError,
+    createPersona,
+    updatePersona,
+    deletePersona,
+    getPersonaDisclosureExamples,
+    updatePersonaContextAuthorization,
+  } = usePersonas();
   const { models, ensureLoaded } = useDraftCatalog();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -203,6 +416,12 @@ const PersonaSettings = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [knowledgeOpenId, setKnowledgeOpenId] = useState<string | null>(null);
+  // PRIV-05: a private-to-external model change waits here until the user confirms the dialog.
+  const [pendingExternalMove, setPendingExternalMove] = useState<{
+    persona: Persona;
+    payload: PersonaDraft;
+    examples: PersonaDisclosureExamples;
+  } | null>(null);
 
   useEffect(() => {
     ensureLoaded();
@@ -246,6 +465,24 @@ const PersonaSettings = () => {
     setError(null);
   };
 
+  const doSubmit = (payload: PersonaDraft, confirmContextDisclosure: boolean) => {
+    setBusy(true);
+    setError(null);
+    void (
+      editingId === null
+        ? createPersona(payload)
+        : confirmContextDisclosure
+          ? updatePersona(editingId, payload, { confirmContextDisclosure: true })
+          : updatePersona(editingId, payload)
+    )
+      .then(() => {
+        setPendingExternalMove(null);
+        closeForm();
+      })
+      .catch((caught: unknown) => setError(getErrorMessage(caught, 'Could not save persona.')))
+      .finally(() => setBusy(false));
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const payload: PersonaDraft = {
@@ -254,11 +491,27 @@ const PersonaSettings = () => {
       mail_accounts: parseAccountLimit(mailAccountsText),
       calendar_accounts: parseAccountLimit(calendarAccountsText),
     };
+    const editing = editingId === null ? undefined : personas.find(persona => persona.id === editingId);
+    const privateToExternal =
+      editing !== undefined &&
+      payload.model_name !== editing.model_name &&
+      modelIsDesignatedPrivate(models, editing.model_name) &&
+      !modelIsDesignatedPrivate(models, payload.model_name);
+    if (!privateToExternal || editing === undefined) {
+      doSubmit(payload, false);
+      return;
+    }
+    if (getPersonaDisclosureExamples === undefined) {
+      setError('The examples for this change could not be loaded. Check your connection, then try again.');
+      return;
+    }
     setBusy(true);
     setError(null);
-    void (editingId === null ? createPersona(payload) : updatePersona(editingId, payload))
-      .then(closeForm)
-      .catch((caught: unknown) => setError(getErrorMessage(caught, 'Could not save persona.')))
+    void getPersonaDisclosureExamples(editing.id)
+      .then(examples => setPendingExternalMove({ persona: editing, payload, examples }))
+      .catch((caught: unknown) =>
+        setError(getErrorMessage(caught, 'The examples for this change could not be loaded. Try again.')),
+      )
       .finally(() => setBusy(false));
   };
 
@@ -351,6 +604,14 @@ const PersonaSettings = () => {
                   </Button>
                 </div>
               </div>
+              <div className="px-3 pb-3">
+                <PersonaContextCard
+                  persona={persona}
+                  models={models}
+                  getDisclosureExamples={getPersonaDisclosureExamples}
+                  updateContextAuthorization={updatePersonaContextAuthorization}
+                />
+              </div>
               {knowledgeOpenId === persona.id ? (
                 <div className="px-3 pb-3">
                   <PersonaKnowledgeSection personaId={persona.id} personaName={persona.display_name} />
@@ -395,6 +656,53 @@ const PersonaSettings = () => {
           />
         ) : null}
       </div>
+
+      <PersonaDisclosureDialog
+        open={pendingExternalMove !== null}
+        title={
+          pendingExternalMove === null ? '' : `Move ${pendingExternalMove.persona.display_name} to an external model?`
+        }
+        modelLabel={pendingExternalMove === null ? '' : displayModelLabel(pendingExternalMove.payload.model_name)}
+        modelDesignatedPrivate={false}
+        sections={
+          pendingExternalMove === null
+            ? []
+            : [
+                {
+                  heading: `${pendingExternalMove.persona.display_name}'s own notes and knowledge`,
+                  examples: pendingExternalMove.examples.own_memories,
+                },
+                ...(recordedAuthorization(pendingExternalMove.persona).general_memory.status === 'granted'
+                  ? [
+                      {
+                        heading: 'General Memory — your shared notes',
+                        examples: pendingExternalMove.examples.general_memory,
+                      },
+                    ]
+                  : []),
+                ...(recordedAuthorization(pendingExternalMove.persona).learned_profile.status === 'granted'
+                  ? [
+                      {
+                        heading: 'Learned Profile — what Aman has learned about you',
+                        examples: pendingExternalMove.examples.learned_profile,
+                      },
+                    ]
+                  : []),
+                ...pendingExternalMove.examples.shared_vaults.map(vault => ({
+                  heading: `Shared notes from ${vault.namespace}`,
+                  examples: vault.examples,
+                })),
+              ]
+        }
+        confirmLabel="Move to the external model"
+        busy={busy}
+        onConfirm={() => {
+          if (pendingExternalMove !== null) {
+            doSubmit(pendingExternalMove.payload, true);
+          }
+        }}
+        onCancel={() => setPendingExternalMove(null)}
+      />
     </section>
   );
 };

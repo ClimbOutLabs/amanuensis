@@ -3,14 +3,17 @@
 import type * as TrueForge from "../../api/index.js";
 import * as core from "../../core/index.js";
 import type * as serializers from "../index.js";
+import { PersonaContextAuthorization } from "./PersonaContextAuthorization.js";
 
 export const Persona: core.serialization.ObjectSchema<serializers.Persona.Raw, TrueForge.Persona> =
     core.serialization.object({
         aliases: core.serialization.list(core.serialization.string()),
+        authorizationRevision: core.serialization.property("authorization_revision", core.serialization.number()),
         calendarAccounts: core.serialization.property(
             "calendar_accounts",
             core.serialization.list(core.serialization.string()).optional(),
         ),
+        contextAuthorization: core.serialization.property("context_authorization", PersonaContextAuthorization),
         createdAt: core.serialization.property("created_at", core.serialization.date()),
         createdBy: core.serialization.property("created_by", core.serialization.string()),
         displayName: core.serialization.property("display_name", core.serialization.string()),
@@ -28,7 +31,9 @@ export const Persona: core.serialization.ObjectSchema<serializers.Persona.Raw, T
 export declare namespace Persona {
     export interface Raw {
         aliases: string[];
+        authorization_revision: number;
         calendar_accounts?: string[] | null;
+        context_authorization: PersonaContextAuthorization.Raw;
         created_at: string;
         created_by: string;
         display_name: string;

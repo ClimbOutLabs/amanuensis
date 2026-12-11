@@ -267,3 +267,78 @@ describe('ModelSettings environment-managed provider', () => {
     expect(screen.queryByText('Managed by server environment')).not.toBeInTheDocument();
   });
 });
+
+describe('ModelSettings private designation safeguard', () => {
+  it('names affected personas before removing a private marking, and writes nothing until confirmed', async () => {
+    const safeguardError = Object.assign(new Error('Conflict'), {
+      body: {
+        error: {
+          message: 'These personas use this model.',
+          code: 'privacy_safeguard_required',
+          safeguard_revision: 'rev-9',
+          affected_personas: [
+            {
+              persona_id: 'p-zara',
+              display_name: 'Zara',
+              general_memory: 'granted',
+              learned_profile: 'denied',
+              shared_vaults: ['persona:June'],
+            },
+          ],
+        },
+      },
+    });
+    const updateModelPrivacy = vi.fn().mockRejectedValueOnce(safeguardError).mockResolvedValue({
+      providerName: 'openai',
+      modelId: 'gpt-4.1',
+      privacyDesignatedPrivate: false,
+      destinationFingerprint: 'fp-1',
+    });
+    const privateProvider = {
+      ...builtInProvider,
+      models: builtInProvider.models.map(model => ({ ...model, privacyDesignatedPrivate: true })),
+    };
+    const modelCatalog = {
+      getModelProviderCatalog: async () => [],
+      listModelProviders: async () => [privateProvider],
+      createModelProvider: vi.fn(),
+      updateModelProvider: vi.fn(),
+      deleteModelProvider: vi.fn(async () => undefined),
+      updateModelPrivacy,
+    };
+    const server = createMockAgentUIServer({ catalog: createMockCatalog({ modelCatalog }) });
+
+    render(
+      <ServerProvider server={server}>
+        <ModelSettings />
+      </ServerProvider>,
+    );
+
+    const toggle = await screen.findByRole('checkbox', { name: 'Mark gpt-4-1 private' });
+    expect(toggle).toBeChecked();
+
+    fireEvent.click(toggle);
+
+    expect(await screen.findByText('Stop marking gpt-4-1 private?')).toBeInTheDocument();
+    expect(screen.getByText('Zara')).toBeInTheDocument();
+    expect(screen.getByText(/can use General Memory/)).toBeInTheDocument();
+    expect(updateModelPrivacy).toHaveBeenCalledTimes(1);
+    expect(updateModelPrivacy).toHaveBeenCalledWith({
+      providerName: 'openai',
+      modelId: 'gpt-4.1',
+      designatedPrivate: false,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stop marking it private' }));
+
+    await waitFor(() =>
+      expect(updateModelPrivacy).toHaveBeenCalledWith({
+        providerName: 'openai',
+        modelId: 'gpt-4.1',
+        designatedPrivate: false,
+        confirmed: true,
+        safeguardRevision: 'rev-9',
+      }),
+    );
+  });
+});

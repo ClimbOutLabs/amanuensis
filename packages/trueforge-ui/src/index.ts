@@ -296,13 +296,20 @@ export type {
   Persona,
   PersonaActivationSource,
   PersonaApi,
+  PersonaContextAuthorization,
+  PersonaContextDecisionStatus,
+  PersonaContextSourceDecision,
+  PersonaDisclosureExamples,
   PersonaDraft,
   PersonaKnowledgeDocument,
   PersonaKnowledgeDocumentStatus,
   PersonaKnowledgeEmbeddingModel,
   PersonaKnowledgeSourceKind,
   SessionPersona,
+  UpdatePersonaContextAuthorization,
 } from './components/PersonaContext.js';
+export { PersonaDisclosureDialog } from './components/PersonaDisclosureDialog.js';
+export type { DisclosureExampleSection } from './components/PersonaDisclosureDialog.js';
 export {
   EMPTY_PERSONALIZATION_PROFILE,
   PersonalizationConflictError,

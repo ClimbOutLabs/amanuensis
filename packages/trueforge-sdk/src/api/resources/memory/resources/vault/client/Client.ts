@@ -848,12 +848,14 @@ export class VaultClient {
      *
      * @throws {@link TrueForge.BadRequestError}
      * @throws {@link TrueForge.UnauthorizedError}
+     * @throws {@link TrueForge.ConflictError}
      * @throws {@link TrueForge.InternalServerError}
      * @throws {@link errors.TrueForgeError}
      * @throws {@link errors.TrueForgeTimeoutError}
      *
      * @example
      *     await client.memory.vault.updateSharing({
+     *         expectedRevision: 1,
      *         shares: {
      *             "key": ["value"]
      *         }
@@ -939,6 +941,8 @@ export class VaultClient {
                         }),
                         _response.rawResponse,
                     );
+                case 409:
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {

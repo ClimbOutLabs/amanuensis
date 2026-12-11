@@ -2,12 +2,9 @@
 
 import type * as core from "../../core/index.js";
 import * as errors from "../../errors/index.js";
-import type * as TrueForge from "../index.js";
 
 export class ConflictError extends errors.TrueForgeError {
-    public declare readonly body: TrueForge.RequestErrorResponse;
-
-    constructor(body: TrueForge.RequestErrorResponse, rawResponse?: core.RawResponse) {
+    constructor(body?: unknown, rawResponse?: core.RawResponse) {
         super({
             message: "ConflictError",
             statusCode: 409,

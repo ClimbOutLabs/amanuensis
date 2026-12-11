@@ -3,12 +3,14 @@
 import type * as TrueForge from "../../api/index.js";
 import * as core from "../../core/index.js";
 import type * as serializers from "../index.js";
+import { MemoryVaultEntryMemoryKind } from "./MemoryVaultEntryMemoryKind.js";
 
 export const MemoryVaultEntry: core.serialization.ObjectSchema<
     serializers.MemoryVaultEntry.Raw,
     TrueForge.MemoryVaultEntry
 > = core.serialization.object({
     id: core.serialization.string(),
+    memoryKind: core.serialization.property("memory_kind", MemoryVaultEntryMemoryKind.optional()),
     persona: core.serialization.string().nullable(),
     text: core.serialization.string(),
     timestamp: core.serialization.string(),
@@ -17,6 +19,7 @@ export const MemoryVaultEntry: core.serialization.ObjectSchema<
 export declare namespace MemoryVaultEntry {
     export interface Raw {
         id: string;
+        memory_kind?: MemoryVaultEntryMemoryKind.Raw | null;
         persona?: string | null;
         text: string;
         timestamp: string;

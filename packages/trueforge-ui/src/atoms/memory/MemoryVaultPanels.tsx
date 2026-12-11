@@ -455,6 +455,8 @@ export function MemoryVaultSharingPanel({ state }: { state: MemoryVaultState }) 
       namespaces={state.sharingNamespaces}
       sharing={state.sharing}
       onSave={state.handleSharingSave}
+      onSaveContextDecision={state.handleContextDecisionSave}
+      loadDisclosureExamples={state.loadDisclosureExamples}
     />
   );
 }

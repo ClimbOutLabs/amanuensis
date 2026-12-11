@@ -2,10 +2,15 @@ import type {
   NewPersonaKnowledgeDocument,
   Persona,
   PersonaApi,
+  PersonaContextAuthorization,
+  PersonaContextDecisionStatus,
+  PersonaContextSourceDecision,
+  PersonaDisclosureExamples,
   PersonaDraft,
   PersonaKnowledgeDocument,
   PersonaKnowledgeEmbeddingModel,
   SessionPersona,
+  UpdatePersonaContextAuthorization,
 } from '@truefoundry/trueforge-ui';
 
 const PERSONAS_URL = '/api/v1/personas';
@@ -40,6 +45,75 @@ function parsePersona(data: unknown): Persona {
     model_name: persona.model_name,
     ...(isStringArray(persona.mail_accounts) ? { mail_accounts: persona.mail_accounts } : {}),
     ...(isStringArray(persona.calendar_accounts) ? { calendar_accounts: persona.calendar_accounts } : {}),
+    context_authorization: parseContextAuthorization(persona.context_authorization),
+    authorization_revision: typeof persona.authorization_revision === 'number' ? persona.authorization_revision : 0,
+  };
+}
+
+function isDecisionStatus(value: unknown): value is PersonaContextDecisionStatus {
+  return value === 'unconfigured' || value === 'denied' || value === 'granted';
+}
+
+function parseSourceDecision(data: unknown): PersonaContextSourceDecision {
+  if (typeof data !== 'object' || data === null) {
+    return { status: 'unconfigured', destination_fingerprint: null };
+  }
+  const decision: Record<string, unknown> = { ...data };
+  return {
+    status: isDecisionStatus(decision.status) ? decision.status : 'unconfigured',
+    destination_fingerprint:
+      typeof decision.destination_fingerprint === 'string' ? decision.destination_fingerprint : null,
+  };
+}
+
+/** A response without the decision record (an older server) reads as both sources unconfigured. */
+function parseContextAuthorization(data: unknown): PersonaContextAuthorization {
+  if (typeof data !== 'object' || data === null) {
+    return {
+      general_memory: { status: 'unconfigured', destination_fingerprint: null },
+      learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+    };
+  }
+  const authorization: Record<string, unknown> = { ...data };
+  return {
+    general_memory: parseSourceDecision(authorization.general_memory),
+    learned_profile: parseSourceDecision(authorization.learned_profile),
+  };
+}
+
+function parseDisclosureExamples(data: unknown): PersonaDisclosureExamples {
+  if (typeof data !== 'object' || data === null) {
+    throw new Error('The disclosure examples response was invalid.');
+  }
+  const examples: Record<string, unknown> = { ...data };
+  if (
+    !isStringArray(examples.general_memory) ||
+    !isStringArray(examples.learned_profile) ||
+    !isStringArray(examples.own_memories) ||
+    !Array.isArray(examples.shared_vaults) ||
+    typeof examples.disclosure_revision !== 'string'
+  ) {
+    throw new Error('The disclosure examples response was invalid.');
+  }
+  const sharedVaults = examples.shared_vaults.flatMap(entry => {
+    if (typeof entry !== 'object' || entry === null) {
+      return [];
+    }
+    const vault: Record<string, unknown> = { ...entry };
+    return typeof vault.namespace === 'string' && isStringArray(vault.examples)
+      ? [{ namespace: vault.namespace, examples: vault.examples }]
+      : [];
+  });
+  return {
+    general_memory: examples.general_memory,
+    learned_profile: examples.learned_profile,
+    own_memories: examples.own_memories,
+    shared_vaults: sharedVaults,
+    disclosure_revision: examples.disclosure_revision,
+    vault_grant_revision:
+      typeof examples.vault_grant_revision === 'string' || examples.vault_grant_revision === null
+        ? examples.vault_grant_revision
+        : undefined,
   };
 }
 
@@ -152,9 +226,29 @@ export function createPersonaApi(fetcher: typeof fetch): PersonaApi {
     async createPersona(draft: PersonaDraft) {
       return parsePersona(await readData(await fetcher(PERSONAS_URL, jsonInit('POST', { persona: draft }))));
     },
-    async updatePersona(id: string, draft: PersonaDraft) {
+    async updatePersona(id: string, draft: PersonaDraft, options?: { confirmContextDisclosure?: boolean | undefined }) {
       const url = `${PERSONAS_URL}/${encodeURIComponent(id)}`;
-      return parsePersona(await readData(await fetcher(url, jsonInit('PUT', { persona: draft }))));
+      const body: Record<string, unknown> = { persona: draft };
+      if (options?.confirmContextDisclosure === true) {
+        body.confirm_context_disclosure = true;
+      }
+      return parsePersona(await readData(await fetcher(url, jsonInit('PUT', body))));
+    },
+    async getPersonaDisclosureExamples(personaId: string, vaultNamespace?: string) {
+      const query = vaultNamespace === undefined ? '' : `?vault_namespace=${encodeURIComponent(vaultNamespace)}`;
+      const url = `${PERSONAS_URL}/${encodeURIComponent(personaId)}/context-disclosure-examples${query}`;
+      return parseDisclosureExamples(await readData(await fetcher(url)));
+    },
+    async updatePersonaContextAuthorization(personaId: string, input: UpdatePersonaContextAuthorization) {
+      const url = `${PERSONAS_URL}/${encodeURIComponent(personaId)}/context-authorization`;
+      const body: Record<string, unknown> = {
+        expected_authorization_revision: input.expected_authorization_revision,
+      };
+      if (input.general_memory !== undefined) body.general_memory = input.general_memory;
+      if (input.learned_profile !== undefined) body.learned_profile = input.learned_profile;
+      if (input.confirmed !== undefined) body.confirmed = input.confirmed;
+      if (input.disclosure_revision !== undefined) body.disclosure_revision = input.disclosure_revision;
+      return parsePersona(await readData(await fetcher(url, jsonInit('PATCH', body))));
     },
     async deletePersona(id: string) {
       const response = await fetcher(`${PERSONAS_URL}/${encodeURIComponent(id)}`, { method: 'DELETE' });

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useDraftCatalog } from '@/atoms/draft/DraftCatalogProvider.js';
 import { useOptionalPersonas } from '@/components/PersonaContext.js';
 import { openDeliveryLink } from '@/deliveries/openDelivery.js';
 import {
@@ -10,9 +11,11 @@ import {
   type MemoryVaultCatalog,
   type MemoryVaultSharing,
   type MemoryVaultSummaryFailureCause,
+  type UpdateMemoryVaultSharing,
 } from '@/plugins/trueforge-agent-server-adapter/catalogs/memoryVaultCatalog.js';
 import { useOptionalServer } from '@/server/ServerContext.js';
 import { useOptionalShellMode } from '@/server/ShellModeContext.js';
+import { isModelDesignatedPrivate } from '@/utils/modelPrivacy.js';
 import {
   DEFAULT_MEMORY_FILTERS,
   filterMemories,
@@ -76,13 +79,31 @@ export function useMemoryVaultState() {
   const shell = useOptionalShellMode();
   const vault = server !== null && hasMemoryVaultPort(server) ? server.memoryVault : null;
   const personasContext = useOptionalPersonas();
+  const { models: catalogModels, ensureLoaded } = useDraftCatalog();
+
+  useEffect(() => {
+    ensureLoaded();
+  }, [ensureLoaded]);
+
+  // Keyed by name string so an absent catalog (fresh empty list each render) cannot churn every memo below.
+  const designatedNames = useMemo(
+    () => new Set(catalogModels.flatMap(model => (isModelDesignatedPrivate(model) ? [model.name] : []))),
+    [catalogModels],
+  );
+  const designatedKey = [...designatedNames].join('|');
   const personas = useMemo(
     () =>
       (personasContext?.personas ?? []).map(persona => ({
         id: persona.id,
         displayName: persona.display_name,
+        modelName: persona.model_name,
+        contextAuthorization: persona.context_authorization,
+        authorizationRevision: persona.authorization_revision ?? 0,
+        modelDesignatedPrivate: designatedNames.has(persona.model_name),
       })),
-    [personasContext],
+    // designatedNames is rebuilt only when the catalog list changes; the key keeps renders stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [personasContext, designatedKey],
   );
 
   const namespaceOptions = useMemo<NamespaceOption[]>(() => {
@@ -373,10 +394,35 @@ export function useMemoryVaultState() {
     setCustomNamespace('');
   }
 
-  async function handleSharingSave(value: MemoryVaultSharing) {
-    if (vault !== null) {
-      await vault.updateSharing(value);
+  async function handleSharingSave(value: UpdateMemoryVaultSharing): Promise<MemoryVaultSharing> {
+    if (vault === null) {
+      throw new Error('This server does not support memory.');
     }
+    const saved = await vault.updateSharing(value);
+    setSharing(saved);
+    return saved;
+  }
+
+  /** One General Memory / Learned Profile decision against the persona's single record (CTX-05). */
+  async function handleContextDecisionSave(input: {
+    personaId: string;
+    source: 'general_memory' | 'learned_profile';
+    granted: boolean;
+    confirmed?: boolean | undefined;
+    disclosureRevision?: string | undefined;
+  }): Promise<void> {
+    if (personasContext?.updatePersonaContextAuthorization === undefined) {
+      throw new Error('This server does not support persona context choices.');
+    }
+    const persona = personasContext.personas.find(candidate => candidate.id === input.personaId);
+    await personasContext.updatePersonaContextAuthorization(input.personaId, {
+      ...(input.source === 'general_memory'
+        ? { general_memory: input.granted ? 'granted' : 'denied' }
+        : { learned_profile: input.granted ? 'granted' : 'denied' }),
+      ...(input.confirmed === undefined ? {} : { confirmed: input.confirmed }),
+      ...(input.disclosureRevision === undefined ? {} : { disclosure_revision: input.disclosureRevision }),
+      expected_authorization_revision: persona?.authorization_revision ?? 0,
+    });
   }
 
   const allNamespaces = useMemo(() => [...namespaceOptions, ...topicNamespaces], [namespaceOptions, topicNamespaces]);
@@ -445,6 +491,8 @@ export function useMemoryVaultState() {
     handleImportFile,
     addTopicNamespace,
     handleSharingSave,
+    handleContextDecisionSave,
+    loadDisclosureExamples: personasContext?.getPersonaDisclosureExamples,
     allNamespaces,
     sharingNamespaces,
   };

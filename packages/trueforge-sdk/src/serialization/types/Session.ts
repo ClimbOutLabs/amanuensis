@@ -27,6 +27,7 @@ export const Session: core.serialization.ObjectSchema<serializers.Session.Raw, T
         isIncognito: core.serialization.property("is_incognito", core.serialization.boolean()),
         metadata: SessionMetadata,
         metrics: SessionMetrics,
+        privacyEstablished: core.serialization.property("privacy_established", core.serialization.boolean()),
         privateExpiresAt: core.serialization.property("private_expires_at", core.serialization.string().nullable()),
         source: SessionSource.nullable(),
         title: core.serialization.string().nullable(),
@@ -45,6 +46,7 @@ export declare namespace Session {
         is_incognito: boolean;
         metadata: SessionMetadata.Raw;
         metrics: SessionMetrics.Raw;
+        privacy_established: boolean;
         private_expires_at?: string | null;
         source?: SessionSource.Raw | null;
         title?: string | null;

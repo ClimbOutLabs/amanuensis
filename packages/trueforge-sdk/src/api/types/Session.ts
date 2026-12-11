@@ -19,6 +19,8 @@ export interface Session {
     isIncognito: boolean;
     metadata: TrueForge.SessionMetadata;
     metrics: TrueForge.SessionMetrics;
+    /** True once this conversation is privacy-bound: it may use private inference only and can never move to external inference. */
+    privacyEstablished: boolean;
     /** ISO 8601 time a private chat is deleted if it is not closed first; null for other chats. */
     privateExpiresAt: string | null;
     source: TrueForge.SessionSource | null;

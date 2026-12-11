@@ -8,6 +8,11 @@ const persona = {
   aliases: ['Z'],
   instructions: 'Answer as a careful archivist.',
   model_name: 'anthropic/haiku',
+  context_authorization: {
+    general_memory: { status: 'granted', destination_fingerprint: 'fp-general' },
+    learned_profile: { status: 'denied', destination_fingerprint: null },
+  },
+  authorization_revision: 3,
 };
 
 const draft = {
@@ -170,6 +175,59 @@ test('persona API posts new knowledge in snake_case and parses the result', asyn
     { kind: 'text', title: 'Exit story', text: 'The solo project sold for twenty million dollars.' },
   ]);
   assert.deepEqual(created, knowledgeDocument);
+});
+
+test('persona API sends context decisions and reads disclosure examples in snake_case', async () => {
+  const requests: Request[] = [];
+  const api = createPersonaApi(async (input, init) => {
+    const request = new Request(new URL(String(input), 'http://localhost'), init);
+    requests.push(request);
+    const path = new URL(request.url).pathname;
+    if (request.method === 'GET' && path.endsWith('/context-disclosure-examples')) {
+      return Response.json({
+        data: {
+          general_memory: ['Shared note'],
+          learned_profile: [],
+          own_memories: ['Own note'],
+          shared_vaults: [{ namespace: 'persona:June', examples: ['June note'] }],
+          disclosure_revision: 'rev-ctx',
+          vault_grant_revision: 'rev-vault',
+        },
+      });
+    }
+    return Response.json({ data: persona });
+  });
+
+  const examples = await api.getPersonaDisclosureExamples!('p-zara', 'persona:June');
+  assert.deepEqual(examples, {
+    general_memory: ['Shared note'],
+    learned_profile: [],
+    own_memories: ['Own note'],
+    shared_vaults: [{ namespace: 'persona:June', examples: ['June note'] }],
+    disclosure_revision: 'rev-ctx',
+    vault_grant_revision: 'rev-vault',
+  });
+  const examplesUrl = new URL(requests[0]!.url);
+  assert.equal(examplesUrl.pathname, '/api/v1/personas/p-zara/context-disclosure-examples');
+  assert.equal(examplesUrl.searchParams.get('vault_namespace'), 'persona:June');
+
+  const updated = await api.updatePersonaContextAuthorization!('p-zara', {
+    general_memory: 'granted',
+    confirmed: true,
+    disclosure_revision: 'rev-ctx',
+    expected_authorization_revision: 3,
+  });
+  assert.deepEqual(updated, persona);
+  assert.equal(requests[1]!.method, 'PATCH');
+  assert.deepEqual(await requests[1]!.json(), {
+    expected_authorization_revision: 3,
+    general_memory: 'granted',
+    confirmed: true,
+    disclosure_revision: 'rev-ctx',
+  });
+
+  await api.updatePersona('p-zara', draft, { confirmContextDisclosure: true });
+  assert.deepEqual(await requests[2]!.json(), { persona: draft, confirm_context_disclosure: true });
 });
 
 test('persona API parses the search-model state for the knowledge library', async () => {

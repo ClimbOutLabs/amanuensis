@@ -230,16 +230,7 @@ export class DataClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 413:
                     throw new TrueForge.ContentTooLargeError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {

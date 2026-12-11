@@ -11,6 +11,8 @@ export interface UpdateSessionRequest {
     /** Set only when a chat is created. A value that differs from the chat is refused. */
     isIncognito?: boolean;
     metadata?: TrueForge.SessionMetadata;
+    /** Server-established when a chat becomes private. A value that differs from the chat is refused. */
+    privacyEstablished?: boolean;
     /** New chat title. Trimmed; must be non-empty after trimming. */
     title?: string;
 }
