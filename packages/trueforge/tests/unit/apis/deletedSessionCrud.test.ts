@@ -10,6 +10,7 @@ import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { McpCatalog } from '../../../src/catalog/McpCatalog';
 import { McpServerWithAuthStore } from '../../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { SqliteChatDeletionStore } from '../../../src/db/sqlite/chat-deletion-store/SqliteChatDeletionStore';
@@ -67,6 +68,7 @@ describe('public CRUD after session deletion', () => {
         sentinelAuditStore: new SentinelAuditStore(db),
         activeTurns,
         resolveModelProviderStore: () => modelProviderStore,
+        modelPrivacyStore: new ModelPrivacyStore(db),
         resolveMcpServerStore: () => mcpServerStore,
         resolveSkillStore: () => skillStore,
         resolveAgentStore: () => agentStore,
@@ -91,6 +93,7 @@ describe('public CRUD after session deletion', () => {
         activeTurns,
         turnDrains: new TurnDrainRegistry(),
         resolveModelProviderStore: () => modelProviderStore,
+        modelPrivacyStore: new ModelPrivacyStore(db),
         resolveMcpServerStore: () => mcpServerStore,
         resolveSkillStore: () => skillStore,
         resolveAgentStore: () => agentStore,

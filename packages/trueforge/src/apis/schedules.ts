@@ -41,6 +41,7 @@ import type { ICompletedTurnEventStore } from '../db/completedTurnEvents';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IGoogleConnectionStore } from '../db/googleConnectionStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -116,6 +117,7 @@ export interface ScheduleTurnExecutionDeps<TTransaction> {
   eventSubscriptions: EventSubscriptionRegistry<TurnStreamingEvent>;
   logger: Logger;
   resolveModelProviderStore: (c: Context, runAsAgent?: AgentRecord) => IModelProviderStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveMcpServerStore: (c: Context, runAsAgent?: AgentRecord) => IMcpServerWithAuthStore<TTransaction>;
   resolveSandboxProviderStore: (c: Context) => ISandboxProviderStore<TTransaction>;
   /** Full store (not just `resolveTurnSkills`): a scheduled run resolves git skills exactly like a chat turn. */
@@ -305,6 +307,7 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
       eventSubscriptions: deps.eventSubscriptions,
       agentStore: deps.agentStore,
       modelProviderStore: deps.resolveModelProviderStore(c, prepared.agent),
+      modelPrivacyStore: deps.modelPrivacyStore,
       mcpServerStore: deps.resolveMcpServerStore(c, prepared.agent),
       sandboxProviderStore: deps.resolveSandboxProviderStore(c),
       skillStore: deps.resolveSkillStore(c),

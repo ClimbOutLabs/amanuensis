@@ -5,6 +5,7 @@ import {
   type TurnStreamingEvent,
 } from '@truefoundry/trueforge-core/agent-session';
 import { createLogger } from 'winston';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 
 import { TENANT_ID } from '../../../src/apis/sessions';
 import { beginTurnExecution } from '../../../src/apis/turns';
@@ -189,6 +190,7 @@ describe('beginTurnExecution tool-output screen wiring', () => {
         tokenStore,
         agentStore: new SqliteAgentStore(db),
         modelProviderStore: new SqliteModelProviderStore(db),
+        modelPrivacyStore: new ModelPrivacyStore(db),
         mcpServerStore: new McpServerWithAuthStore({
           store: new SqliteMcpServerStore(db),
           tokenStore,

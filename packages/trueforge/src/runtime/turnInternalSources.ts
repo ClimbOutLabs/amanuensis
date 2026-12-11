@@ -1,7 +1,11 @@
 import type { SessionHandle, TurnHandle, TurnInputItem } from '@truefoundry/trueforge-core/agent-session';
+import { HTTPException } from 'hono/http-exception';
 import type { Logger } from 'winston';
 
+import type { ISessionStore } from '@truefoundry/trueforge-core/agent-session/store/ISessionStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
+import type { IPersonaStore } from '../db/personaStore';
 import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
 import { createKnowledgeRelevanceJudge } from '../personaKnowledge/knowledgeRelevanceJudge';
 import type { PersonaKnowledgeHit } from '../personaKnowledge/knowledgeRetrieval';
@@ -12,6 +16,7 @@ import {
   type InternalSourceState,
 } from './internalSourceGuard';
 import type { TurnModelUsage } from './modelUsage';
+import { bindConversationPrivacyIfPrivate, classifyModelFqn, personaContextConfigured } from './privacyPolicy';
 import type { TokenFactoryBudget } from './tokenFactoryBudget';
 
 /** Internal-source facts for one turn, resolved before the turn exists. */
@@ -90,15 +95,90 @@ export async function resolveTurnInternalSources(input: {
   tokenFactoryBudget: TokenFactoryBudget;
   modelUsage: TurnModelUsage;
   logger: Logger;
+  /**
+   * Privacy gate inputs (CTX-03, OD-3). Production turn paths always pass
+   * these; when a persona is active and they are absent, the gate fails
+   * closed before the knowledge judge can transmit anything.
+   */
+  privacy?:
+    | {
+        personaStore: Pick<IPersonaStore, 'getPersona'>;
+        sessionStore: ISessionStore<SessionCustom, TurnCustom>;
+        modelPrivacyStore: IModelPrivacyStore;
+      }
+    | undefined;
+  /** Main-assistant foreground model FQN for prep-time binding when no persona is active. */
+  mainModelName?: string | undefined;
 }): Promise<TurnInternalSources> {
   const internalSourceState = createInternalSourceState();
   if (input.persona === undefined) {
+    if (input.privacy !== undefined && input.mainModelName !== undefined) {
+      await bindConversationPrivacyIfPrivate({
+        tenant_id: input.session.tenant_id,
+        session_id: input.session.session_id,
+        fqn: input.mainModelName,
+        sessionStore: input.privacy.sessionStore,
+        modelProviderStore: input.modelProviderStore,
+        modelPrivacyStore: input.privacy.modelPrivacyStore,
+      });
+    }
     return {
       internalSourceState,
       personaKnowledgeBlock: undefined,
       personaKnowledgeHits: undefined,
       libraryNearMiss: null,
     };
+  }
+  // Privacy gate + binding (CTX-03, OD-3, DR-01): bind sticky privacy at the
+  // resolution trigger even if the gate then refuses, refuse before the judge
+  // when an already-private chat's persona model is no longer private, and
+  // fail before any context is transmitted while either decision is
+  // unconfigured. This runs before the relevance judge on every surface.
+  {
+    const tenantId = input.session.tenant_id;
+    const classified =
+      input.privacy === undefined
+        ? undefined
+        : await classifyModelFqn({
+            tenant_id: tenantId,
+            fqn: input.persona.modelName,
+            modelProviderStore: input.modelProviderStore,
+            modelPrivacyStore: input.privacy.modelPrivacyStore,
+          });
+    let isPrivate = input.session.record.privacy_established;
+    if (input.privacy !== undefined && classified?.classification === 'private' && !isPrivate) {
+      await input.privacy.sessionStore.establishSessionPrivacy({
+        tenant_id: tenantId,
+        session_id: input.session.session_id,
+      });
+      isPrivate = true;
+    }
+    if (isPrivate && classified !== undefined && classified.classification !== 'private') {
+      throw new HTTPException(422, {
+        message:
+          'This chat is private, so it needs a model you marked private. Choose a private model for this persona, or start a new chat for an external model.',
+      });
+    }
+    const personaRecord =
+      input.privacy === undefined
+        ? undefined
+        : await input.privacy.personaStore.getPersona({
+            tenant_id: tenantId,
+            created_by: input.session.record.created_by_subject.subject_id,
+            id: input.persona.id,
+          });
+    if (input.privacy !== undefined && (personaRecord === undefined || !personaContextConfigured(personaRecord))) {
+      throw new HTTPException(422, {
+        message:
+          'This persona needs its context choices first. Open persona settings, review the context access card, and choose Allow or Deny for General Memory and the Learned Profile. Then try again.',
+      });
+    }
+    if (input.privacy === undefined) {
+      throw new HTTPException(422, {
+        message:
+          'This persona needs its context choices first. Open persona settings, review the context access card, and choose Allow or Deny for General Memory and the Learned Profile. Then try again.',
+      });
+    }
   }
   // History only matters for a resubmission, which carries no question of its own.
   const libraryFallback =

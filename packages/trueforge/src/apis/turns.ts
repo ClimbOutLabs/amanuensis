@@ -67,6 +67,7 @@ import type { ICompletedTurnEventStore } from '../db/completedTurnEvents';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IGoogleConnectionStore } from '../db/googleConnectionStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -148,6 +149,7 @@ import { notesFolderServiceDeps, sharedNotesFolderService } from '../runtime/not
 import { mintPeeredTurnId } from '../runtime/peeringIds';
 import type { PersonaTurnContext } from '../runtime/personaCapability';
 import type { PersonaSwitchNotice } from '../runtime/PersonaTurnResourceResolver';
+import { classifyModelFqn, dispatchEligible, PrivacyDispatchGuardLLM } from '../runtime/privacyPolicy';
 import { privateChatExpiry, sessionKeepsNothing } from '../runtime/privateChat';
 import {
   profileLearningForTurn,
@@ -159,7 +161,6 @@ import { validateSandboxFilePath } from '../runtime/sandboxFilePath';
 import type { ScheduleStoreAccess, ScheduleTurnContext } from '../runtime/scheduleCapability';
 import { scheduleAgentChoices } from '../runtime/scheduleTools';
 import {
-  applyTokenFactoryRouting,
   buildGatewayMetadata,
   buildTurnSandbox,
   gatewayMetadataHeaders,
@@ -305,6 +306,7 @@ export interface TurnsRouterDeps {
   /** Tracks in-flight turn event drains so shutdown can wait for them. */
   turnDrains: TurnDrainRegistry;
   resolveModelProviderStore: (c: Context, runAsAgent?: AgentRecord) => IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveMcpServerStore: (c: Context, runAsAgent?: AgentRecord) => IMcpServerWithAuthStore;
   resolveSkillStore: (c: Context) => ISkillStore;
   /** The starter skills a chat can add; absent, no skill tools mount. */
@@ -373,6 +375,7 @@ export type BeginTurnExecutionDeps = Pick<
 > & {
   agentStore: IAgentStore;
   modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   mcpServerStore: IMcpServerWithAuthStore;
   sandboxProviderStore: ISandboxProviderStore;
   skillStore: ISkillStore;
@@ -425,6 +428,7 @@ function createTurnResolver(deps: {
   sandboxProviderResolver: typeof resolveSandboxProvider;
   agentStore: IAgentStore;
   modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   logger: Logger;
   signal: AbortSignal;
   userRef: string;
@@ -511,6 +515,7 @@ function createTurnResolver(deps: {
     sandboxProviderResolver,
     agentStore,
     modelProviderStore,
+    modelPrivacyStore,
     logger,
     signal,
     userRef,
@@ -566,13 +571,9 @@ function createTurnResolver(deps: {
           name,
           store: modelProviderStore,
         });
-        const routed = applyTokenFactoryRouting({
-          primary: resolved.providerConfig,
-          mode: configuration.TOKEN_FACTORY_MODE,
-          apiKey: configuration.NEBIUS_API_KEY,
-          model: configuration.TOKEN_FACTORY_MODEL,
-          baseUrl: configuration.TOKEN_FACTORY_BASE_URL,
-        });
+        // Token Factory routing is retired (DEC-13): the configured model is
+        // the serving model, so privacy evaluation applies to it directly.
+        const routed = { providerConfig: resolved.providerConfig, fallbackProviderConfig: undefined };
         // Gateway metadata is only meaningful to the TrueFoundry gateway, so it is
         // never sent to Token Factory (a different external party).
         const withMetadataHeaders = (providerConfig: typeof routed.providerConfig) => ({
@@ -583,23 +584,10 @@ function createTurnResolver(deps: {
           },
         });
         const primaryIdentity = modelIdentity({ name, providerConfig: routed.providerConfig });
-        const fallbackConfig = routed.fallbackProviderConfig;
-        const fallbackIdentity =
-          fallbackConfig === undefined ? undefined : modelIdentity({ name, providerConfig: fallbackConfig });
-        // The identity is settled per call, because a call that failed over was answered by the fallback.
-        const buildClient = ({ withFailover, onFailover }: { withFailover: boolean; onFailover: () => void }) => {
-          let served = primaryIdentity;
+        // No routing fallback remains (DEC-13): the configured provider serves the call.
+        const buildClient = (_options: { withFailover: boolean; onFailover: () => void }) => {
           const client = new VercelAILLM({
             providerConfig: withMetadataHeaders(routed.providerConfig),
-            ...(withFailover && fallbackConfig !== undefined && fallbackIdentity !== undefined
-              ? {
-                  fallbackProviderConfig: withMetadataHeaders(fallbackConfig),
-                  onFallback: () => {
-                    served = fallbackIdentity;
-                    onFailover();
-                  },
-                }
-              : {}),
             logger,
             signal,
             streamTimeout: resolved.streamTimeout,
@@ -610,36 +598,60 @@ function createTurnResolver(deps: {
           return new UsageRecordingLLM({
             llm: client,
             onCall: usage => {
-              modelUsage.record({ role, identity: served, usage });
+              modelUsage.record({ role, identity: primaryIdentity, usage });
             },
           });
         };
         const tokenFactoryRoleOfModel = tokenFactoryRole({
           primaryType: routed.providerConfig.provider.type,
-          fallbackType: fallbackConfig?.provider.type,
+          fallbackType: undefined,
         });
-        const tokenFactoryConfig =
-          tokenFactoryRoleOfModel === 'primary'
-            ? routed.providerConfig
-            : tokenFactoryRoleOfModel === 'fallback'
-              ? fallbackConfig
-              : undefined;
+        const tokenFactoryConfig = tokenFactoryRoleOfModel === 'primary' ? routed.providerConfig : undefined;
         // A new turn on a Token Factory model is refused up front once today's budget is gone; the
         // metered client re-checks before every model call after that.
         if (tokenFactoryRoleOfModel === 'primary') {
           await tokenFactoryBudget.assertWithinCap();
         }
+        const innerClient =
+          tokenFactoryRoleOfModel === undefined || tokenFactoryConfig === undefined
+            ? buildClient({ withFailover: true, onFailover: () => undefined })
+            : new TokenFactoryMeteredLLM({
+                role: tokenFactoryRoleOfModel,
+                modelId: tokenFactoryConfig.model.id,
+                budget: tokenFactoryBudget,
+                logger,
+                build: buildClient,
+              });
+        // Final-send privacy check (PRIV-02/07): re-read sticky state and the
+        // actual destination immediately before each dispatch, so a
+        // reclassification between assembly and send cannot slip through.
+        const authorizeDispatch = async (): Promise<void> => {
+          const record = await sessionStore.getSession({ tenant_id, session_id: sessionId });
+          if (record === undefined) {
+            return;
+          }
+          const classified = await classifyModelFqn({
+            tenant_id,
+            fqn: name,
+            modelProviderStore,
+            modelPrivacyStore,
+          });
+          if (classified === undefined) {
+            return;
+          }
+          let isPrivate = record.privacy_established;
+          if (!isPrivate && classified.classification === 'private' && role === 'chat') {
+            await sessionStore.establishSessionPrivacy({ tenant_id, session_id: sessionId });
+            isPrivate = true;
+          }
+          if (!dispatchEligible({ conversation_private: isPrivate, classification: classified.classification })) {
+            throw new Error(
+              'This chat is private, so it needs a model you marked private. Choose a private model, or start a new chat for an external model.',
+            );
+          }
+        };
         return {
-          modelClient:
-            tokenFactoryRoleOfModel === undefined || tokenFactoryConfig === undefined
-              ? buildClient({ withFailover: true, onFailover: () => undefined })
-              : new TokenFactoryMeteredLLM({
-                  role: tokenFactoryRoleOfModel,
-                  modelId: tokenFactoryConfig.model.id,
-                  budget: tokenFactoryBudget,
-                  logger,
-                  build: buildClient,
-                }),
+          modelClient: new PrivacyDispatchGuardLLM({ llm: innerClient, authorize: authorizeDispatch }),
           defaultModelParams: resolved.defaultModelParams,
           // The per-model request limit, keyed by the configured model whatever provider ends
           // up serving it: a step on this model waits for a place before it sends.
@@ -2073,6 +2085,14 @@ async function beginAcceptedTurnExecution(
         tokenFactoryBudget: deps.tokenFactoryBudget,
         modelUsage,
         logger: deps.logger,
+        privacy: {
+          personaStore: deps.personaStore ?? {
+            getPersona: () => Promise.resolve(undefined),
+          },
+          sessionStore: deps.sessionStore,
+          modelPrivacyStore: deps.modelPrivacyStore,
+        },
+        mainModelName: session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined,
       });
       const resolver = createTurnResolver({
         mcpCatalog: deps.mcpCatalog,
@@ -2084,6 +2104,7 @@ async function beginAcceptedTurnExecution(
         sandboxProviderResolver: deps.sandboxProviderResolver ?? resolveSandboxProvider,
         agentStore: deps.agentStore,
         modelProviderStore: deps.modelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         repositoryStore: deps.repositoryStore,
         sentinelSettingsStore: deps.sentinelSettingsStore,
         sessionStore: deps.sessionStore,
@@ -2889,6 +2910,12 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       tokenFactoryBudget: deps.tokenFactoryBudget,
       modelUsage,
       logger: deps.logger,
+      privacy: {
+        personaStore: deps.personaStore,
+        sessionStore: deps.sessionStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+      },
+      mainModelName: session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined,
     });
     const turnCustom: TurnCustom = {
       persona:
@@ -3020,6 +3047,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       sandboxProviderResolver: deps.sandboxProviderResolver ?? resolveSandboxProvider,
       agentStore,
       modelProviderStore,
+      modelPrivacyStore: deps.modelPrivacyStore,
       logger: deps.logger,
       signal: abortController.signal,
       userRef,

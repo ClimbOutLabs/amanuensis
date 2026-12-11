@@ -8,6 +8,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createLogger } from 'winston';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 
 import { TENANT_ID } from '../../../src/apis/sessions';
 import { beginTurnExecution } from '../../../src/apis/turns';
@@ -150,6 +151,7 @@ describe('beginTurnExecution turn-summarization wiring', () => {
           tokenStore,
           agentStore: new SqliteAgentStore(db),
           modelProviderStore: new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           mcpServerStore: new McpServerWithAuthStore({
             store: new SqliteMcpServerStore(db),
             tokenStore,

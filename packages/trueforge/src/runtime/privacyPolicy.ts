@@ -6,6 +6,14 @@
  * establishes private inference — only a designation row whose fingerprint
  * matches the model's current destination does).
  */
+import type { ISessionStore } from '@truefoundry/trueforge-core/agent-session/store/ISessionStore';
+import type {
+  ExtendedChatCompletionChunk,
+  ILLM,
+  LLMCreateParams,
+  LLMCreateParamsStreaming,
+  RawAssistantMessageWithUsage,
+} from '@truefoundry/trueforge-core/core';
 import { createHash } from 'node:crypto';
 import {
   destinationClassFingerprint,
@@ -213,6 +221,73 @@ export async function affectedPersonasForModels<TTransaction>(input: {
 /** Stable hash binding a safeguard confirmation to the exact mutation, actors, scopes, recipients, and revisions shown. */
 export function safeguardRevision(input: unknown): string {
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
+}
+
+/**
+ * Final-send guard (DR-01/DR-03): wraps a resolved model client and runs the
+ * caller's authorization check immediately before every dispatch — after any
+ * model-slot wait and on retry. A refusal throws before anything is sent;
+ * the client is never hot-swapped to a different destination.
+ */
+export class PrivacyDispatchGuardLLM implements ILLM {
+  readonly #llm: ILLM;
+  readonly #authorize: () => Promise<void>;
+
+  constructor({ llm, authorize }: { llm: ILLM; authorize: () => Promise<void> }) {
+    this.#llm = llm;
+    this.#authorize = authorize;
+  }
+
+  async *create(
+    body: LLMCreateParamsStreaming,
+  ): AsyncGenerator<ExtendedChatCompletionChunk, RawAssistantMessageWithUsage, unknown> {
+    await this.#authorize();
+    return yield* this.#llm.create(body);
+  }
+
+  async createNonStream(body: LLMCreateParams): Promise<RawAssistantMessageWithUsage> {
+    await this.#authorize();
+    return this.#llm.createNonStream(body);
+  }
+}
+
+/**
+ * Binds sticky conversation privacy when `fqn` is designated private (OD-3).
+ * Returns the session's privacy state after the call. Missing session or
+ * model leaves state unchanged (model availability errors surface elsewhere).
+ */
+export async function bindConversationPrivacyIfPrivate<
+  TSessionCustom extends object,
+  TTurnCustom extends object,
+>(input: {
+  tenant_id: string;
+  session_id: string;
+  fqn: string;
+  sessionStore: ISessionStore<TSessionCustom, TTurnCustom>;
+  modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
+}): Promise<boolean> {
+  const record = await input.sessionStore.getSession({
+    tenant_id: input.tenant_id,
+    session_id: input.session_id,
+  });
+  if (record === undefined) {
+    return false;
+  }
+  if (record.privacy_established) {
+    return true;
+  }
+  const classified = await classifyModelFqn({
+    tenant_id: input.tenant_id,
+    fqn: input.fqn,
+    modelProviderStore: input.modelProviderStore,
+    modelPrivacyStore: input.modelPrivacyStore,
+  });
+  if (classified?.classification !== 'private') {
+    return false;
+  }
+  await input.sessionStore.establishSessionPrivacy({ tenant_id: input.tenant_id, session_id: input.session_id });
+  return true;
 }
 
 // One serialized boundary for every disclosure-affecting write (design section 2):

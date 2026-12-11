@@ -17,6 +17,7 @@ import { createSessionsRouter } from '../../../src/apis/sessions';
 import { TrueForgeAuthorizer } from '../../../src/auth/authorizer';
 import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { PostgresSessionStore } from '../../../src/db/postgres/session-store/PostgresSessionStore';
 import type { Database as PostgresDatabase } from '../../../src/db/postgres/types';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
@@ -116,6 +117,7 @@ function createApp({ store, ancillary }: { store: SessionStore; ancillary: Retur
       sentinelAuditStore: new SentinelAuditStore(ancillary),
       activeTurns: new ActiveTurnRegistry(),
       resolveModelProviderStore: () => new SqliteModelProviderStore(ancillary),
+      modelPrivacyStore: new ModelPrivacyStore(ancillary),
       resolveMcpServerStore: () => new SqliteMcpServerStore(ancillary),
       resolveSkillStore: () => new SqliteSkillStore(ancillary),
       resolveAgentStore: () => new SqliteAgentStore(ancillary),

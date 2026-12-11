@@ -42,6 +42,7 @@ import {
 import { UNNAMED_ASSISTANT } from '../runtime/chatAssistant';
 import { resolveDefaultChatModel } from '../runtime/defaultChatModel';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
+import { classifyModelFqn } from '../runtime/privacyPolicy';
 import {
   createTelegramRefusalThrottle,
   processTelegramUpdate,
@@ -237,6 +238,7 @@ async function startTelegramTurn<TTransaction>(params: {
       eventSubscriptions: deps.eventSubscriptions,
       agentStore: deps.agentStore,
       modelProviderStore: deps.resolveModelProviderStore(c, agent),
+      modelPrivacyStore: deps.modelPrivacyStore,
       mcpServerStore: deps.resolveMcpServerStore(c, agent),
       sandboxProviderStore: deps.resolveSandboxProviderStore(c),
       skillStore: deps.resolveSkillStore(c),
@@ -402,7 +404,25 @@ export function createTelegramChatControlsPort<TTransaction>(params: {
       }
       const session = await chat(connection);
       const spec = inlineSpec(session);
+      // One-way conversation privacy (PRIV-02), same rule as the app's model picker.
+      const classified = await classifyModelFqn({
+        tenant_id: connection.tenant_id,
+        fqn: name,
+        modelProviderStore: deps.resolveModelProviderStore(c),
+        modelPrivacyStore: deps.modelPrivacyStore,
+      });
+      if (session.record.privacy_established && classified?.classification !== 'private') {
+        throw new Error(
+          'This chat is private, so it cannot move to an external model. Choose a model you marked private, or start a new chat for an external model.',
+        );
+      }
       await saveSpec(session, { ...spec, model: { ...spec.model, name } });
+      if (classified?.classification === 'private' && !session.record.privacy_established) {
+        await deps.sessionStore.establishSessionPrivacy({
+          tenant_id: connection.tenant_id,
+          session_id: session.session_id,
+        });
+      }
       return modelLabel(name);
     },
     async personas(connection) {

@@ -18,6 +18,7 @@ import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { McpCatalog } from '../../../src/catalog/McpCatalog';
 import { McpServerWithAuthStore } from '../../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
@@ -197,6 +198,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => new SqliteAgentStore(db),
@@ -290,6 +292,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore: new SqliteOAuthTokenStore(db),
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, new SqliteOAuthTokenStore(db)),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => agentStore,
@@ -462,6 +465,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => modelProviderStore,
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveAgentStore: () => new SqliteAgentStore(db),
           resolveSkillStore: () => new SqliteSkillStore(db),
@@ -606,6 +610,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore: new SqliteOAuthTokenStore(db),
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, new SqliteOAuthTokenStore(db)),
           resolveAgentStore: () => agentStore,
           resolveSkillStore: () => new SqliteSkillStore(db),
@@ -717,6 +722,7 @@ describe('turns', () => {
           turnDrains,
           tokenStore,
           resolveModelProviderStore: () => modelProviderStore,
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveAgentStore: () => new SqliteAgentStore(db),
           resolveSkillStore: () => new SqliteSkillStore(db),
@@ -849,6 +855,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => modelProviderStore,
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => new SqliteAgentStore(db),
@@ -947,6 +954,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => agentStore,

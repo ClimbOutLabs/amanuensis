@@ -36,6 +36,7 @@ import configuration from '../config';
 import type { IAgentStore } from '../db/agentStore';
 import type { DeleteChatInput, IChatDeletionStore } from '../db/chatDeletionStore';
 import type { IMcpServerStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { ISandboxProviderStore } from '../db/sandboxProviderStore';
 import type { ISentinelAuditStore } from '../db/sentinelAuditStore';
@@ -55,6 +56,7 @@ import {
 } from '../routes/sessionRoutes';
 import type { ActiveTurnRegistry } from '../runtime/activeTurns';
 import { executorFromTurnId } from '../runtime/peeringIds';
+import { classifyModelFqn } from '../runtime/privacyPolicy';
 import { PRIVATE_CHAT_FLAG_CHANGE_MESSAGE, privateChatExpiry, sessionKeepsNothing } from '../runtime/privateChat';
 import { localSandboxSessionSegment, validateAgentSpec } from '../runtime/sessionResources';
 import type { TurnDrainRegistry } from '../runtime/turnDrains';
@@ -126,6 +128,7 @@ export interface SessionsRouterDeps {
   activeTurns: ActiveTurnRegistry;
   turnDrains: TurnDrainRegistry;
   resolveModelProviderStore: (c: Context) => IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveMcpServerStore: (c: Context) => IMcpServerStore;
   resolveSkillStore: ResolveSkillStore;
   resolveAgentStore: (c: Context) => IAgentStore;
@@ -639,6 +642,28 @@ export function createSessionsRouter(deps: SessionsRouterDeps) {
         searchProviderPresetNames: deps.mcpCatalog?.searchProviderPresetNames(),
       });
     }
+    // One-way conversation privacy (PRIV-02): a private chat refuses an
+    // external model selection; selecting a designated private model binds.
+    const newModelClassification =
+      body.agent === undefined
+        ? undefined
+        : await classifyModelFqn({
+            tenant_id: requestContext.tenant_id,
+            fqn: body.agent.spec.model.name,
+            modelProviderStore: deps.resolveModelProviderStore(c),
+            modelPrivacyStore: deps.modelPrivacyStore,
+          });
+    if (existing.privacy_established && newModelClassification?.classification !== 'private') {
+      return c.json(
+        {
+          error: {
+            message:
+              'This chat is private, so it cannot move to an external model. Choose a model you marked private, or start a new chat for an external model.',
+          },
+        },
+        422,
+      );
+    }
     try {
       await deps.sessionStore.updateSession({
         tenant_id: requestContext.tenant_id,
@@ -655,6 +680,12 @@ export function createSessionsRouter(deps: SessionsRouterDeps) {
         return c.json({ error: { message: error.message } }, 422);
       }
       throw error;
+    }
+    if (newModelClassification?.classification === 'private' && !existing.privacy_established) {
+      await deps.sessionStore.establishSessionPrivacy({
+        tenant_id: requestContext.tenant_id,
+        session_id: sessionId,
+      });
     }
     const record = await deps.sessionStore.getSession({
       tenant_id: requestContext.tenant_id,

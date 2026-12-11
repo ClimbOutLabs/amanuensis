@@ -16,6 +16,7 @@ import { createSessionsRouter, TENANT_ID } from '../../../src/apis/sessions';
 import { TrueForgeAuthorizer } from '../../../src/auth/authorizer';
 import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { SqliteChatDeletionStore } from '../../../src/db/sqlite/chat-deletion-store/SqliteChatDeletionStore';
@@ -95,6 +96,7 @@ describe('bug-report HTTP endpoint', () => {
         sentinelAuditStore: new SentinelAuditStore(db),
         activeTurns: new ActiveTurnRegistry(),
         resolveModelProviderStore: () => modelProviderStore,
+        modelPrivacyStore: new ModelPrivacyStore(db),
         resolveMcpServerStore: () => mcpServerStore,
         resolveSkillStore: () => skillStore,
         resolveAgentStore: () => agentStore,
