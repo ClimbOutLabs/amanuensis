@@ -134,6 +134,10 @@ export interface PersonaContext {
   persona_name: string;
   model_name: string;
   injected_context: string;
+  /** CTX-02 snapshot at turn start: whether General Memory access is granted. Absent on legacy snapshots: treat as not granted. */
+  general_memory_granted?: boolean | undefined;
+  /** CTX-02 snapshot at turn start: whether Learned Profile access is granted. Absent on legacy snapshots: treat as not granted. */
+  learned_profile_granted?: boolean | undefined;
 }
 
 /**
@@ -434,5 +438,7 @@ export function buildPersonaContext(persona: Persona): PersonaContext {
     persona_name: display_name,
     model_name: persona.model_name,
     injected_context,
+    general_memory_granted: persona.context_authorization.general_memory.status === 'granted',
+    learned_profile_granted: persona.context_authorization.learned_profile.status === 'granted',
   };
 }

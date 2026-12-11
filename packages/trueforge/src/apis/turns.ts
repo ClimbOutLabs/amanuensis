@@ -149,7 +149,12 @@ import { notesFolderServiceDeps, sharedNotesFolderService } from '../runtime/not
 import { mintPeeredTurnId } from '../runtime/peeringIds';
 import type { PersonaTurnContext } from '../runtime/personaCapability';
 import type { PersonaSwitchNotice } from '../runtime/PersonaTurnResourceResolver';
-import { classifyModelFqn, dispatchEligible, PrivacyDispatchGuardLLM } from '../runtime/privacyPolicy';
+import {
+  classifyModelFqn,
+  dispatchEligible,
+  memoryReadPlanForActor,
+  PrivacyDispatchGuardLLM,
+} from '../runtime/privacyPolicy';
 import { privateChatExpiry, sessionKeepsNothing } from '../runtime/privateChat';
 import {
   profileLearningForTurn,
@@ -2208,6 +2213,7 @@ async function beginAcceptedTurnExecution(
           timeZone: deps.clientTimezone,
           memorySummarize,
           personaModelName: deps.personaContext?.model_name,
+          personaActive: deps.personaContext !== undefined,
           agentStore: deps.agentStore,
           globalSettingsStore: deps.globalSettingsStore,
           modelProviderStore: deps.modelProviderStore,
@@ -2931,10 +2937,19 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       library_near_miss: internalSources.libraryNearMiss,
     };
 
-    const vaultScope =
-      persona?.kind === 'persona'
-        ? { personaName: persona.persona.display_name, personaId: persona.persona.id }
-        : undefined;
+    const memoryReadPlan = await memoryReadPlanForActor({
+      tenant_id: requestContext.tenant_id,
+      persona: persona?.kind === 'persona' ? persona.persona : undefined,
+      foregroundFqn:
+        persona?.kind === 'persona'
+          ? persona.persona.model_name
+          : session.record.agent.type === 'inline'
+            ? session.record.agent.spec.model.name
+            : undefined,
+      modelProviderStore,
+      modelPrivacyStore: deps.modelPrivacyStore,
+    });
+    const vaultScope = memoryReadPlan.vaultScope;
     // The previous turn's retain lives in the vault that turn ran under. Verifying or recovering
     // it through another vault's client would copy that exchange across vaults, so only a turn
     // in the same vault hands its id to memory.
@@ -2945,6 +2960,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       markdownDir: configuration.MEMORY_MARKDOWN_DIR,
       namespace: requestContext.tenant_id,
       vaultScope,
+      includeRaw: memoryReadPlan.includeRaw,
       // Meaning-based recall: the subsystem singleton loads the model once per
       // process and degrades to keyword-only until it is ready, so a missing or
       // slow model download never fails or slows the turn.
@@ -2996,6 +3012,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       timeZone,
       memorySummarize,
       personaModelName: persona?.kind === 'persona' ? persona.persona.model_name : undefined,
+      personaActive: persona?.kind === 'persona',
       agentStore,
       globalSettingsStore: deps.globalSettingsStore,
       modelProviderStore,

@@ -90,6 +90,7 @@ import type { DeliveryService } from '../runtime/delivery/deliveryService';
 import type { EventSubscriptionRegistry } from '../runtime/event-subscription';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
 import type { ReminderReach } from '../runtime/noticing/reminderReach';
+import { memoryReadPlanForActor } from '../runtime/privacyPolicy';
 import { deliverReminder } from '../runtime/reminderDelivery';
 import { scheduleToolsOf, specWithTools } from '../runtime/scheduleTools';
 import { resolveSandboxProvider, validateAgentSpec } from '../runtime/sessionResources';
@@ -263,13 +264,18 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
   });
   // Memory wiring mirrors the chat route: without a client the turn retains nothing, so
   // a scheduled agent's turns are never summarized and never reach the Memories page.
+  const memoryReadPlan = await memoryReadPlanForActor({
+    tenant_id: item.schedule.tenant_id,
+    persona: prepared.persona,
+    foregroundFqn: prepared.persona?.model_name ?? prepared.agent.manifest.model.name,
+    modelProviderStore: deps.resolveModelProviderStore(c, prepared.agent),
+    modelPrivacyStore: deps.modelPrivacyStore,
+  });
   const memoryClient = createMemoryClient({
     markdownDir: configuration.MEMORY_MARKDOWN_DIR,
     namespace: item.schedule.tenant_id,
-    vaultScope:
-      prepared.persona === undefined
-        ? undefined
-        : { personaName: prepared.persona.display_name, personaId: prepared.persona.id },
+    vaultScope: memoryReadPlan.vaultScope,
+    includeRaw: memoryReadPlan.includeRaw,
     // Same meaning-based recall wiring as the chat route: one subsystem singleton per
     // vault, degrading to keyword-only until the model is ready.
     embeddings: configuration.MEMORY_EMBEDDINGS_ENABLED

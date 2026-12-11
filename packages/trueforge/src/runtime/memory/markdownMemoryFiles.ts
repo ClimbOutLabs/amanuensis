@@ -1329,6 +1329,12 @@ export interface VaultScope {
   personaName: string;
   /** Persona id; sharing grants may be keyed by either the id or the name. */
   personaId: string;
+  /**
+   * CTX-01: the shared vault (General Memory) is in the read set only when the
+   * persona holds a granted General Memory decision. Absent means not granted
+   * (fail closed); the main assistant (no scope) always reads its own vault.
+   */
+  generalMemoryGranted?: boolean | undefined;
 }
 
 /** The one vault a scope writes into: its persona vault, else the shared vault. */
@@ -1350,7 +1356,12 @@ export async function vaultReadNamespaces(options: {
   scope: VaultScope | undefined;
 }): Promise<string[]> {
   const { baseDir, tenantNamespace, scope } = options;
-  const namespaces = [vaultWriteNamespace({ tenantNamespace, scope }), tenantNamespace];
+  // CTX-01: personas reach the shared vault (General Memory) only by granted
+  // decision; main-assistant scope (undefined) always reads its own vault.
+  const namespaces = [
+    vaultWriteNamespace({ tenantNamespace, scope }),
+    ...(scope === undefined || scope.generalMemoryGranted === true ? [tenantNamespace] : []),
+  ];
   const { shares } = await readVaultSharing({ baseDir, tenantNamespace });
   // With no agent answering, the main assistant's grants apply.
   const keys = scope === undefined ? [MAIN_ASSISTANT_SHARING_KEY] : [scope.personaName, scope.personaId];

@@ -143,7 +143,11 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
     // caller-supplied flag — decides this once per turn, so a thin persona
     // definition can never lose to the deployment identity through a forgotten
     // or mis-set option.
-    super(deps, profile, { speaker: persona === undefined ? 'default_assistant' : 'persona' });
+    super(deps, profile, {
+      speaker: persona === undefined ? 'default_assistant' : 'persona',
+      // LP-03: a persona receives the Learned Profile only by explicit grant.
+      includeLearnedProfile: persona === undefined ? true : persona.learned_profile_granted === true,
+    });
     this.#persona = persona;
     this.#personaKnowledgeBlock = personaKnowledgeBlock;
     this.sanitizeAssistantTextForContext = text =>

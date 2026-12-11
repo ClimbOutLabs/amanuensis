@@ -24,6 +24,7 @@ import type { IModelProviderStore, ModelProviderRecord } from '../db/modelProvid
 import type { IPersonaStore } from '../db/personaStore';
 import type { Persona } from '../personas/persona';
 import type { ConfiguredModel } from '../schemas/modelProvider';
+import type { VaultScope } from './memory/markdownMemoryFiles';
 
 export { destinationClassFingerprint, modelDestinationFingerprint };
 
@@ -150,6 +151,41 @@ export async function reconcileDesignations(input: {
     });
   }
   return stale.map(row => ({ provider_name: row.provider_name, model_id: row.model_id }));
+}
+
+/**
+ * The memory read plan for one turn actor (CTX-01, OD-5): persona scope with
+ * its General Memory grant state, and raw eligibility from the foreground
+ * recipient's designation. Main-assistant actors get no scope (their vault)
+ * and raw only when their foreground model is designated private.
+ */
+export async function memoryReadPlanForActor(input: {
+  tenant_id: string;
+  persona: Persona | undefined;
+  foregroundFqn: string | undefined;
+  modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
+}): Promise<{ vaultScope: VaultScope | undefined; includeRaw: boolean }> {
+  const classified =
+    input.foregroundFqn === undefined
+      ? undefined
+      : await classifyModelFqn({
+          tenant_id: input.tenant_id,
+          fqn: input.foregroundFqn,
+          modelProviderStore: input.modelProviderStore,
+          modelPrivacyStore: input.modelPrivacyStore,
+        });
+  return {
+    vaultScope:
+      input.persona === undefined
+        ? undefined
+        : {
+            personaName: input.persona.display_name,
+            personaId: input.persona.id,
+            generalMemoryGranted: input.persona.context_authorization.general_memory.status === 'granted',
+          },
+    includeRaw: classified?.classification === 'private',
+  };
 }
 
 /** Both CTX-02 decisions recorded (granted or denied); unconfigured blocks persona inference (CTX-03). */

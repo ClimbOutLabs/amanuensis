@@ -42,7 +42,7 @@ import {
 import { UNNAMED_ASSISTANT } from '../runtime/chatAssistant';
 import { resolveDefaultChatModel } from '../runtime/defaultChatModel';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
-import { classifyModelFqn } from '../runtime/privacyPolicy';
+import { classifyModelFqn, memoryReadPlanForActor } from '../runtime/privacyPolicy';
 import {
   createTelegramRefusalThrottle,
   processTelegramUpdate,
@@ -207,13 +207,20 @@ async function startTelegramTurn<TTransaction>(params: {
       ? await deps.agentStore.getAgent({ tenant_id, id: session.record.agent.id })
       : undefined;
   // Memory wiring mirrors the chat route: without a client the turn retains nothing.
+  const memoryReadPlan = await memoryReadPlanForActor({
+    tenant_id,
+    persona: answeringPersona,
+    foregroundFqn:
+      answeringPersona?.model_name ??
+      (session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined),
+    modelProviderStore: deps.resolveModelProviderStore(c, agent),
+    modelPrivacyStore: deps.modelPrivacyStore,
+  });
   const memoryClient = createMemoryClient({
     markdownDir: configuration.MEMORY_MARKDOWN_DIR,
     namespace: tenant_id,
-    vaultScope:
-      answeringPersona === undefined
-        ? undefined
-        : { personaName: answeringPersona.display_name, personaId: answeringPersona.id },
+    vaultScope: memoryReadPlan.vaultScope,
+    includeRaw: memoryReadPlan.includeRaw,
     embeddings: configuration.MEMORY_EMBEDDINGS_ENABLED
       ? {
           modelDir: configuration.MEMORY_EMBEDDINGS_MODEL_DIR,

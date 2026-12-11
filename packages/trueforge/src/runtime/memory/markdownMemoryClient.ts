@@ -113,6 +113,8 @@ export interface MarkdownMemoryClientConfig {
    * With a persona: its own vault, the shared vault, and vaults shared with it.
    */
   vaultScope?: VaultScope | undefined;
+  /** OD-5: include raw retained exchanges in recall. Absent/false keeps them back. */
+  includeRaw?: boolean | undefined;
   /**
    * Meaning-based recall. When omitted, recall is keyword-only. Subsystems are
    * process-wide singletons shared across client instances (see `getEmbeddingSubsystem`).
@@ -205,6 +207,7 @@ export class MarkdownMemoryClient implements MemoryClient {
   private readonly baseDir: string;
   private readonly namespace: string;
   private readonly vaultScope: VaultScope | undefined;
+  readonly includeRaw: boolean;
   /** The one vault `retain` appends to; also owns this client's retain operation ids. */
   private readonly writeNamespace: string;
   private readonly embeddings: EmbeddingSubsystemResolver | undefined;
@@ -213,6 +216,7 @@ export class MarkdownMemoryClient implements MemoryClient {
     this.baseDir = input.baseDir;
     this.namespace = sanitizeNamespace(input.namespace);
     this.vaultScope = input.vaultScope;
+    this.includeRaw = input.includeRaw === true;
     this.writeNamespace = sanitizeNamespace(
       vaultWriteNamespace({ tenantNamespace: this.namespace, scope: input.vaultScope }),
     );

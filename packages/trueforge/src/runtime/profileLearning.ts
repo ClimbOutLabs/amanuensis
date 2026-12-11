@@ -333,6 +333,8 @@ export async function profileLearningForTurn(params: {
   /** The turn's own fact call settings; undefined when no fact call runs, so the model is looked up here. */
   memorySummarize: SummarizeTurnContext | undefined;
   personaModelName: string | undefined;
+  /** LP-02: a persona turn never contributes, including delayed drain processing judged by this turn-start actor. */
+  personaActive?: boolean | undefined;
   agentStore: IAgentStore;
   globalSettingsStore: IGlobalSettingsStore;
   modelProviderStore: IModelProviderStore;
@@ -341,7 +343,7 @@ export async function profileLearningForTurn(params: {
   logger: Logger;
 }): Promise<ProfileLearningDrainMember | undefined> {
   const { profile } = params;
-  if (profile?.learning_enabled !== true) {
+  if (profile?.learning_enabled !== true || params.personaActive === true) {
     return undefined;
   }
   try {

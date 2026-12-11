@@ -34,17 +34,19 @@ export function personalizationCapabilitiesForTurn(input: {
 export class PersonalizationTurnResourceResolver extends TurnResourceResolver<TurnCustom> {
   readonly #profile: PersonalizationProfile | undefined;
   readonly #speaker: PersonalizationSpeaker;
+  readonly #includeLearnedProfile: boolean;
   #context: PersonalizationContext | undefined;
   #contextRendered = false;
 
   constructor(
     deps: ConstructorParameters<typeof TurnResourceResolver<TurnCustom>>[0],
     profile: PersonalizationProfile | undefined,
-    options: { speaker: PersonalizationSpeaker },
+    options: { speaker: PersonalizationSpeaker; includeLearnedProfile?: boolean | undefined },
   ) {
     super(deps);
     this.#profile = profile;
     this.#speaker = options.speaker;
+    this.#includeLearnedProfile = options.includeLearnedProfile ?? true;
   }
 
   /**
@@ -58,7 +60,10 @@ export class PersonalizationTurnResourceResolver extends TurnResourceResolver<Tu
       this.#context =
         this.#profile === undefined
           ? undefined
-          : buildPersonalizationContext(this.#profile, { speaker: this.#speaker });
+          : buildPersonalizationContext(this.#profile, {
+              speaker: this.#speaker,
+              includeLearnedProfile: this.#includeLearnedProfile,
+            });
     }
     return this.#context;
   }

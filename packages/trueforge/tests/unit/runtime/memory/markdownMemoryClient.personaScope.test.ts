@@ -13,9 +13,9 @@ import { writeVaultSharing, type VaultScope } from '../../../../src/runtime/memo
 
 const TENANT = 'tenant-1';
 const TIMEOUT_MS = 5000;
-const ALPHA: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id' };
-const BETA: VaultScope = { personaName: 'Beta', personaId: 'persona-beta-id' };
-const GAMMA: VaultScope = { personaName: 'Gamma', personaId: 'persona-gamma-id' };
+const ALPHA: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id', generalMemoryGranted: true };
+const BETA: VaultScope = { personaName: 'Beta', personaId: 'persona-beta-id', generalMemoryGranted: true };
+const GAMMA: VaultScope = { personaName: 'Gamma', personaId: 'persona-gamma-id', generalMemoryGranted: true };
 
 let baseDir = '';
 let operationCounter = 0;
@@ -152,6 +152,14 @@ describe('MarkdownMemoryClient persona vault scope', () => {
       for (const scope of [ALPHA, BETA, undefined]) {
         expect(mentions(await recall(clientFor(scope), 'recycles Thursdays'), 'recycles on Thursdays')).toBe(true);
       }
+    });
+
+    it('is not readable by a persona without a General Memory grant (CTX-01)', async () => {
+      await retain(clientFor(undefined), 'The household recycles on Thursdays');
+      const ungranted: VaultScope = { personaName: 'Ungranted', personaId: 'persona-ungranted-id' };
+
+      expect(await recall(clientFor(ungranted), 'recycles Thursdays')).toEqual([]);
+      expect(mentions(await recall(clientFor(ALPHA), 'recycles Thursdays'), 'recycles on Thursdays')).toBe(true);
     });
 
     it('is not written to by a persona retain', async () => {
@@ -346,8 +354,8 @@ describe('MarkdownMemoryClient persona vault scope', () => {
       ['Ana_Lou', 'Ana Lou'],
       ['名前一', '名前二'],
     ])('keeps %s and %s in separate vaults', async (first, second) => {
-      const one: VaultScope = { personaName: first, personaId: 'persona-one-id' };
-      const two: VaultScope = { personaName: second, personaId: 'persona-two-id' };
+      const one: VaultScope = { personaName: first, personaId: 'persona-one-id', generalMemoryGranted: true };
+      const two: VaultScope = { personaName: second, personaId: 'persona-two-id', generalMemoryGranted: true };
       await retain(clientFor(one), 'The first persona keeps quince jam in the pantry');
 
       expect(mentions(await recall(clientFor(one), 'quince jam'), 'quince')).toBe(true);

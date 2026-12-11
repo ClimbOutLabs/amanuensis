@@ -18,6 +18,11 @@ export function createMemoryClient(input: {
   namespace: string;
   /** The persona vault to write and recall from; omitted means the shared vault. */
   vaultScope?: VaultScope | undefined;
+  /**
+   * OD-5: raw retained exchanges flow only to a designated-private foreground
+   * recipient. Absent means false (fail closed).
+   */
+  includeRaw?: boolean | undefined;
   /** Present → meaning-based recall is on. */
   embeddings?: EmbeddingClientOptions | undefined;
 }): MemoryClient {
@@ -26,6 +31,7 @@ export function createMemoryClient(input: {
     baseDir: input.markdownDir,
     namespace: input.namespace,
     vaultScope: input.vaultScope,
+    includeRaw: input.includeRaw,
     // One subsystem per vault: each namespace keeps its own embedding store.
     embeddings:
       embeddingOptions === undefined
