@@ -160,13 +160,21 @@ main-assistant scope or `generalMemoryGranted`; granted namespaces from
 `.vault-sharing.json` unchanged. This replaces unconditional shared access
 for personas (CTX-01).
 
-Raw tagging (OD-5): retain writes carry a hidden trailer
-`<!-- raw_exchange: true -->` (session/document marker pattern:
-format, parse in `splitEntryTrailers`, escape in `escapeEntryStructure`,
-re-emit in `withOriginalHiddenMarkers`) set only by the summaries-off
-branches (verbatim person item and full reply notes). Legacy detection:
-person items starting `User: ` are raw. Legacy reply notes are treated as
-summaries (documented residual, see Owner fork 2).
+Raw tagging (OD-5, owner fork 2 resolution 2026-12-11 — middle path,
+fail closed where classification is uncertain): every new retain write
+carries a hidden kind trailer `<!-- memory_kind: raw -->` or
+`<!-- memory_kind: summary -->` (session/document marker pattern: format,
+parse in `splitEntryTrailers`, escape in `escapeEntryStructure`, re-emit
+in `withOriginalHiddenMarkers`; edits preserve the trailer). Classification
+of an entry for recall:
+
+- explicit kind trailer → that kind;
+- no trailer + note marker present (legacy reply/note entries) → ambiguous:
+  withheld from every non-private recipient, allowed for private recipients
+  within scope (authorized private access preserved);
+- no trailer + body starts `User: ` → raw;
+- no trailer otherwise (legacy person summaries, curated/imported text) →
+  summary, remains shareable.
 
 Recall filtering: when `includeRaw` is false, raw entries are dropped at
 scan time in `MarkdownMemoryClient.recall`/`loadPages` — before ranking and
@@ -289,12 +297,29 @@ them), UI vitest files touched, `openapi:write` + SDK regen attempt,
 script, never hand-edited; if fern regen is unavailable in this environment,
 that gap is recorded in verification.md, not hidden.
 
+## Owner design decisions 2026-12-11
+
+- Fork 1 (DEC-13): remove Token Factory routing application from the turn
+  path in this change; provider, metering, and config remain for separate
+  removal.
+- Fork 2 (OD-5 legacy): middle path, fail closed where uncertain — see
+  section 6 classification. Existing data is preserved; private access to
+  ambiguous legacy notes is preserved; external recipients never receive
+  ambiguous legacy entries.
+- Fork 3 (CTX-04 mid-turn): memory per-iteration revalidation now; LP
+  per-iteration attempt via prefetched state, with a documented deviation
+  and follow-up task if the instruction-builder architecture blocks it.
+
 ## 14. Risks and residuals
 
 - Mid-turn LP instruction revalidation may be architecturally blocked
-  (Owner fork 3).
-- Legacy verbatim reply notes are indistinguishable from summarized notes
-  (Owner fork 2 residual under the recommended option).
+  (Owner fork 3); if so, LP revocation is next-turn-effective within an
+  already-built thread and `verification.md` records the deviation from
+  CTX-04's strictest reading — full compliance is not claimed.
+- Legacy reply/note entries are indistinguishable between verbatim and
+  selected-sentence notes; under fork 2 they are withheld from non-private
+  recipients (fail closed), which hides some legacy summarized notes from
+  external recipients. New tagged notes are unaffected.
 - `llm()` eligibility is evaluated once per (role, model) per turn at thread
   build; a destination change mid-turn takes effect next turn. Documented,
   not hidden.
