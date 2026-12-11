@@ -385,6 +385,7 @@ export async function startApprovalTestServer(options?: {
       ? startNightlyMemoryJob({
           personaStore: new SqlitePersonaStore(database),
           modelProviderStore: new SqliteModelProviderStore(database),
+          modelPrivacyStore: new ModelPrivacyStore(database),
           globalSettingsStore: new SqliteGlobalSettingsStore(database),
           tokenFactoryBudget: uncappedTokenFactoryBudget,
           logger: createLogger({ silent: true }),

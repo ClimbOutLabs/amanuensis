@@ -37,7 +37,8 @@ describe('the model that answers on a call', () => {
   });
 
   it('answers once per reply on the model a new chat starts on, briefly, in time, and with no tools', async () => {
-    jest.mocked(resolveDefaultChatModel).mockResolvedValueOnce('provider/model');
+    // Creation checks a model exists; each reply re-resolves the default model.
+    jest.mocked(resolveDefaultChatModel).mockResolvedValue('provider/model');
     jest.mocked(askModelOnce).mockResolvedValueOnce('Your pickup is at three.');
     const ask = await answerer();
     const signal = new AbortController().signal;

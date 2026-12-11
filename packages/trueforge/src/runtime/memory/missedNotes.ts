@@ -52,6 +52,7 @@ export async function sortMissedNotes({
   similarPages,
   countFailedNight,
   identity,
+  includeRaw,
 }: {
   mode: PageSortMode;
   baseDir: string;
@@ -64,6 +65,8 @@ export async function sortMissedNotes({
   countFailedNight: boolean;
   /** The vault owner's and the assistant's names, when the caller knows them. */
   identity?: { personName?: string | undefined; assistantName?: string | undefined } | undefined;
+  /** OD-5: raw/unknown entries reach the sorter only for a designated-private model. */
+  includeRaw?: boolean | undefined;
 }): Promise<MissedNotesResult> {
   const result: MissedNotesResult = { asked: 0, sorted: 0, reasons: [] };
   if (mode === 'off') {
@@ -81,6 +84,7 @@ export async function sortMissedNotes({
   const reported = mode === 'report' ? await readReportedNoteIds(vaultDir) : new Set<string>();
   const { note_tries: tries } = await readNightlyState(vaultDir);
   const missed = entries
+    .filter(entry => includeRaw === true || entry.kind === 'summary')
     .filter(entry => {
       const day = NOTE_FILE_DAY.exec(entry.file)?.[1];
       return (

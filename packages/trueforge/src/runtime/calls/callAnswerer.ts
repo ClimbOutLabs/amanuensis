@@ -30,12 +30,16 @@ export async function createCallAnswerer({
   tokenFactoryBudget: TokenFactoryBudget;
   logger: Logger;
 }): Promise<CallAsk | undefined> {
-  const modelName = await resolveDefaultChatModel({ tenantId, modelProviderStore, globalSettingsStore, logger });
-  if (modelName === undefined) {
+  if ((await resolveDefaultChatModel({ tenantId, modelProviderStore, globalSettingsStore, logger })) === undefined) {
     return undefined;
   }
-  return ({ messages, signal }) =>
-    askModelOnce({
+  // Re-resolve per reply: a default-model change mid-call applies to the next reply.
+  return async ({ messages, signal }) => {
+    const modelName = await resolveDefaultChatModel({ tenantId, modelProviderStore, globalSettingsStore, logger });
+    if (modelName === undefined) {
+      throw new Error('No model is configured yet.');
+    }
+    return askModelOnce({
       tenantId,
       modelName,
       modelProviderStore,
@@ -48,4 +52,5 @@ export async function createCallAnswerer({
       timeoutMs: CALL_REPLY_TIMEOUT_MS,
       signal,
     });
+  };
 }

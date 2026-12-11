@@ -156,6 +156,8 @@ export interface SummarizeTurnContext {
    * rung model may process this (possibly private) turn's exchange right now.
    */
   authorizeSummaryDispatch?: ((modelFqn: string) => Promise<boolean>) | undefined;
+  /** Nightly tidy only: whether raw entries may be shown to the chosen sorter model (OD-5). */
+  includeRaw?: boolean | undefined;
 }
 
 /** A line as compared for the profile guard: case, surrounding space, and a leading bullet do not count. */

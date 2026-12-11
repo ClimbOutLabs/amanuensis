@@ -164,6 +164,7 @@ export async function runNightlyForVault({
           askModel: sortModel,
           similarPages: deps.similarPagesFor(vault),
           // A run the person asked for can be repeated at once, so it is not a night a note failed on.
+          includeRaw: summarize?.includeRaw === true,
           countFailedNight: !onRequest,
           identity: { personName: summarize?.personName, assistantName: summarize?.assistantName },
         }),

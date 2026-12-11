@@ -168,6 +168,7 @@ import { CHAT_IMAGE_RETENTION_DAYS } from './runtime/chatImages/limits';
 import { createImageReencoder } from './runtime/chatImages/reencodeInSandbox';
 import { ChatSearchIndexer } from './runtime/chatSearchIndexing';
 import { recoverAbandonedCommandExecutions } from './runtime/commandExecutionRecovery';
+import { resolveDefaultChatModel } from './runtime/defaultChatModel';
 import { designateTavilyAtBoot, seedDefaultSearchProviderAtBoot } from './runtime/defaultSearchProvider';
 import { createDeliveryService, type DeliveryService } from './runtime/delivery/deliveryService';
 import { createTelegramSender } from './runtime/delivery/telegramSender';
@@ -193,6 +194,7 @@ import { createReminderReach } from './runtime/noticing/reminderReach';
 import { createSidecarNoticingSources } from './runtime/noticing/sidecarSources';
 import { createOutboundSecretSource } from './runtime/outboundSecrets';
 import { seedOwnerNameAtBoot } from './runtime/ownerName';
+import { classifyModelFqn } from './runtime/privacyPolicy';
 import { createSentinelServices } from './runtime/sentinelServices';
 import { getSharedRunCodeService } from './runtime/sessionResources';
 import { createTelegramSendQueue } from './runtime/telegram/telegramSendQueue';
@@ -1002,6 +1004,25 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     },
     chats: createCallChats({
       sessionStore,
+      classifyCallModel: async owner => {
+        const modelProviderStore = persistence.resolveModelProviderStore(ownerContext(owner));
+        const fqn = await resolveDefaultChatModel({
+          tenantId: owner.tenant_id,
+          modelProviderStore,
+          globalSettingsStore,
+          logger,
+        });
+        if (fqn === undefined) {
+          return undefined;
+        }
+        const classified = await classifyModelFqn({
+          tenant_id: owner.tenant_id,
+          fqn,
+          modelProviderStore,
+          modelPrivacyStore: persistence.modelPrivacyStore,
+        });
+        return classified?.classification;
+      },
       sessions: () => {
         if (callDeps.sessions === undefined) {
           throw new Error('Chats are not ready yet.');
@@ -1218,6 +1239,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
   const nightlyMemoryJob = startNightlyMemoryJob({
     personaStore,
     modelProviderStore,
+    modelPrivacyStore,
     globalSettingsStore,
     tokenFactoryBudget,
     logger,
