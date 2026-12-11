@@ -9,6 +9,7 @@ import {
   GetSessionPersonaResponseSchema,
   ListPersonaActivationsResponseSchema,
   ListPersonasResponseSchema,
+  PersonaDisclosureExamplesQuerySchema,
   PersonaIdParamsSchema,
   SetSessionPersonaRequestSchema,
   UpdatePersonaContextAuthorizationRequestSchema,
@@ -150,7 +151,7 @@ export const getPersonaDisclosureExamplesRoute = createRoute({
     'Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).',
   'x-fern-sdk-group-name': ['personas'],
   'x-fern-sdk-method-name': 'get_disclosure_examples',
-  request: { params: PersonaIdParamsSchema },
+  request: { params: PersonaIdParamsSchema, query: PersonaDisclosureExamplesQuerySchema },
   responses: {
     200: {
       content: { 'application/json': { schema: GetPersonaDisclosureExamplesResponseSchema } },

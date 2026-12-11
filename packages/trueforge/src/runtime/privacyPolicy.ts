@@ -25,7 +25,7 @@ import type { IModelProviderStore, ModelProviderRecord } from '../db/modelProvid
 import type { IPersonaStore } from '../db/personaStore';
 import type { Persona } from '../personas/persona';
 import type { ConfiguredModel } from '../schemas/modelProvider';
-import type { VaultScope } from './memory/markdownMemoryFiles';
+import { readVaultSharing, sanitizeNamespace, writeVaultSharing, type VaultScope } from './memory/markdownMemoryFiles';
 
 export { destinationClassFingerprint, modelDestinationFingerprint };
 
@@ -183,6 +183,8 @@ export async function memoryReadPlanForActor(input: {
   foregroundFqn: string | undefined;
   modelProviderStore: IModelProviderStore;
   modelPrivacyStore: IModelPrivacyStore;
+  /** When supplied, per-namespace grant fingerprints are read and checked against the foreground destination. */
+  memoryDir?: string | undefined;
 }): Promise<{ vaultScope: VaultScope | undefined; includeRaw: boolean }> {
   const classified =
     input.foregroundFqn === undefined
@@ -193,6 +195,23 @@ export async function memoryReadPlanForActor(input: {
           modelProviderStore: input.modelProviderStore,
           modelPrivacyStore: input.modelPrivacyStore,
         });
+  let grantValidity: Record<string, boolean> | undefined;
+  if (input.persona !== undefined && input.memoryDir !== undefined) {
+    const sharing = await readVaultSharing({
+      baseDir: input.memoryDir,
+      tenantNamespace: sanitizeNamespace(input.tenant_id),
+    });
+    const stamps = {
+      ...(sharing.grant_fingerprints?.[input.persona.display_name] ?? {}),
+      ...(sharing.grant_fingerprints?.[input.persona.id] ?? {}),
+    };
+    grantValidity = Object.fromEntries(
+      Object.entries(stamps).map(([namespace, fingerprint]) => [
+        namespace,
+        classified !== undefined && fingerprint === classified.class_fingerprint,
+      ]),
+    );
+  }
   return {
     vaultScope:
       input.persona === undefined
@@ -201,9 +220,73 @@ export async function memoryReadPlanForActor(input: {
             personaName: input.persona.display_name,
             personaId: input.persona.id,
             generalMemoryGranted: input.persona.context_authorization.general_memory.status === 'granted',
+            grantValidity,
           },
     includeRaw: classified?.classification === 'private',
   };
+}
+
+/**
+ * Stamps legacy (v1, unstamped) vault grants with their grantees' current
+ * destination fingerprints at boot (DR-02): unchanged grants keep working,
+ * later destination changes invalidate them like any stamped grant.
+ * Never throws to the caller — the boot site logs and continues.
+ */
+export async function stampLegacyVaultGrants(input: {
+  tenant_id: string;
+  baseDir: string;
+  personaStore: IPersonaStore;
+  modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
+}): Promise<void> {
+  const tenantNamespace = sanitizeNamespace(input.tenant_id);
+  const sharing = await readVaultSharing({ baseDir: input.baseDir, tenantNamespace });
+  const stamps: Record<string, Record<string, string>> = structuredClone(sharing.grant_fingerprints ?? {});
+  const owners = await input.personaStore.listPersonaOwners({ tenant_id: input.tenant_id });
+  const personas: Persona[] = [];
+  for (const created_by of owners) {
+    personas.push(...(await input.personaStore.listPersonas({ tenant_id: input.tenant_id, created_by })));
+  }
+  const byKey = new Map<string, Persona>();
+  for (const persona of personas) {
+    byKey.set(persona.id, persona);
+    byKey.set(persona.display_name, persona);
+  }
+  let stampedAny = false;
+  for (const [key, namespaces] of Object.entries(sharing.shares)) {
+    const persona = byKey.get(key);
+    if (persona === undefined) {
+      continue;
+    }
+    const classified = await classifyModelFqn({
+      tenant_id: input.tenant_id,
+      fqn: persona.model_name,
+      modelProviderStore: input.modelProviderStore,
+      modelPrivacyStore: input.modelPrivacyStore,
+    });
+    if (classified === undefined) {
+      continue;
+    }
+    for (const namespace of namespaces) {
+      if (stamps[key]?.[namespace] === undefined) {
+        stamps[key] = { ...(stamps[key] ?? {}), [namespace]: classified.class_fingerprint };
+        stampedAny = true;
+      }
+    }
+  }
+  if (!stampedAny) {
+    return;
+  }
+  await writeVaultSharing({
+    baseDir: input.baseDir,
+    tenantNamespace,
+    sharing: {
+      version: 2,
+      revision: (sharing.revision ?? 0) + 1,
+      shares: sharing.shares,
+      grant_fingerprints: stamps,
+    },
+  });
 }
 
 /** Both CTX-02 decisions recorded (granted or denied); unconfigured blocks persona inference (CTX-03). */
@@ -270,6 +353,23 @@ export async function affectedPersonasForModels<TTransaction>(input: {
     }
   }
   return affected.sort((a, b) => a.display_name.localeCompare(b.display_name));
+}
+
+/** One disclosure example line: whitespace-collapsed and capped, as shown in grant dialogs. */
+export function trimDisclosureExample(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+/** Revision binding a vault-grant confirmation to the exact added grants, recipients, and examples shown. */
+export function vaultGrantDisclosureRevision(
+  added: readonly {
+    persona_id: string;
+    namespace: string;
+    class_fingerprint: string | null;
+    examples: readonly string[];
+  }[],
+): string {
+  return safeguardRevision({ action: 'vault_grants', added });
 }
 
 /** Stable hash binding a safeguard confirmation to the exact mutation, actors, scopes, recipients, and revisions shown. */

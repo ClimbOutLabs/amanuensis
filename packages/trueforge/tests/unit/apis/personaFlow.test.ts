@@ -57,10 +57,21 @@ async function createPersona(
   const id = z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
   // CTX-03 gate: a new persona starts unconfigured, so record both decisions
   // before any turn may run (granted here; denial is covered by gate tests).
+  const examplesResponse = await server.request(`/api/v1/personas/${id}/context-disclosure-examples`);
+  const examplesBody: unknown = await examplesResponse.json();
+  const disclosureRevision = z
+    .object({ data: z.object({ disclosure_revision: z.string() }).loose() })
+    .parse(examplesBody).data.disclosure_revision;
   const decisions = await server.request(
     `/api/v1/personas/${id}/context-authorization`,
     jsonInit(
-      { general_memory: 'granted', learned_profile: 'granted', confirmed: true, expected_authorization_revision: 0 },
+      {
+        general_memory: 'granted',
+        learned_profile: 'granted',
+        confirmed: true,
+        disclosure_revision: disclosureRevision,
+        expected_authorization_revision: 0,
+      },
       'PATCH',
     ),
   );

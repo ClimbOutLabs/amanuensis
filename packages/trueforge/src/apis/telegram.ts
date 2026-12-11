@@ -215,6 +215,7 @@ async function startTelegramTurn<TTransaction>(params: {
       (session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined),
     modelProviderStore: deps.resolveModelProviderStore(c, agent),
     modelPrivacyStore: deps.modelPrivacyStore,
+    memoryDir: configuration.MEMORY_MARKDOWN_DIR,
   });
   const memoryClient = createMemoryClient({
     markdownDir: configuration.MEMORY_MARKDOWN_DIR,

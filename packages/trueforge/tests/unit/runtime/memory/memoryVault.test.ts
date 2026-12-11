@@ -306,8 +306,10 @@ describe('memory vault', () => {
       const dir = await mkdtemp(path.join(tmpdir(), 'vault-share-'));
       try {
         expect(await readVaultSharing({ baseDir: dir, tenantNamespace: 'tenant-1' })).toEqual({
-          version: 1,
+          version: 2,
+          revision: 0,
           shares: {},
+          grant_fingerprints: {},
         });
         await writeVaultSharing({
           baseDir: dir,
@@ -315,8 +317,10 @@ describe('memory vault', () => {
           sharing: { version: 1, shares: { planner: ['work'], coach: ['health'] } },
         });
         expect(await readVaultSharing({ baseDir: dir, tenantNamespace: 'tenant-1' })).toEqual({
-          version: 1,
+          version: 2,
+          revision: 0,
           shares: { planner: ['work'], coach: ['health'] },
+          grant_fingerprints: {},
         });
       } finally {
         await cleanup(dir);

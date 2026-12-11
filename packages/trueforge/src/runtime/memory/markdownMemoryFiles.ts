@@ -7,9 +7,9 @@
  * backfill both read through here so the text the indexer embeds is byte-identical
  * to the text recall returns — a mismatch would re-embed every entry on each pass.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { MAIN_ASSISTANT_SHARING_KEY } from '@truefoundry/trueforge-core/core/memory/vaultSharing';
@@ -1250,11 +1250,15 @@ export async function scanVaultEntries(options: {
 
 /** Per-persona sharing config: which vault namespaces each persona may read. */
 export interface VaultSharing {
-  version: 1;
+  version: 1 | 2;
+  /** CAS revision, bumped on every write (v2). Legacy v1 reads as revision 0. */
+  revision?: number | undefined;
   shares: Record<string, string[]>;
+  /** Per-grantee, per-namespace destination fingerprints stamped at grant time (v2); absent stamps are legacy grants. */
+  grant_fingerprints?: Record<string, Record<string, string>> | undefined;
 }
 
-const EMPTY_VAULT_SHARING: VaultSharing = { version: 1, shares: {} };
+const EMPTY_VAULT_SHARING: VaultSharing = { version: 2, revision: 0, shares: {}, grant_fingerprints: {} };
 
 function vaultSharingFileFor(baseDir: string, tenantNamespace: string): string {
   return path.join(namespaceDirFor(baseDir, tenantNamespace), VAULT_SHARING_FILE);
@@ -1268,8 +1272,21 @@ function isVaultSharing(value: unknown): value is VaultSharing {
   if (!isRecord(value)) {
     return false;
   }
-  if (value['version'] !== 1 || !isRecord(value['shares'])) {
+  if ((value['version'] !== 1 && value['version'] !== 2) || !isRecord(value['shares'])) {
     return false;
+  }
+  if (value['revision'] !== undefined && (typeof value['revision'] !== 'number' || value['revision'] < 0)) {
+    return false;
+  }
+  if (value['grant_fingerprints'] !== undefined) {
+    if (!isRecord(value['grant_fingerprints'])) {
+      return false;
+    }
+    for (const stamps of Object.values(value['grant_fingerprints'])) {
+      if (!isRecord(stamps)) {
+        return false;
+      }
+    }
   }
   for (const [persona, namespaces] of Object.entries(value['shares'])) {
     if (typeof persona !== 'string' || !Array.isArray(namespaces)) {
@@ -1290,7 +1307,12 @@ export async function readVaultSharing(options: { baseDir: string; tenantNamespa
     const raw = await readFile(vaultSharingFileFor(options.baseDir, options.tenantNamespace), 'utf8');
     const parsed: unknown = JSON.parse(raw);
     if (isVaultSharing(parsed)) {
-      return parsed;
+      return {
+        version: 2,
+        revision: parsed.revision ?? 0,
+        shares: parsed.shares,
+        grant_fingerprints: parsed.grant_fingerprints ?? {},
+      };
     }
     return EMPTY_VAULT_SHARING;
   } catch {
@@ -1307,11 +1329,10 @@ export async function writeVaultSharing(options: {
   try {
     const dir = namespaceDirFor(options.baseDir, options.tenantNamespace);
     await ensureWritableDataDir({ dir, envVar: 'MEMORY_MARKDOWN_DIR' });
-    await writeFile(
-      vaultSharingFileFor(options.baseDir, options.tenantNamespace),
-      JSON.stringify(options.sharing),
-      'utf8',
-    );
+    const file = vaultSharingFileFor(options.baseDir, options.tenantNamespace);
+    const tmp = `${file}.tmp-${randomUUID()}`;
+    await writeFile(tmp, JSON.stringify(options.sharing), 'utf8');
+    await rename(tmp, file);
   } catch (error) {
     if (isDataDirConfigurationError(error)) {
       throw new Error(USER_FACING_STORAGE_UNAVAILABLE_MESSAGE, { cause: error });
@@ -1396,6 +1417,12 @@ export interface VaultScope {
    * (fail closed); the main assistant (no scope) always reads its own vault.
    */
   generalMemoryGranted?: boolean | undefined;
+  /**
+   * Per-namespace grant validity (destination fingerprint still matches the
+   * grantee's current model). Absent per namespace means legacy/unchecked:
+   * treated as valid for continuity; explicit false withholds the grant.
+   */
+  grantValidity?: Readonly<Record<string, boolean>> | undefined;
 }
 
 /** The one vault a scope writes into: its persona vault, else the shared vault. */
@@ -1430,6 +1457,9 @@ export async function vaultReadNamespaces(options: {
     // Own-property check: a persona named like an Object.prototype member must not match.
     const granted = Object.hasOwn(shares, key) ? shares[key] : undefined;
     for (const wireNamespace of granted ?? []) {
+      if (scope?.grantValidity?.[wireNamespace] === false) {
+        continue;
+      }
       namespaces.push(vaultFilesystemNamespace(tenantNamespace, wireNamespace));
     }
   }

@@ -194,7 +194,7 @@ import { createReminderReach } from './runtime/noticing/reminderReach';
 import { createSidecarNoticingSources } from './runtime/noticing/sidecarSources';
 import { createOutboundSecretSource } from './runtime/outboundSecrets';
 import { seedOwnerNameAtBoot } from './runtime/ownerName';
-import { classifyModelFqn } from './runtime/privacyPolicy';
+import { classifyModelFqn, reconcileDesignations, stampLegacyVaultGrants } from './runtime/privacyPolicy';
 import { createSentinelServices } from './runtime/sentinelServices';
 import { getSharedRunCodeService } from './runtime/sessionResources';
 import { createTelegramSendQueue } from './runtime/telegram/telegramSendQueue';
@@ -802,6 +802,17 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
   } = persistence;
 
   const modelCatalog = ModelCatalog.load();
+  // Stamp legacy vault grants with current destination fingerprints (DR-02); a failure
+  // leaves them unstamped-but-valid and is logged, never blocking boot.
+  await stampLegacyVaultGrants({
+    tenant_id: TENANT_ID,
+    baseDir: configuration.MEMORY_MARKDOWN_DIR,
+    personaStore,
+    modelProviderStore,
+    modelPrivacyStore,
+  }).catch((error: unknown) => {
+    logger.warn('Legacy vault grant stamping failed; grants remain valid unstamped', extractErrorLogFields(error));
+  });
   // The env-managed Token Factory provider and default model are written before the first request,
   // so no Settings step is needed. TrueFoundry mode lists providers from TrueFoundry instead.
   if (!isTrueFoundryModeEnabled(configuration)) {
@@ -823,6 +834,14 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
         logger,
       });
     }
+    // Boot destination changes invalidate designations at write time (PRIV-01).
+    await reconcileDesignations({
+      tenant_id: TENANT_ID,
+      modelProviderStore,
+      modelPrivacyStore,
+    }).catch((error: unknown) => {
+      logger.warn('Model privacy reconciliation failed at boot', extractErrorLogFields(error));
+    });
   }
   const mcpCatalog = McpCatalog.load(configuration.MCP_CATALOG_PATH);
   // Runs before the default seed, so an instance set to Tavily never also gets the Parallel connector as its provider.

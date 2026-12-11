@@ -34,7 +34,13 @@ import {
 } from '../routes/personaRoutes';
 import { readVaultSharing, sanitizeNamespace } from '../runtime/memory/markdownMemoryFiles';
 import { createVaultClient } from '../runtime/memory/vaultClient';
-import { classifyModelFqn, safeguardRevision, withDisclosureWriteLock } from '../runtime/privacyPolicy';
+import {
+  classifyModelFqn,
+  safeguardRevision,
+  trimDisclosureExample,
+  vaultGrantDisclosureRevision,
+  withDisclosureWriteLock,
+} from '../runtime/privacyPolicy';
 import { learnedProfileLines } from '../runtime/profileLearning';
 import { assertPersonaModelAvailable } from '../runtime/turnPersona';
 import type { PersonaActivationWire, PersonaWire } from '../schemas/persona';
@@ -85,16 +91,13 @@ export interface PersonasRouterDeps {
   ensureAmanGuide: (input: { userId: string; modelProviderStore: IModelProviderStore }) => Promise<void>;
 }
 
-function trimExample(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, 300);
-}
-
 interface DisclosureExamples {
   general_memory: string[];
   learned_profile: string[];
   own_memories: string[];
   shared_vaults: { namespace: string; examples: string[] }[];
   disclosure_revision: string;
+  vault_grant_revision?: string | null | undefined;
 }
 
 /**
@@ -106,11 +109,12 @@ async function loadDisclosureExamples(
   deps: PersonasRouterDeps,
   persona: Persona,
   modelProviderStore: IModelProviderStore,
+  extraVaultNamespace?: string | undefined,
 ): Promise<DisclosureExamples> {
   const client = createVaultClient({ logger: deps.logger, tenantId: TENANT_ID });
   const recent = async (namespace: string): Promise<string[]> => {
     const outcome = await client.listEntries({ namespace, timeoutMs: 5_000 });
-    return outcome.ok ? outcome.entries.slice(0, 3).map(entry => trimExample(entry.text)) : [];
+    return outcome.ok ? outcome.entries.slice(0, 3).map(entry => trimDisclosureExample(entry.text)) : [];
   };
   const sharing = await readVaultSharing({
     baseDir: configuration.MEMORY_MARKDOWN_DIR,
@@ -126,7 +130,7 @@ async function loadDisclosureExamples(
   const examples = {
     general_memory: await recent(''),
     learned_profile: learnedProfileLines(profile?.learned_profile ?? null)
-      .map(trimExample)
+      .map(trimDisclosureExample)
       .filter(line => line !== '')
       .slice(0, 3),
     own_memories: await recent(`persona:${persona.display_name}`),
@@ -140,8 +144,16 @@ async function loadDisclosureExamples(
     modelProviderStore,
     modelPrivacyStore: deps.modelPrivacyStore,
   });
+  const proposedExamples = extraVaultNamespace === undefined ? [] : await recent(extraVaultNamespace);
   return {
     ...examples,
+    ...(extraVaultNamespace === undefined
+      ? {}
+      : {
+          shared_vaults: examples.shared_vaults.some(entry => entry.namespace === extraVaultNamespace)
+            ? examples.shared_vaults
+            : [...examples.shared_vaults, { namespace: extraVaultNamespace, examples: proposedExamples }],
+        }),
     disclosure_revision: safeguardRevision({
       persona_id: persona.id,
       model_name: persona.model_name,
@@ -149,6 +161,17 @@ async function loadDisclosureExamples(
       authorization: persona.context_authorization,
       examples,
     }),
+    vault_grant_revision:
+      extraVaultNamespace === undefined
+        ? null
+        : vaultGrantDisclosureRevision([
+            {
+              persona_id: persona.id,
+              namespace: extraVaultNamespace,
+              class_fingerprint: classified?.class_fingerprint ?? null,
+              examples: proposedExamples,
+            },
+          ]),
   };
 }
 
@@ -288,7 +311,8 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
     if (persona === undefined) {
       return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
     }
-    const examples = await loadDisclosureExamples(deps, persona, deps.resolveModelProviderStore(c));
+    const { vault_namespace: vaultNamespace } = c.req.valid('query');
+    const examples = await loadDisclosureExamples(deps, persona, deps.resolveModelProviderStore(c), vaultNamespace);
     return c.json({ data: examples }, 200);
   };
 

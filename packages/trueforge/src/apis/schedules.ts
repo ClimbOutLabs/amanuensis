@@ -270,6 +270,7 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
     foregroundFqn: prepared.persona?.model_name ?? prepared.agent.manifest.model.name,
     modelProviderStore: deps.resolveModelProviderStore(c, prepared.agent),
     modelPrivacyStore: deps.modelPrivacyStore,
+    memoryDir: configuration.MEMORY_MARKDOWN_DIR,
   });
   const memoryClient = createMemoryClient({
     markdownDir: configuration.MEMORY_MARKDOWN_DIR,

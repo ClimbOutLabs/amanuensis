@@ -34,6 +34,16 @@ describe('memory vault export keeps the internal id an entry was filed under', (
       createMemoryVaultRouter({
         resolveRequestContext: () => ALICE,
         logger: winston.createLogger({ silent: true }),
+        personaStore: { listPersonas: () => Promise.resolve([]) } as never,
+        modelPrivacyStore: {
+          getDesignation: () => Promise.resolve(undefined),
+          listDesignations: () => Promise.resolve([]),
+          setDesignation: () => Promise.reject(new Error('unused in this test')),
+          deleteDesignation: () => Promise.reject(new Error('unused in this test')),
+          deleteProviderDesignations: () => Promise.reject(new Error('unused in this test')),
+          deleteStaleDesignations: () => Promise.reject(new Error('unused in this test')),
+        } as never,
+        resolveModelProviderStore: () => ({}) as never,
       }),
     );
   });

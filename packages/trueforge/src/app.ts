@@ -913,6 +913,9 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       createMemoryVaultRouter({
         resolveRequestContext,
         logger: deps.logger,
+        personaStore: deps.personaStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+        resolveModelProviderStore: deps.resolveModelProviderStore,
       }),
       authMiddleware,
     ),

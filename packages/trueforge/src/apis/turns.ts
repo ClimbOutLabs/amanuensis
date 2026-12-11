@@ -3130,6 +3130,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
             : undefined,
       modelProviderStore,
       modelPrivacyStore: deps.modelPrivacyStore,
+      memoryDir: configuration.MEMORY_MARKDOWN_DIR,
     });
     const vaultScope = memoryReadPlan.vaultScope;
     // The previous turn's retain lives in the vault that turn ran under. Verifying or recovering

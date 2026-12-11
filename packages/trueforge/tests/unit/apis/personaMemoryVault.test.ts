@@ -61,7 +61,30 @@ async function createPersona(server: ApprovalTestServer, displayName: string): P
   if (response.status !== 201) {
     throw new Error(`persona create failed (${String(response.status)}): ${JSON.stringify(body)}`);
   }
-  return z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
+  const id = z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
+  // CTX-03 gate: record both context decisions (granted) before any turn may run.
+  const examplesResponse = await server.request(`/api/v1/personas/${id}/context-disclosure-examples`);
+  const examplesBody: unknown = await examplesResponse.json();
+  const disclosureRevision = z
+    .object({ data: z.object({ disclosure_revision: z.string() }).loose() })
+    .parse(examplesBody).data.disclosure_revision;
+  const decisions = await server.request(
+    `/api/v1/personas/${id}/context-authorization`,
+    jsonInit(
+      {
+        general_memory: 'granted',
+        learned_profile: 'granted',
+        confirmed: true,
+        disclosure_revision: disclosureRevision,
+        expected_authorization_revision: 0,
+      },
+      'PATCH',
+    ),
+  );
+  if (decisions.status !== 200) {
+    throw new Error(`persona context decisions failed (${String(decisions.status)}): ${await decisions.text()}`);
+  }
+  return id;
 }
 
 /** Selects the session's speaker as the persona pill does; `null` is the default assistant. */
@@ -79,7 +102,41 @@ async function setSessionPersona(
 }
 
 async function putSharing(server: ApprovalTestServer, shares: Record<string, string[]>): Promise<void> {
-  const response = await server.request('/api/v1/memory/vault/sharing', jsonInit({ shares }, 'PUT'));
+  const currentResponse = await server.request('/api/v1/memory/vault/sharing');
+  const currentBody: unknown = await currentResponse.json();
+  const current = z
+    .object({
+      data: z.object({ shares: z.record(z.string(), z.array(z.string())), revision: z.number().optional() }).loose(),
+    })
+    .parse(currentBody).data;
+  const added = Object.entries(shares).flatMap(([key, namespaces]) =>
+    namespaces
+      .filter(namespace => !(current.shares[key] ?? []).includes(namespace))
+      .map(namespace => ({ key, namespace })),
+  );
+  let confirmed = false;
+  let disclosureRevision: string | undefined;
+  if (added.length > 0) {
+    const first = added[0];
+    if (first !== undefined) {
+      const examplesResponse = await server.request(
+        `/api/v1/personas/${first.key}/context-disclosure-examples?vault_namespace=${encodeURIComponent(first.namespace)}`,
+      );
+      const examplesBody: unknown = await examplesResponse.json();
+      disclosureRevision =
+        z
+          .object({ data: z.object({ vault_grant_revision: z.string().nullable().optional() }).loose() })
+          .parse(examplesBody).data.vault_grant_revision ?? undefined;
+      confirmed = true;
+    }
+  }
+  const response = await server.request(
+    '/api/v1/memory/vault/sharing',
+    jsonInit(
+      { shares, expected_revision: current.revision ?? 0, confirmed, disclosure_revision: disclosureRevision },
+      'PUT',
+    ),
+  );
   if (response.status !== 200) {
     throw new Error(`sharing update failed (${String(response.status)}): ${await response.text()}`);
   }
@@ -177,7 +234,7 @@ describe('persona memory vaults over the turn path', () => {
   }, TURN_TIMEOUT_MS);
 
   it(
-    'retains a persona turn into that persona vault and recalls it only for that persona',
+    'retains a persona turn into that persona vault; raw exchanges are not recalled to an external persona (OD-5)',
     async () => {
       await runTurn(server, {
         sessionId: await createSession(server),
@@ -190,7 +247,9 @@ describe('persona memory vaults over the turn path', () => {
         sessionId: await createSession(server),
         content: 'Zara, which fruit is my favourite?',
       });
-      expect(lastModelRequestText(server)).toContain('medlar');
+      // Summaries are off in this fixture, so the retained exchange is raw: an external
+      // persona model must not recall it even from its own vault (OD-5).
+      expect(lastModelRequestText(server)).not.toContain('medlar');
 
       await runTurn(server, {
         sessionId: await createSession(server),
@@ -208,7 +267,7 @@ describe('persona memory vaults over the turn path', () => {
   );
 
   it(
-    'retains a no-persona turn into the shared vault and recalls it for every persona',
+    'retains a no-persona turn into the shared vault; raw exchanges are not recalled to external personas (OD-5)',
     async () => {
       await runTurn(server, {
         sessionId: await createSession(server),
@@ -220,7 +279,7 @@ describe('persona memory vaults over the turn path', () => {
         sessionId: await createSession(server),
         content: 'Mirela, what is the neighbour tortoise called?',
       });
-      expect(lastModelRequestText(server)).toContain('Quillon');
+      expect(lastModelRequestText(server)).not.toContain('Quillon');
     },
     TURN_TIMEOUT_MS,
   );
@@ -313,7 +372,7 @@ describe('persona memory vaults over the turn path', () => {
   });
 
   it(
-    'recalls a vault granted over the sharing API and stops once the grant is revoked',
+    'does not recall raw exchanges from a granted vault to an external persona (OD-5)',
     async () => {
       await runTurn(server, {
         sessionId: await createSession(server),
@@ -331,7 +390,8 @@ describe('persona memory vaults over the turn path', () => {
       expect(await askMirela()).not.toContain('sumac');
 
       await putSharing(server, { [mirelaId]: ['persona:Zara'] });
-      expect(await askMirela()).toContain('sumac');
+      // The grant covers summaries and derived facts, not raw retained exchanges.
+      expect(await askMirela()).not.toContain('sumac');
 
       await putSharing(server, {});
       expect(await askMirela()).not.toContain('sumac');

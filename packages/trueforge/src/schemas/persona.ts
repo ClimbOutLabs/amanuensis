@@ -265,6 +265,11 @@ export const PersonaDisclosureExamplesSchema = z
     disclosure_revision: z
       .string()
       .describe('Binds this exact examples set, model, and decisions; grant writes must present it.'),
+    vault_grant_revision: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('When vault_namespace was supplied, binds that exact proposed grant; sharing writes must present it.'),
   })
   .strict()
   .openapi('PersonaDisclosureExamples');
@@ -274,6 +279,17 @@ export const GetPersonaDisclosureExamplesResponseSchema = z
     data: PersonaDisclosureExamplesSchema,
   })
   .openapi('GetPersonaDisclosureExamplesResponse');
+
+export const PersonaDisclosureExamplesQuerySchema = z
+  .object({
+    vault_namespace: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe('Vault namespace being newly granted; binds its examples into vault_grant_revision.'),
+  })
+  .openapi('PersonaDisclosureExamplesQuery');
 
 export type PersonaWire = z.infer<typeof PersonaSchema>;
 export type PersonaActivationWire = z.infer<typeof PersonaActivationSchema>;
