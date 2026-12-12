@@ -21,10 +21,14 @@
   fingerprint lookup fails (feature F-07, vertical P2-3).
 - [x] Panel rounds 2 and 3 on SubQ; corrections applied each round. Records
   in `reviews/2026-12-12-panel-rounds2-3-consolidation.md`.
-- [ ] Owner approval of CTX-07/CTX-08 and the no-auto-repair scope recorded
-  (round 4 F-01).
-- [ ] Generated OpenAPI and SDK outputs regenerated and committed (round 4
+- [x] Owner approval of CTX-07/CTX-08 and the no-auto-repair scope recorded
+  as DEC-26 (round 4 F-01).
+- [x] Generated OpenAPI and SDK outputs regenerated and committed (round 4
   H-01).
+- [x] Documentation reconciliation: `docs/model-roles.mdx` updated for stale
+  re-confirmation and unverifiable-model refusals. No separate documentation
+  agent session was available in this environment, so the coordinator made
+  the bounded doc edit and records that limitation here (GOV-15).
 - [ ] Panel recheck on the exact merge candidate (affected lenses). The UI
   lens agent does not exist on `main`, so it can only run once that agent
   lands or the owner directs an alternative.

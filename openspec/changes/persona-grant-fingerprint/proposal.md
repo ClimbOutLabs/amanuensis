@@ -57,6 +57,10 @@ Root causes, in order along the request path:
   resolution, corrupt sharing file handling, and knowledge examples in the
   private-to-external dialog). Those belong to separate changes; see
   `reviews/2026-12-12-panel-round1-consolidation.md`.
+- Stale-grant indication and re-confirmation on the Memory Sharing panel.
+  The persona context card is the re-confirmation surface for stale or null
+  stamps. The sharing panel keeps its existing toggle behavior and generic
+  failure line.
 - Repairing already-stamped live records automatically. Existing stale or
   null stamps stay fail-closed until the owner re-confirms them on the card,
   which this change makes possible in one save. No data migration runs.

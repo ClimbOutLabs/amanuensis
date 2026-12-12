@@ -404,6 +404,73 @@ describe('personas router', () => {
     expect(stored?.instructions).toBe('Answer plainly.');
   });
 
+  it('re-confirms a stale external grant only with a matching disclosure revision', async () => {
+    const { personas, personaStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const destination = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://93.184.216.34/v1',
+      model_id: 'scripted-model',
+    });
+    const currentClass = destinationClassFingerprint({ destination_fingerprint: destination, designated_private: false });
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'stale-destination' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const examplesResponse = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examplesResponse.status).toBe(200);
+    const examples = z
+      .object({ data: z.object({ disclosure_revision: z.string(), class_fingerprint: z.string().nullable() }) })
+      .parse(await examplesResponse.json());
+    expect(examples.data.class_fingerprint).toBe(currentClass);
+
+    const wrongRevision = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        confirmed: true,
+        disclosure_revision: 'not-the-reviewed-revision',
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(wrongRevision.status).toBe(409);
+    const afterWrong = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(afterWrong?.context_authorization.general_memory.destination_fingerprint).toBe('stale-destination');
+
+    const confirmed = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        confirmed: true,
+        disclosure_revision: examples.data.disclosure_revision,
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'granted',
+      destination_fingerprint: currentClass,
+    });
+  });
+
   it('restamps a stale grant for a designated-private model on re-save and reports the current fingerprint', async () => {
     const { personas, personaStore, modelPrivacyStore } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));

@@ -485,7 +485,8 @@ describe('PersonaSettings', () => {
       getPersonaDisclosureExamples,
     });
 
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara read General Memory/ }));
+    expect(await screen.findByText(/changed since you allowed this/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Let Zara read General Memory/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
 
     await waitFor(() => {
@@ -570,5 +571,41 @@ describe('PersonaSettings', () => {
     expect(await screen.findByText(/could not be verified. Choose the model again/)).toBeInTheDocument();
     expect(screen.queryByText('Shared note: the blue folder')).not.toBeInTheDocument();
     expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+  });
+
+  it('closes the disclosure dialog on a stale-revision conflict so the reason is visible', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => {
+      throw new Error('The examples or settings changed since they were shown. Review the context access card again, then save.');
+    });
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-8',
+      class_fingerprint: 'current-fp',
+    }));
+    const staleZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'old-fp' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [staleZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed since they were shown');
+    await waitFor(() => {
+      expect(screen.queryByText('Shared note: the blue folder')).not.toBeInTheDocument();
+    });
   });
 });

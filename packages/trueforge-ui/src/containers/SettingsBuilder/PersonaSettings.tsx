@@ -462,8 +462,8 @@ const PersonaContextCard: FC<{
       ) : null}
       {modelUnverifiable ? (
         <p className="mt-2 text-sm text-text-secondary">
-          The model for {persona.display_name} could not be verified. Choose the model again with Edit, then save
-          these choices.
+          The model for {persona.display_name} could not be verified. Choose the model again with Edit. You can
+          still turn a choice off and save.
         </p>
       ) : null}
       <div className="mt-3 space-y-2">

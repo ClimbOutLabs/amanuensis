@@ -38,13 +38,15 @@ noted per check.
 
 Coordinator-executed (author), not reviewer evidence:
 
-- Jest `tests/unit/apis/personas.test.ts`: 21 passed. New cases: grant for
+- Jest `tests/unit/apis/personas.test.ts`: 22 passed. New cases: grant for
   an unclassifiable model refused with stored decisions unchanged;
   designated-private stale grant restamps on re-save and disclosure examples
   report the current class fingerprint; one-source revocation on an
   unclassifiable model preserves the other grant; persona update bound to a
-  departed model refused with the row unchanged.
-- Vitest `PersonaSettings.test.tsx`: 18 passed. New cases: stale external
+  departed model refused with the row unchanged; stale external grant
+  re-confirms only with a matching disclosure revision (wrong revision
+  returns 409 with the record unchanged).
+- Vitest `PersonaSettings.test.tsx`: 19 passed. New cases: stale external
   grant re-confirmed through the disclosure dialog in one save; failed
   fingerprint lookup keeps Save available and confirms through the dialog;
   unclassifiable model shows choose-the-model guidance and still allows
@@ -52,7 +54,10 @@ Coordinator-executed (author), not reviewer evidence:
   server disclosure refusal opens the dialog with external copy; one-source
   revocation with a stale sibling needs no dialog; stale grant re-confirms
   in the same save that first decides the other source; a null fingerprint
-  from the dialog fetch shows guidance instead of a dialog.
+  from the dialog fetch shows guidance instead of a dialog; a stale-revision
+  conflict closes the dialog and shows the reason. The designation-change
+  refetch trigger is code-visible but has no executed composed test; that
+  gap is recorded rather than claimed.
 - Generated contracts: `pnpm sdk:generate` on the buildbox succeeded,
   including OpenAPI writes to both copies, SDK generation, and the
   generated wire suite (1502 passed). `class_fingerprint` is present in

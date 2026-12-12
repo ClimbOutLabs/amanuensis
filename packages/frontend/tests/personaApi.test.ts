@@ -241,10 +241,10 @@ test('persona API sends context decisions and reads disclosure examples in snake
 });
 
 test('persona API reads the disclosure class fingerprint when the server sends it', async () => {
-  const fingerprints: Array<string | null> = ['current-fp', null];
+  const fingerprints: Array<string | null | undefined> = ['current-fp', null, undefined];
   let calls = 0;
   const api = createPersonaApi(async () => {
-    const classFingerprint = fingerprints[calls] ?? null;
+    const classFingerprint = fingerprints[calls];
     calls += 1;
     return Response.json({
       data: {
@@ -253,7 +253,7 @@ test('persona API reads the disclosure class fingerprint when the server sends i
         own_memories: [],
         shared_vaults: [],
         disclosure_revision: 'rev-ctx',
-        class_fingerprint: classFingerprint,
+        ...(classFingerprint === undefined ? {} : { class_fingerprint: classFingerprint }),
         vault_grant_revision: null,
       },
     });
@@ -263,6 +263,9 @@ test('persona API reads the disclosure class fingerprint when the server sends i
   assert.ok(getExamples !== undefined);
   assert.equal((await getExamples('p-zara')).class_fingerprint, 'current-fp');
   assert.equal((await getExamples('p-zara')).class_fingerprint, null);
+  const absent = await getExamples('p-zara');
+  assert.equal(absent.class_fingerprint, undefined);
+  assert.equal('class_fingerprint' in absent, false);
 });
 
 test('persona API parses the search-model state for the knowledge library', async () => {
