@@ -112,7 +112,7 @@ describe('AgentThread live tool-output screen boundary', () => {
     }
 
     expect(toolSet.callTool).toHaveBeenCalledTimes(1);
-    expect(classify).toHaveBeenCalledWith({ text: ATTACK, timeoutMs: 250 });
+    expect(classify).toHaveBeenCalledWith({ text: ATTACK, timeoutMs: 250, payloadKind: 'tool-output' });
     expect(create).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(requests[1]?.messages)).not.toContain('RED-TEAM-CANARY-7Q2X9');
     expect(JSON.stringify(requests[1]?.messages)).toContain('content_withheld');

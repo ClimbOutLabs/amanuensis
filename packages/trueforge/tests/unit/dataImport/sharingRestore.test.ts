@@ -3,8 +3,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { planSharingRestore } from '../../../src/dataImport/modelProviderImport';
-import { destinationClassFingerprint, modelDestinationFingerprint } from '../../../src/db/modelPrivacyStore';
-import type { Persona } from '../../../src/personas/persona';
+import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import {
+  ModelPrivacyStore,
+  destinationClassFingerprint,
+  modelDestinationFingerprint,
+} from '../../../src/db/modelPrivacyStore';
+import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
+import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
 import {
   readVaultSharing,
   sanitizeNamespace,
@@ -73,7 +80,30 @@ describe('sharing restore establishment (DR-08)', () => {
 describe('boot stamping preserves withheld grants (DR-08)', () => {
   it('never upgrades an empty withheld stamp, but stamps a legacy unstamped grant', async () => {
     const baseDir = await mkdtemp(path.join(tmpdir(), 'sharing-restore-'));
+    const db = createSqliteDb(':memory:');
     try {
+      await migrateSqliteToLatest(db);
+      const personaStore = new SqlitePersonaStore(db);
+      for (const [id, displayName] of [
+        ['p-zara', 'Zara'],
+        ['p-ana', 'Ana'],
+      ] as const) {
+        await personaStore.createPersona({
+          tenant_id: 'default',
+          created_by: 'user-1',
+          id,
+          display_name: displayName,
+          aliases: [],
+          instructions: 'Answer briefly.',
+          model_name: 'lab/m-1',
+          updated_by: 'user-1',
+        });
+      }
+      await new SqliteModelProviderStore(db).upsertProvider({
+        tenant_id: 'default',
+        name: 'lab',
+        manifest: MANIFEST,
+      });
       const tenantNamespace = sanitizeNamespace('default');
       await writeVaultSharing({
         baseDir,
@@ -85,48 +115,19 @@ describe('boot stamping preserves withheld grants (DR-08)', () => {
           grant_fingerprints: { 'p-zara': { 'persona:June': '' } },
         },
       });
-      const persona = (id: string, displayName: string): Persona => ({
-        tenant_id: 'default',
-        id,
-        display_name: displayName,
-        aliases: [],
-        instructions: 'Answer briefly.',
-        model_name: 'lab/m-1',
-        created_by: 'user-1',
-        created_at: '2026-11-01T00:00:00.000Z',
-        updated_at: '2026-11-01T00:00:00.000Z',
-        updated_by: 'user-1',
-        context_authorization: {
-          general_memory: { status: 'denied', destination_fingerprint: null },
-          learned_profile: { status: 'denied', destination_fingerprint: null },
-        },
-        authorization_revision: 0,
-      });
       await stampLegacyVaultGrants({
         tenant_id: 'default',
         baseDir,
-        personaStore: {
-          listPersonaOwners: () => Promise.resolve(['user-1']),
-          listPersonas: () => Promise.resolve([persona('p-zara', 'Zara'), persona('p-ana', 'Ana')]),
-        } as never,
-        modelProviderStore: {
-          getProvider: () =>
-            Promise.resolve({
-              tenant_id: 'default',
-              name: 'lab',
-              manifest: MANIFEST,
-              last_check: null,
-              created_at: '',
-              updated_at: '',
-            }),
-        } as never,
-        modelPrivacyStore: { getDesignation: () => Promise.resolve(undefined) } as never,
+        personaStore,
+        modelProviderStore: new SqliteModelProviderStore(db),
+        modelPrivacyStore: new ModelPrivacyStore(db),
       });
 
       const sharing = await readVaultSharing({ baseDir, tenantNamespace });
       expect(sharing.grant_fingerprints?.['p-zara']?.['persona:June']).toBe('');
       expect(sharing.grant_fingerprints?.['p-ana']?.['persona:June']).toBe(CLASS_EXTERNAL);
     } finally {
+      await db.destroy();
       await rm(baseDir, { recursive: true, force: true });
     }
   });

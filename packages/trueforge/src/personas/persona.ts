@@ -77,22 +77,21 @@ export function parsePersonaContextAuthorization(value: unknown): PersonaContext
     if (parsed === null || typeof parsed !== 'object') {
       return structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION);
     }
-    const record = parsed as Record<string, unknown>;
     const source = (candidate: unknown): PersonaContextSourceDecision => {
       if (candidate === null || typeof candidate !== 'object') {
         return { status: 'unconfigured', destination_fingerprint: null };
       }
-      const candidateRecord = candidate as Record<string, unknown>;
-      const status = PERSONA_CONTEXT_DECISION_STATUSES.find(entry => entry === candidateRecord['status']);
-      const fingerprint = candidateRecord['destination_fingerprint'];
+      const statusValue: unknown = Reflect.get(candidate, 'status');
+      const status = PERSONA_CONTEXT_DECISION_STATUSES.find(entry => entry === statusValue);
+      const fingerprint: unknown = Reflect.get(candidate, 'destination_fingerprint');
       return {
         status: status ?? 'unconfigured',
         destination_fingerprint: typeof fingerprint === 'string' ? fingerprint : null,
       };
     };
     return {
-      general_memory: source(record['general_memory']),
-      learned_profile: source(record['learned_profile']),
+      general_memory: source(Reflect.get(parsed, 'general_memory')),
+      learned_profile: source(Reflect.get(parsed, 'learned_profile')),
     };
   } catch {
     return structuredClone(DEFAULT_PERSONA_CONTEXT_AUTHORIZATION);

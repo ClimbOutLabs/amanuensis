@@ -198,7 +198,9 @@ test('persona API sends context decisions and reads disclosure examples in snake
     return Response.json({ data: persona });
   });
 
-  const examples = await api.getPersonaDisclosureExamples!('p-zara', 'persona:June');
+  const getExamples = api.getPersonaDisclosureExamples;
+  assert.ok(getExamples !== undefined);
+  const examples = await getExamples('p-zara', 'persona:June');
   assert.deepEqual(examples, {
     general_memory: ['Shared note'],
     learned_profile: [],
@@ -207,19 +209,25 @@ test('persona API sends context decisions and reads disclosure examples in snake
     disclosure_revision: 'rev-ctx',
     vault_grant_revision: 'rev-vault',
   });
-  const examplesUrl = new URL(requests[0]!.url);
+  const examplesRequest = requests[0];
+  assert.ok(examplesRequest !== undefined);
+  const examplesUrl = new URL(examplesRequest.url);
   assert.equal(examplesUrl.pathname, '/api/v1/personas/p-zara/context-disclosure-examples');
   assert.equal(examplesUrl.searchParams.get('vault_namespace'), 'persona:June');
 
-  const updated = await api.updatePersonaContextAuthorization!('p-zara', {
+  const updateAuth = api.updatePersonaContextAuthorization;
+  assert.ok(updateAuth !== undefined);
+  const updated = await updateAuth('p-zara', {
     general_memory: 'granted',
     confirmed: true,
     disclosure_revision: 'rev-ctx',
     expected_authorization_revision: 3,
   });
   assert.deepEqual(updated, persona);
-  assert.equal(requests[1]!.method, 'PATCH');
-  assert.deepEqual(await requests[1]!.json(), {
+  const patchRequest = requests[1];
+  assert.ok(patchRequest !== undefined);
+  assert.equal(patchRequest.method, 'PATCH');
+  assert.deepEqual(await patchRequest.json(), {
     expected_authorization_revision: 3,
     general_memory: 'granted',
     confirmed: true,
@@ -227,7 +235,9 @@ test('persona API sends context decisions and reads disclosure examples in snake
   });
 
   await api.updatePersona('p-zara', draft, { confirmContextDisclosure: true });
-  assert.deepEqual(await requests[2]!.json(), { persona: draft, confirm_context_disclosure: true });
+  const putRequest = requests[2];
+  assert.ok(putRequest !== undefined);
+  assert.deepEqual(await putRequest.json(), { persona: draft, confirm_context_disclosure: true });
 });
 
 test('persona API parses the search-model state for the knowledge library', async () => {

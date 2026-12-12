@@ -305,11 +305,12 @@ const ModelSettings = () => {
   };
 
   const handleRemoveProvider = (provider: ModelProviderBase) => {
-    if (!modelCatalog.deleteModelProvider) return;
+    const deleteModelProvider = modelCatalog.deleteModelProvider;
+    if (!deleteModelProvider) return;
 
     void runMutation(
       async () => {
-        await modelCatalog.deleteModelProvider!({ id: provider.id });
+        await deleteModelProvider({ id: provider.id });
       },
       err => {
         if (privacySafeguardOf(err) === undefined) {

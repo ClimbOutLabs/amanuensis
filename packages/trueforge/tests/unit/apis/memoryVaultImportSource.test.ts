@@ -6,6 +6,11 @@ import winston from 'winston';
 import { createMemoryVaultRouter } from '../../../src/apis/memoryVault';
 import type { RequestContext } from '../../../src/auth/identity';
 import configuration from '../../../src/config';
+import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
+import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
 import { MarkdownMemoryClient } from '../../../src/runtime/memory/markdownMemoryClient';
 
 const ALICE: RequestContext = {
@@ -19,8 +24,11 @@ describe('notes brought in through the Memories import', () => {
   const originalDir = configuration.MEMORY_MARKDOWN_DIR;
   let baseDir: string;
   let app: OpenAPIHono;
+  let db: ReturnType<typeof createSqliteDb>;
 
   beforeEach(async () => {
+    db = createSqliteDb(':memory:');
+    await migrateSqliteToLatest(db);
     baseDir = await mkdtemp(join(tmpdir(), 'vault-import-source-'));
     configuration.MEMORY_MARKDOWN_DIR = baseDir;
     app = new OpenAPIHono();
@@ -29,21 +37,15 @@ describe('notes brought in through the Memories import', () => {
       createMemoryVaultRouter({
         resolveRequestContext: () => ALICE,
         logger: winston.createLogger({ silent: true }),
-        personaStore: { listPersonas: () => Promise.resolve([]) } as never,
-        modelPrivacyStore: {
-          getDesignation: () => Promise.resolve(undefined),
-          listDesignations: () => Promise.resolve([]),
-          setDesignation: () => Promise.reject(new Error('unused in this test')),
-          deleteDesignation: () => Promise.reject(new Error('unused in this test')),
-          deleteProviderDesignations: () => Promise.reject(new Error('unused in this test')),
-          deleteStaleDesignations: () => Promise.reject(new Error('unused in this test')),
-        } as never,
-        resolveModelProviderStore: () => ({}) as never,
+        personaStore: new SqlitePersonaStore(db),
+        modelPrivacyStore: new ModelPrivacyStore(db),
+        resolveModelProviderStore: () => new SqliteModelProviderStore(db),
       }),
     );
   });
 
   afterEach(async () => {
+    await db.destroy();
     configuration.MEMORY_MARKDOWN_DIR = originalDir;
     await rm(baseDir, { recursive: true, force: true });
   });
