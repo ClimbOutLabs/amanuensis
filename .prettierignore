@@ -18,3 +18,6 @@ pnpm-lock.yaml
 mcp/
 packages/trueforge/src/runtime/texts/wordList.json
 packages/trueforge/src/runtime/texts/webEndings.json
+
+# Nested session worktrees: local checkouts, never part of this tree.
+.muse/worktrees/
