@@ -80,13 +80,15 @@ Root causes, in order along the request path:
   confined runner. SubQ shares the opencode provider ID with the author model
   (`muse-ember-1.1-free`) but is a different model family. The substitution
   and provider overlap are recorded in the review record, not hidden.
-- Delegated rationale recorded at panel round 3 (F-04/H-5): existing null or
-  stale stamps are not auto-repaired and no migration runs. Automatic
-  restamping would extend a recorded grant to a destination the owner did
-  not confirm for that record, which PRIV-07 and DEC-16 do not authorize.
-  Recovery is the owner's one-save re-confirmation on the card (or the
-  toggle sequence on older builds). If automatic repair is wanted instead,
-  it needs an explicit owner decision and its own change.
+- Owner approval recorded 2026-12-12 (panel round 4 F-01): the owner
+  approved this change as designed, including CTX-07, CTX-08, the MODIFIED
+  CTX-02 exception, the `disclosure_required` and `model_unverifiable`
+  refusal codes, and the additive `class_fingerprint` wire field. Existing
+  null or stale stamps are not auto-repaired and no migration runs, because
+  automatic restamping would extend a recorded grant to a destination the
+  owner did not confirm for that record (PRIV-07, DEC-16). Recovery is the
+  owner's one-save re-confirmation on the card (or the toggle sequence on
+  older builds). Recorded as DEC-26 in `openspec/DECISIONS.md`.
 
 ## Risk route
 
