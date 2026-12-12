@@ -597,6 +597,7 @@ function createTurnResolver(deps: {
         const primaryIdentity = modelIdentity({ name, providerConfig: routed.providerConfig });
         // No routing fallback remains (DEC-13): the configured provider serves the call.
         const buildClient = (_options: { withFailover: boolean; onFailover: () => void }) => {
+          void _options;
           const client = new VercelAILLM({
             providerConfig: withMetadataHeaders(routed.providerConfig),
             logger,
@@ -1281,14 +1282,8 @@ function createTurnResolver(deps: {
           },
           // Re-read the persona's current General Memory decision per call (revocation between turns).
           refreshScope: async () => {
-            if (deps.personaContext === undefined || personaStore?.getPersona === undefined) {
-              return deps.personaContext === undefined
-                ? undefined
-                : {
-                    personaName: deps.personaContext.persona_name,
-                    personaId: deps.personaContext.persona_id,
-                    generalMemoryGranted: deps.personaContext.general_memory_granted === true,
-                  };
+            if (deps.personaContext === undefined) {
+              return undefined;
             }
             const record = await personaStore.getPersona({
               tenant_id,

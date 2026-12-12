@@ -2058,7 +2058,7 @@ function resolveScreenClient(input: {
     authToken: input.config.screen.authToken,
     threshold: input.config.screen.threshold,
     // Backstop at the common POST boundary: this client serves memory items only.
-    authorizePayload: async ({ payloadKind }) => payloadKind === 'memory',
+    authorizePayload: ({ payloadKind }) => Promise.resolve(payloadKind === 'memory'),
   });
 }
 

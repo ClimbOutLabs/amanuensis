@@ -31,6 +31,7 @@ export function personalizationContextCapability(input: {
             {
               async *processPreLLM() {
                 await input.refreshContext?.();
+                yield* [];
               },
             },
           ],

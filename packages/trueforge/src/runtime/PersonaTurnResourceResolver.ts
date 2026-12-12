@@ -136,7 +136,7 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
     personaKnowledgeHits?: readonly PersonaKnowledgeHit[],
     switchNotice?: PersonaSwitchNotice,
     guideSearch?: GuideSearchTurnContext,
-    refreshLearnedProfile?: (() => Promise<boolean>) | undefined,
+    refreshLearnedProfile?: () => Promise<boolean>,
   ) {
     // The configured persona owns assistant identity and voice while active, so
     // the deployment personalization is projected without its identity fields

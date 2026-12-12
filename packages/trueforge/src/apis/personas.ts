@@ -109,7 +109,7 @@ async function loadDisclosureExamples(
   deps: PersonasRouterDeps,
   persona: Persona,
   modelProviderStore: IModelProviderStore,
-  extraVaultNamespace?: string | undefined,
+  extraVaultNamespace?: string,
 ): Promise<DisclosureExamples> {
   const client = createVaultClient({ logger: deps.logger, tenantId: TENANT_ID });
   const recent = async (namespace: string): Promise<string[]> => {

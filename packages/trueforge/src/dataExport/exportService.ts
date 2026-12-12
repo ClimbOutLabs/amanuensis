@@ -875,37 +875,48 @@ function sharingConfigForExport(text: string, personas: readonly Persona[]): str
   if (typeof parsed !== 'object' || parsed === null) {
     return undefined;
   }
-  const record = parsed as Record<string, unknown>;
-  const shares = record['shares'];
+  const shares: unknown = Reflect.get(parsed, 'shares');
   if (typeof shares !== 'object' || shares === null) {
     return undefined;
   }
   const ownKeys = new Set(personas.flatMap(persona => [persona.id, persona.display_name]));
   const keptShares: Record<string, string[]> = {};
-  for (const [key, value] of Object.entries(shares)) {
-    if (ownKeys.has(key) && Array.isArray(value) && value.every(item => typeof item === 'string')) {
+  for (const key of Reflect.ownKeys(shares)) {
+    const value: unknown = Reflect.get(shares, key);
+    if (
+      typeof key === 'string' &&
+      ownKeys.has(key) &&
+      Array.isArray(value) &&
+      value.every(item => typeof item === 'string')
+    ) {
       keptShares[key] = value;
     }
   }
   if (Object.keys(keptShares).length === 0) {
     return undefined;
   }
-  const rawStamps = record['grant_fingerprints'];
+  const rawStamps: unknown = Reflect.get(parsed, 'grant_fingerprints');
   const stamps: Record<string, Record<string, string>> = {};
   if (typeof rawStamps === 'object' && rawStamps !== null) {
-    for (const [key, value] of Object.entries(rawStamps)) {
-      if (key in keptShares && typeof value === 'object' && value !== null) {
-        stamps[key] = Object.fromEntries(
-          Object.entries(value).flatMap(([namespace, fingerprint]) =>
-            typeof fingerprint === 'string' ? [[namespace, fingerprint]] : [],
-          ),
-        );
+    for (const key of Reflect.ownKeys(rawStamps)) {
+      const value: unknown = Reflect.get(rawStamps, key);
+      if (typeof key !== 'string' || !(key in keptShares) || typeof value !== 'object' || value === null) {
+        continue;
       }
+      const inner: Record<string, string> = {};
+      for (const namespace of Reflect.ownKeys(value)) {
+        const fingerprint: unknown = Reflect.get(value, namespace);
+        if (typeof namespace === 'string' && typeof fingerprint === 'string') {
+          inner[namespace] = fingerprint;
+        }
+      }
+      stamps[key] = inner;
     }
   }
+  const revision: unknown = Reflect.get(parsed, 'revision');
   return JSON.stringify({
     version: 2,
-    revision: typeof record['revision'] === 'number' ? record['revision'] : 0,
+    revision: typeof revision === 'number' ? revision : 0,
     shares: keptShares,
     grant_fingerprints: stamps,
   });

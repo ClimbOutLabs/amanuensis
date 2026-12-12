@@ -382,12 +382,14 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
     // named in the final reply.
     let privacySpec = effectiveSpec;
     const privacyDeps = this.#memory.privacy;
-    const conversationPrivate =
-      !isSubAgent && privacyDeps !== undefined ? await privacyDeps.loadConversationPrivate() : false;
+    let conversationPrivate = false;
+    if (!isSubAgent && privacyDeps !== undefined) {
+      conversationPrivate = await privacyDeps.loadConversationPrivate();
+    }
     if (conversationPrivate && privacyDeps !== undefined) {
       privacySpec = AgentSpecSchema.parse(privacySpec);
       const aux = privacySpec.auxiliary_models;
-      if ((privacySpec.config?.context_management?.compaction.enabled ?? true) === true) {
+      if (privacySpec.config.context_management.compaction.enabled) {
         const compactionFqn = aux?.compaction?.name ?? privacySpec.model.name;
         if ((await privacyDeps.classifyModel(compactionFqn)) !== 'private') {
           privacySpec = {
@@ -395,9 +397,9 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
             config: {
               ...privacySpec.config,
               context_management: {
-                ...(privacySpec.config?.context_management ?? {}),
+                ...privacySpec.config.context_management,
                 compaction: {
-                  ...(privacySpec.config?.context_management?.compaction ?? { enabled: true }),
+                  ...privacySpec.config.context_management.compaction,
                   enabled: false,
                 },
               },
@@ -406,7 +408,7 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
           this.#privacyOmitted.push('compaction');
         }
       }
-      if ((privacySpec.config?.dynamic_sub_agents.enabled ?? true) === true) {
+      if (privacySpec.config.dynamic_sub_agents.enabled) {
         const delegationFqn = aux?.delegation?.name ?? privacySpec.model.name;
         if ((await privacyDeps.classifyModel(delegationFqn)) !== 'private') {
           privacySpec = {
@@ -414,7 +416,7 @@ export class MemoryTurnResourceResolver extends PersonaTurnResourceResolver {
             config: {
               ...privacySpec.config,
               dynamic_sub_agents: {
-                ...(privacySpec.config?.dynamic_sub_agents ?? { enabled: true }),
+                ...privacySpec.config.dynamic_sub_agents,
                 enabled: false,
               },
             },

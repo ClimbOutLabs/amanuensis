@@ -382,22 +382,21 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
           stamps[entry.persona.id] = { ...(stamps[entry.persona.id] ?? {}), [entry.namespace]: entry.classFingerprint };
         }
       }
+      const cleanedStamps: Record<string, Record<string, string>> = {};
       for (const [key, stampsForKey] of Object.entries(stamps)) {
         const kept = normalized.shares[key] ?? [];
-        for (const namespace of Object.keys(stampsForKey)) {
-          if (!kept.includes(namespace)) {
-            delete stampsForKey[namespace];
-          }
-        }
-        if (Object.keys(stampsForKey).length === 0) {
-          delete stamps[key];
+        const keptStamps = Object.fromEntries(
+          Object.entries(stampsForKey).filter(([namespace]) => kept.includes(namespace)),
+        );
+        if (Object.keys(keptStamps).length > 0) {
+          cleanedStamps[key] = keptStamps;
         }
       }
       const sharing: VaultSharing = {
         version: 2,
         revision: (current.revision ?? 0) + 1,
         shares: normalized.shares,
-        grant_fingerprints: stamps,
+        grant_fingerprints: cleanedStamps,
       };
       await writeVaultSharing({
         baseDir: configuration.MEMORY_MARKDOWN_DIR,
