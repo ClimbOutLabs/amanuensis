@@ -77,7 +77,8 @@ export type PersonaApi = {
   updatePersona: (
     id: string,
     draft: PersonaDraft,
-    options?: { confirmContextDisclosure?: boolean | undefined } | undefined,
+    options?:
+      { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
   ) => Promise<Persona>;
   deletePersona: (id: string) => Promise<void>;
   /**
@@ -88,6 +89,7 @@ export type PersonaApi = {
   getPersonaDisclosureExamples?: (
     personaId: string,
     vaultNamespace?: string | undefined,
+    proposedModelName?: string | undefined,
   ) => Promise<PersonaDisclosureExamples>;
   /** Records one or both context-access decisions (CTX-02). Optional for hosts without the endpoint. */
   updatePersonaContextAuthorization?: (personaId: string, input: UpdatePersonaContextAuthorization) => Promise<Persona>;
@@ -213,7 +215,12 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
   );
 
   const updatePersona = useCallback(
-    async (id: string, draft: PersonaDraft, options?: { confirmContextDisclosure?: boolean | undefined }) => {
+    async (
+      id: string,
+      draft: PersonaDraft,
+      options?:
+        { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
+    ) => {
       const updated =
         options?.confirmContextDisclosure === true
           ? await api.updatePersona(id, draft, options)

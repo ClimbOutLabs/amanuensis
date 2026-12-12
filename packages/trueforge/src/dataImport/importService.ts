@@ -157,6 +157,7 @@ import {
 import { writePersonaKnowledge, type KnowledgeEmbedder } from './knowledgeImport';
 import { countingLeftOut, isRecord, type LeftOutCounts } from './lenient';
 import {
+  classFingerprintForFqn,
   destinationFingerprintOf,
   planModelProviderImport,
   planSharingRestore,
@@ -1909,6 +1910,20 @@ async function importArchive<TTransaction>(
     const dryArchivedSharing = parseArchivedSharing(
       contents.files.get(`memory/${contents.sourceTenantId}/${VAULT_SHARING_FILE}`),
     );
+    const dryDesignatedFor = makeDesignatedFingerprintFor({
+      restored: dryRestored,
+      existing: dryExistingDesignations,
+    });
+    // The receiving default model after import: this instance's own value wins
+    // over the archived one (the settings loop below), exactly as applied.
+    const dryArchivedDefault = settings.instance.find(entry => entry.key === DEFAULT_CHAT_MODEL_SETTING_KEY)?.value;
+    const dryExistingDefault = (await deps.globalSettingsStore.getSetting({ key: DEFAULT_CHAT_MODEL_SETTING_KEY }))
+      ?.value;
+    const dryMainFingerprint = classFingerprintForFqn({
+      fqn: dryExistingDefault ?? dryArchivedDefault ?? '',
+      finalManifests: dryFinalManifests,
+      designatedFingerprintFor: dryDesignatedFor,
+    });
     const drySharingRestore =
       dryArchivedSharing === undefined
         ? undefined
@@ -1917,10 +1932,8 @@ async function importArchive<TTransaction>(
             archivedStamps: dryArchivedSharing.stamps,
             personas: personas.map(entry => entry.persona),
             finalManifests: dryFinalManifests,
-            designatedFingerprintFor: makeDesignatedFingerprintFor({
-              restored: dryRestored,
-              existing: dryExistingDesignations,
-            }),
+            mainClassFingerprint: dryMainFingerprint,
+            designatedFingerprintFor: dryDesignatedFor,
           });
     const result: Omit<ImportDataResult, 'summary'> = {
       chats: sessions.ids.length,
@@ -2265,15 +2278,29 @@ async function importArchive<TTransaction>(
         );
         let withheldSharingGrants = 0;
         if (archivedSharing !== undefined) {
+          const designatedFor = makeDesignatedFingerprintFor({
+            restored: restoredDesignations,
+            existing: preExistingDesignations,
+          });
+          // Effective default after the settings loop above: this instance's own
+          // stored value, else the archived one it just applied.
+          const effectiveDefault = (
+            await deps.globalSettingsStore.getSetting({ key: DEFAULT_CHAT_MODEL_SETTING_KEY }, tx)
+          )?.value;
           const restored = planSharingRestore({
             archivedShares: archivedSharing.shares,
             archivedStamps: archivedSharing.stamps,
             personas: personas.map(entry => entry.persona),
             finalManifests,
-            designatedFingerprintFor: makeDesignatedFingerprintFor({
-              restored: restoredDesignations,
-              existing: preExistingDesignations,
-            }),
+            mainClassFingerprint:
+              effectiveDefault === undefined
+                ? undefined
+                : classFingerprintForFqn({
+                    fqn: effectiveDefault,
+                    finalManifests,
+                    designatedFingerprintFor: designatedFor,
+                  }),
+            designatedFingerprintFor: designatedFor,
           });
           withheldSharingGrants = restored.withheldCount;
           await writeVaultSharing({

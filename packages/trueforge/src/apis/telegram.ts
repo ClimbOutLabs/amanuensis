@@ -222,6 +222,7 @@ async function startTelegramTurn<TTransaction>(params: {
     namespace: tenant_id,
     vaultScope: memoryReadPlan.vaultScope,
     includeRaw: memoryReadPlan.includeRaw,
+    grantValidity: memoryReadPlan.grantValidity,
     embeddings: configuration.MEMORY_EMBEDDINGS_ENABLED
       ? {
           modelDir: configuration.MEMORY_EMBEDDINGS_MODEL_DIR,

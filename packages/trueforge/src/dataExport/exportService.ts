@@ -28,6 +28,7 @@ import type {
   TurnSnapshot,
 } from '@truefoundry/trueforge-core/agent-session';
 
+import { MAIN_ASSISTANT_SHARING_KEY } from '@truefoundry/trueforge-core/core/memory/vaultSharing';
 import { errorCode } from '../cli/errorCode';
 import type { AgentRecord } from '../db/agentStore';
 import type { IDeliveryStore } from '../db/deliveryStore';
@@ -879,7 +880,12 @@ function sharingConfigForExport(text: string, personas: readonly Persona[]): str
   if (typeof shares !== 'object' || shares === null) {
     return undefined;
   }
-  const ownKeys = new Set(personas.flatMap(persona => [persona.id, persona.display_name]));
+  // The reserved main-assistant record travels with an authorized complete export
+  // (V9): restore re-establishes it only against the receiving default model.
+  const ownKeys = new Set([
+    ...personas.flatMap(persona => [persona.id, persona.display_name]),
+    MAIN_ASSISTANT_SHARING_KEY,
+  ]);
   const keptShares: Record<string, string[]> = {};
   for (const key of Reflect.ownKeys(shares)) {
     const value: unknown = Reflect.get(shares, key);

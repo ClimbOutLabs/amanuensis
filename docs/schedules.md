@@ -26,7 +26,7 @@ Skills
 - After you save a schedule on the Schedules page, it is paused. You can give it a test run, then activate it.
 - You can pause or resume a schedule on the Schedules page, or by asking in a chat. In a chat, a card shows the schedule and when it runs, and waits for your OK every time.
 - Creating or deleting a schedule in a chat also shows a card every time. Listing your schedules doesn't ask.
-- A schedule made in a chat keeps the persona the chat was using. What it may use is set on its card; see the next section.
+- A schedule made in a chat keeps the persona the chat was using. What it may use is set on its card; see the next section. A run for a persona answers on that persona's own model. If that persona's two choices have not been saved yet, the run stops before any model call and names the card to approve. Nobody watches a scheduled run, so it never asks in place of stopping.
 - An incognito chat can list schedules and reminders, but it can't make, change or cancel them.
 
 ## A schedule made in a chat

@@ -344,7 +344,7 @@ a direct mention, since the page may be about the owner and not the subject.
 Matches are ordered by:
 
 1. A name in the newest message before a name only in an earlier message.
-2. The vault, own vault first, then the shared vault, then any vault shared with the person. If two
+2. The vault, own vault first, then General Memory when the persona holds a granted General Memory decision, then any vault shared with the person. If two
    vaults have the same page, the first that has a readable copy is used. A page that cannot be read
    in one vault does not hide the same page in another.
 3. Direct mentions before possessive ones.
@@ -713,10 +713,11 @@ is repeated the next day, and every step is safe to repeat. A vault that stays b
 the next look. The lock is taken for each small change and never around a model call, so a save or a page edit is not held up.
 
 **The model without a turn.** `nightlyService.ts` builds the summarizer's context by hand: it respects the summaries switch
-(`readMemorySummarizeSetting`), uses the persona's own model for a persona's vault and otherwise the model new chats start
-on (`resolveDefaultChatModel`), and goes through `summaryModelFor`, so the same client, light-reasoning request, time
-budget, limit on calls at once and token budget apply. A turn's own summary model setting on its agent is not known here.
-With no model, steps 2 and 3 are skipped.
+(`readMemorySummarizeSetting`), binds a persona's vault to that persona's own model or a model designated private (DEC-21),
+and otherwise uses the model new chats start on (`resolveDefaultChatModel`). It goes through `summaryModelFor`, so the same
+client, light-reasoning request, time budget, limit on calls at once and token budget apply. A turn's own summary model
+setting on its agent is not known here. With no eligible model, that vault is skipped with a visible reason and steps 2
+and 3 do not run for it.
 
 **Step 1: ended statements, no model, every mode.** A fact under Now, Decided or Open whose `until` is before today
 (`endedBefore`: `2026-10` ends on 31 October) moves to Earlier with that `until`, through `moveFactToEarlier`, for all pages in

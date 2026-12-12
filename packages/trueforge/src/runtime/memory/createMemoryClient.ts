@@ -23,6 +23,8 @@ export function createMemoryClient(input: {
    * recipient. Absent means false (fail closed).
    */
   includeRaw?: boolean | undefined;
+  /** Main-assistant grant validity (destination stamps for @assistant grants). */
+  grantValidity?: Readonly<Record<string, boolean>> | undefined;
   /** Present → meaning-based recall is on. */
   embeddings?: EmbeddingClientOptions | undefined;
 }): MemoryClient {
@@ -32,6 +34,7 @@ export function createMemoryClient(input: {
     namespace: input.namespace,
     vaultScope: input.vaultScope,
     includeRaw: input.includeRaw,
+    grantValidity: input.grantValidity,
     // One subsystem per vault: each namespace keeps its own embedding store.
     embeddings:
       embeddingOptions === undefined

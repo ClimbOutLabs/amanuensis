@@ -1068,7 +1068,12 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
   private cachedStructured:
     { items: RecallItem[]; pages: PageEntry[]; today: string; withheld: number; planKey: string } | undefined;
   private readonly revalidateReadPlan:
-    (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;
+    | (() => Promise<{
+        namespaces: readonly string[];
+        includeRaw: boolean;
+        rawNamespaces?: readonly string[] | undefined;
+      }>)
+    | undefined;
   /** True only when summaries are off, so a turn is saved as its full exchange and a vanished one may be rebuilt from the chat. */
   private readonly keepsFullExchange: boolean;
   /** The person's time zone, so a recalled memory's day reads as they lived it. */
@@ -1112,7 +1117,13 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     loadRecallExclusions?: (() => Promise<readonly string[]>) | undefined;
     itemTrackingEnabled?: boolean | undefined;
     screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
-    revalidateReadPlan?: (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;
+    revalidateReadPlan?:
+      | (() => Promise<{
+          namespaces: readonly string[];
+          includeRaw: boolean;
+          rawNamespaces?: readonly string[] | undefined;
+        }>)
+      | undefined;
   }) {
     this.client = input.client;
     this.config = input.config;
@@ -1193,7 +1204,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     }
     try {
       const plan = await this.revalidateReadPlan();
-      return `${[...plan.namespaces].sort().join('|')}#${plan.includeRaw ? 'raw' : 'summary'}`;
+      return `${[...plan.namespaces].sort().join('|')}#${plan.includeRaw ? 'raw' : 'summary'}#${[...(plan.rawNamespaces ?? [])].sort().join('|')}`;
     } catch {
       return 'unavailable';
     }
@@ -1210,7 +1221,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     if (this.revalidateReadPlan === undefined || this.cachedStructured === undefined) {
       return;
     }
-    let plan: { namespaces: readonly string[]; includeRaw: boolean };
+    let plan: { namespaces: readonly string[]; includeRaw: boolean; rawNamespaces?: readonly string[] | undefined };
     try {
       plan = await this.revalidateReadPlan();
     } catch (error) {
@@ -1221,15 +1232,22 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       this.cachedStructured = undefined;
       return;
     }
-    const key = `${[...plan.namespaces].sort().join('|')}#${plan.includeRaw ? 'raw' : 'summary'}`;
+    const key = `${[...plan.namespaces].sort().join('|')}#${plan.includeRaw ? 'raw' : 'summary'}#${[...(plan.rawNamespaces ?? [])].sort().join('|')}`;
     if (key === this.cachedStructured.planKey) {
       return;
     }
     const allowed = new Set(plan.namespaces);
+    // DEC-24: raw entries are limited to the plan's raw namespaces (own vault
+    // and authorized General Memory); sharing-granted vaults carry summaries only.
+    const rawAllowed = new Set(plan.rawNamespaces ?? plan.namespaces);
     const namespaceOf = (id: string): string => (id.startsWith('md:') ? (id.slice(3).split(':')[0] ?? '') : '');
-    const items = this.cachedStructured.items.filter(
-      item => allowed.has(namespaceOf(item.id)) && (plan.includeRaw || item.metadata?.['memory_kind'] === 'summary'),
-    );
+    const items = this.cachedStructured.items.filter(item => {
+      const namespace = namespaceOf(item.id);
+      return (
+        allowed.has(namespace) &&
+        (item.metadata?.['memory_kind'] === 'summary' || (plan.includeRaw && rawAllowed.has(namespace)))
+      );
+    });
     const pages = this.cachedStructured.pages.filter(page => allowed.has(page.namespace));
     const formatted = formatMemoryBlock({
       results: items,
@@ -1793,16 +1811,36 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       text: formatItemLine({ item, today }),
     }));
 
-    const outcomes = await mapWithConcurrency(targets, this.config.screen.maxConcurrency, async target => ({
-      target,
-      result: await this.safeClassify(target.text, Math.max(0, screenDeadline - this.now())),
-    }));
+    // Authority is re-checked at each actual send (V8): a grant revoked or an
+    // origin made private while an item waited in the queue withholds the POST,
+    // and the item is delivered unscreened to the foreground recipient instead.
+    const outcomes = await mapWithConcurrency(targets, this.config.screen.maxConcurrency, async target => {
+      if (target.kind === 'item' && !(await this.screenAuthorize?.(target.item.metadata))) {
+        const withheldResult: ScreenClassifyResult = {
+          ok: false,
+          flagged: false,
+          score: 0,
+          reasonCode: 'screen_timeout',
+          reason: 'withheld before send',
+        };
+        return { target, result: withheldResult, eligible: false };
+      }
+      return {
+        target,
+        result: await this.safeClassify(target.text, Math.max(0, screenDeadline - this.now())),
+        eligible: true,
+      };
+    });
 
     const screenedInjected = new Set<RecallItem>();
     const records: MemoryScreenRecord[] = [];
     let withheld = 0;
 
-    for (const { target, result } of outcomes) {
+    for (const { target, result, eligible } of outcomes) {
+      if (!eligible && target.kind === 'item') {
+        unscreened.add(target.item);
+        continue;
+      }
       const decision = decideScreen({ id: target.id, origin: target.origin, result });
       if (decision.record !== undefined) {
         records.push(decision.record);

@@ -32,7 +32,12 @@ import {
   updatePersonaContextAuthorizationRoute,
   updatePersonaRoute,
 } from '../routes/personaRoutes';
-import { readVaultSharing, sanitizeNamespace } from '../runtime/memory/markdownMemoryFiles';
+import {
+  personaForVaultNamespace,
+  readVaultSharing,
+  sanitizeNamespace,
+  writeVaultSharing,
+} from '../runtime/memory/markdownMemoryFiles';
 import { createVaultClient } from '../runtime/memory/vaultClient';
 import {
   classifyModelFqn,
@@ -91,6 +96,13 @@ export interface PersonasRouterDeps {
   ensureAmanGuide: (input: { userId: string; modelProviderStore: IModelProviderStore }) => Promise<void>;
 }
 
+class PersonaDisclosureStaleError extends Error {
+  constructor() {
+    super('Disclosure examples changed since review');
+    this.name = 'PersonaDisclosureStaleError';
+  }
+}
+
 interface DisclosureExamples {
   general_memory: string[];
   learned_profile: string[];
@@ -110,6 +122,7 @@ async function loadDisclosureExamples(
   persona: Persona,
   modelProviderStore: IModelProviderStore,
   extraVaultNamespace?: string,
+  proposedModelName?: string,
 ): Promise<DisclosureExamples> {
   const client = createVaultClient({ logger: deps.logger, tenantId: TENANT_ID });
   const recent = async (namespace: string): Promise<string[]> => {
@@ -140,7 +153,7 @@ async function loadDisclosureExamples(
   };
   const classified = await classifyModelFqn({
     tenant_id: TENANT_ID,
-    fqn: persona.model_name,
+    fqn: proposedModelName ?? persona.model_name,
     modelProviderStore,
     modelPrivacyStore: deps.modelPrivacyStore,
   });
@@ -156,7 +169,7 @@ async function loadDisclosureExamples(
         }),
     disclosure_revision: safeguardRevision({
       persona_id: persona.id,
-      model_name: persona.model_name,
+      model_name: proposedModelName ?? persona.model_name,
       class_fingerprint: classified?.class_fingerprint ?? null,
       authorization: persona.context_authorization,
       examples,
@@ -213,7 +226,11 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
   const updateHandler: RouteHandler<typeof updatePersonaRoute> = async c => {
     const requestContext = deps.resolveRequestContext(c);
     const { persona_id: personaId } = c.req.valid('param');
-    const { persona, confirm_context_disclosure: confirmContextDisclosure } = c.req.valid('json');
+    const {
+      persona,
+      confirm_context_disclosure: confirmContextDisclosure,
+      context_disclosure_revision: contextDisclosureRevision,
+    } = c.req.valid('json');
     const existing = await deps.personaStore.getPersona({
       tenant_id: TENANT_ID,
       created_by: requestContext.subject.id,
@@ -228,25 +245,29 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       tenant_id: TENANT_ID,
       modelProviderStore: deps.resolveModelProviderStore(c),
     });
-    // PRIV-05: private-to-external reconfiguration needs the disclosure confirmation.
+    // PRIV-05: private-to-external reconfiguration needs a confirmation bound to
+    // the reviewed examples and the proposed destination, revalidated inside the
+    // write lock at commit (F6/V5). A bare boolean never restamps a grant.
     const modelStore = deps.resolveModelProviderStore(c);
-    const [beforeClassified, afterClassified] = await Promise.all([
-      classifyModelFqn({
-        tenant_id: TENANT_ID,
-        fqn: existing.model_name,
-        modelProviderStore: modelStore,
-        modelPrivacyStore: deps.modelPrivacyStore,
-      }),
-      classifyModelFqn({
-        tenant_id: TENANT_ID,
-        fqn: persona.model_name,
-        modelProviderStore: modelStore,
-        modelPrivacyStore: deps.modelPrivacyStore,
-      }),
-    ]);
+    const classifyPair = async (fromModel: string, toModel: string) =>
+      Promise.all([
+        classifyModelFqn({
+          tenant_id: TENANT_ID,
+          fqn: fromModel,
+          modelProviderStore: modelStore,
+          modelPrivacyStore: deps.modelPrivacyStore,
+        }),
+        classifyModelFqn({
+          tenant_id: TENANT_ID,
+          fqn: toModel,
+          modelProviderStore: modelStore,
+          modelPrivacyStore: deps.modelPrivacyStore,
+        }),
+      ]);
+    const [beforeClassified, afterClassified] = await classifyPair(existing.model_name, persona.model_name);
     const privateToExternal =
       beforeClassified?.classification === 'private' && afterClassified?.classification !== 'private';
-    if (privateToExternal && confirmContextDisclosure !== true) {
+    if (privateToExternal && (confirmContextDisclosure !== true || contextDisclosureRevision === undefined)) {
       return c.json(
         {
           error: {
@@ -259,6 +280,26 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
     }
     try {
       const updated = await withDisclosureWriteLock(async () => {
+        const current = await deps.personaStore.getPersona({
+          tenant_id: TENANT_ID,
+          created_by: requestContext.subject.id,
+          id: personaId,
+        });
+        if (current === undefined) {
+          return undefined;
+        }
+        const [nowBefore, nowAfter] = await classifyPair(current.model_name, persona.model_name);
+        const stillPrivateToExternal =
+          nowBefore?.classification === 'private' && nowAfter?.classification !== 'private';
+        if (stillPrivateToExternal) {
+          if (nowAfter === undefined || contextDisclosureRevision === undefined) {
+            throw new PersonaDisclosureStaleError();
+          }
+          const reviewed = await loadDisclosureExamples(deps, current, modelStore, undefined, persona.model_name);
+          if (contextDisclosureRevision !== reviewed.disclosure_revision) {
+            throw new PersonaDisclosureStaleError();
+          }
+        }
         const saved = await deps.personaStore.updatePersona({
           tenant_id: TENANT_ID,
           created_by: requestContext.subject.id,
@@ -266,18 +307,19 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
           id: personaId,
           ...persona,
         });
-        if (saved === undefined || !privateToExternal || afterClassified === undefined) {
+        if (saved === undefined || !stillPrivateToExternal || nowAfter === undefined) {
           return saved;
         }
-        // The confirmation covers the new external destination: re-stamp granted
-        // sources to it so granted dispatch matches the confirmed recipient.
+        // The confirmed destination carries the reviewed grants only: re-stamp
+        // granted GM/LP decisions and this persona's same-owner vault grants to
+        // it; cross-owner historical entries stay withheld (empty stamp).
         const authorization = structuredClone(saved.context_authorization);
         for (const source of ['general_memory', 'learned_profile'] as const) {
           if (authorization[source].status === 'granted') {
-            authorization[source] = { status: 'granted', destination_fingerprint: afterClassified.class_fingerprint };
+            authorization[source] = { status: 'granted', destination_fingerprint: nowAfter.class_fingerprint };
           }
         }
-        return (
+        const restamped =
           (await deps.personaStore.updatePersonaContextAuthorization({
             tenant_id: TENANT_ID,
             created_by: requestContext.subject.id,
@@ -285,14 +327,64 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             id: personaId,
             authorization,
             expected_authorization_revision: saved.authorization_revision,
-          })) ?? saved
+          })) ?? saved;
+        const tenantNamespace = sanitizeNamespace(TENANT_ID);
+        const sharing = await readVaultSharing({
+          baseDir: configuration.MEMORY_MARKDOWN_DIR,
+          tenantNamespace,
+        });
+        const keys = [current.id, current.display_name];
+        const ownNames = new Set(
+          (await deps.personaStore.listPersonas({ tenant_id: TENANT_ID, created_by: requestContext.subject.id })).map(
+            entry => entry.display_name,
+          ),
         );
+        const stamps: Record<string, Record<string, string>> = { ...(sharing.grant_fingerprints ?? {}) };
+        let stampsChanged = false;
+        for (const key of keys) {
+          const granted = sharing.shares[key] ?? [];
+          if (granted.length === 0) {
+            continue;
+          }
+          const next: Record<string, string> = { ...(stamps[key] ?? {}) };
+          for (const namespace of granted) {
+            const ownerName = personaForVaultNamespace(namespace);
+            next[namespace] = ownerName === null || ownNames.has(ownerName) ? nowAfter.class_fingerprint : '';
+            stampsChanged = stampsChanged || stamps[key]?.[namespace] !== next[namespace];
+          }
+          stamps[key] = next;
+        }
+        if (stampsChanged) {
+          await writeVaultSharing({
+            baseDir: configuration.MEMORY_MARKDOWN_DIR,
+            tenantNamespace,
+            sharing: {
+              version: 2,
+              revision: (sharing.revision ?? 0) + 1,
+              shares: sharing.shares,
+              grant_fingerprints: stamps,
+            },
+          });
+        }
+        return restamped;
       });
       if (updated === undefined) {
         return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
       }
       return c.json({ data: toWirePersona(updated) }, 200);
     } catch (error) {
+      if (error instanceof PersonaDisclosureStaleError) {
+        return c.json(
+          {
+            error: {
+              message:
+                'The examples or settings changed since they were shown. Review the disclosure examples again, then save.',
+              type: 'conflict',
+            },
+          },
+          409,
+        );
+      }
       if (error instanceof PersonaNameConflictError) {
         return c.json({ error: { message: error.message, type: 'conflict' } }, 409);
       }
@@ -311,8 +403,40 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
     if (persona === undefined) {
       return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
     }
-    const { vault_namespace: vaultNamespace } = c.req.valid('query');
-    const examples = await loadDisclosureExamples(deps, persona, deps.resolveModelProviderStore(c), vaultNamespace);
+    const { vault_namespace: vaultNamespace, proposed_model_name: proposedModelName } = c.req.valid('query');
+    if (vaultNamespace !== undefined) {
+      // DEC-25: a disclosure preview may only bind a namespace the caller owns
+      // (their persona vaults or topic vaults), never General Memory or another
+      // person's persona vault.
+      const ownerName = personaForVaultNamespace(vaultNamespace);
+      const ownNames = new Set(
+        (await deps.personaStore.listPersonas({ tenant_id: TENANT_ID, created_by: requestContext.subject.id })).map(
+          entry => entry.display_name,
+        ),
+      );
+      if (
+        vaultNamespace === 'default' ||
+        sanitizeNamespace(vaultNamespace) === sanitizeNamespace(TENANT_ID) ||
+        (ownerName !== null && !ownNames.has(ownerName))
+      ) {
+        return c.json(
+          {
+            error: {
+              message:
+                "That vault cannot be shared here. Share only your own personas' notes or topics, then review the examples again.",
+            },
+          },
+          400,
+        );
+      }
+    }
+    const examples = await loadDisclosureExamples(
+      deps,
+      persona,
+      deps.resolveModelProviderStore(c),
+      vaultNamespace,
+      proposedModelName,
+    );
     return c.json({ data: examples }, 200);
   };
 
@@ -337,7 +461,20 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             modelPrivacyStore: deps.modelPrivacyStore,
           })
         : undefined;
-    if (grantsExternalSource && classified?.classification !== 'private' && body.confirmed !== true) {
+    // F3/V5: reasserting an existing grant for a *different* recipient is a new
+    // authorization. A granted decision whose stamp no longer matches the current
+    // destination needs the same disclosure review as a newly granted source;
+    // an unchanged stamp is preserved without re-stamping.
+    const destinationChanged =
+      classified !== undefined &&
+      ((body.general_memory === 'granted' &&
+        existing.context_authorization.general_memory.status === 'granted' &&
+        existing.context_authorization.general_memory.destination_fingerprint !== classified.class_fingerprint) ||
+        (body.learned_profile === 'granted' &&
+          existing.context_authorization.learned_profile.status === 'granted' &&
+          existing.context_authorization.learned_profile.destination_fingerprint !== classified.class_fingerprint));
+    const needsDisclosure = grantsExternalSource || destinationChanged;
+    if (needsDisclosure && classified?.classification !== 'private' && body.confirmed !== true) {
       return c.json(
         {
           error: {
@@ -348,7 +485,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
         422,
       );
     }
-    if (grantsExternalSource && classified?.classification !== 'private') {
+    if (needsDisclosure && classified?.classification !== 'private') {
       // The confirmation binds the exact examples, model, and decisions shown (DR-02).
       const current = await loadDisclosureExamples(deps, existing, deps.resolveModelProviderStore(c));
       if (body.disclosure_revision !== current.disclosure_revision) {

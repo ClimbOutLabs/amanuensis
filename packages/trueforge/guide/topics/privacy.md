@@ -32,7 +32,7 @@ Some things go out, and only when needed:
 
 !!! tip "Keep your chats on your computer"
 
-    Use a model that runs on your computer. Then your chats never leave it. Web searches, maps and connectors still reach their own services.
+    Use a model that runs on your computer. Then your chats never leave it. A local model counts as private in Aman only when you tick **Private** beside it in Settings, Models. Web searches, maps and connectors still reach their own services.
 
 ## Models you mark private
 

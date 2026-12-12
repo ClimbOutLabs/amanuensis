@@ -38,7 +38,7 @@ When the main assistant answers, the section holds:
 - your name and how to address you
 - your profile, pinned preferences and learned profile
 
-When a [persona](../packages/trueforge/guide/topics/personas.md) answers, the persona is the only assistant identity. The server leaves out the main assistant's name, identity and voice. It keeps your name, how to address you, your profile, pinned preferences and learned profile.
+When a [persona](../packages/trueforge/guide/topics/personas.md) answers, the persona is the only assistant identity. The server leaves out the main assistant's name, identity and voice. It keeps your name, how to address you, your profile and pinned preferences. It includes the learned profile only when that persona has your permission to use it on its context card.
 
 The persona and its instructions stay visible in **Roles and Personas** and on the chat's "who is answering" button.
 
@@ -50,7 +50,7 @@ Profile learning is off until you turn on **Learn from conversations** in **Sett
 
 With learning on, learning has no model call of its own.
 
-1. After each finished turn, one helper call already decides what the turn holds that is worth remembering.
+1. After each finished turn with the main assistant, one helper call already decides what the turn holds that is worth remembering. Chats with a persona never teach the learned profile, including work that runs later in the background.
 2. That same call is shown the learned profile's lines. It also says which of the facts it kept belong in the profile: who you are, a lasting preference, or how you want the assistant to work with you.
 3. The server's own code then edits the document. A model never rewrites it.
 
@@ -73,7 +73,7 @@ So the profile holds your standing wishes and the most recent things you said ab
 - Learning never delays or fails the turn it learned from. Every failure inside it is logged and changes nothing.
 - The switch is read again after the turn, so turning it off while a turn is running takes effect for that turn too.
 - If you edit the profile while a turn is being learned from, the new lines are added to your edit.
-- The helper call uses the background model from **Roles and Personas**, else the main chat model. Its usage shows on the turn's usage line with the other helper calls.
+- The helper call uses the background model from **Roles and Personas**, else the main chat model. In a chat you marked private, a model you have not marked private never receives the chat's text for learning. Aman skips learning for that turn and tells you. Its usage shows on the turn's usage line with the other helper calls.
 
 ### The change trail
 

@@ -465,6 +465,51 @@ describe('markdownMemoryFiles', () => {
       }
     });
 
+    it('never adds General Memory through a sharing entry when the card denied it (F2/H1)', async () => {
+      const dir = await makeDir();
+      try {
+        await writeVaultSharing({
+          baseDir: dir,
+          tenantNamespace: 'tenant-1',
+          sharing: { version: 2, shares: { Alpha: ['default'] } },
+        });
+        const denied: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id', generalMemoryGranted: false };
+        expect(await vaultReadNamespaces({ baseDir: dir, tenantNamespace: 'tenant-1', scope: denied })).toEqual([
+          'tenant-1__persona_Alpha',
+        ]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('withholds a sharing namespace whose destination stamp is absent or stale (F1/H3)', async () => {
+      const dir = await makeDir();
+      try {
+        await writeVaultSharing({
+          baseDir: dir,
+          tenantNamespace: 'tenant-1',
+          sharing: { version: 2, shares: { Alpha: ['finance', 'travel'] } },
+        });
+        const scoped: VaultScope = {
+          personaName: 'Alpha',
+          personaId: 'persona-alpha-id',
+          generalMemoryGranted: false,
+          grantValidity: { finance: true, travel: false },
+        };
+        expect(await vaultReadNamespaces({ baseDir: dir, tenantNamespace: 'tenant-1', scope: scoped })).toEqual([
+          'tenant-1__persona_Alpha',
+          'tenant-1__finance',
+        ]);
+        // An absent stamp is not validity: with a validity map supplied, unlisted namespaces are withheld.
+        const unstamped: VaultScope = { ...scoped, grantValidity: {} };
+        expect(await vaultReadNamespaces({ baseDir: dir, tenantNamespace: 'tenant-1', scope: unstamped })).toEqual([
+          'tenant-1__persona_Alpha',
+        ]);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
     it('does not apply another persona grants or inherited object keys', async () => {
       const dir = await makeDir();
       try {

@@ -726,6 +726,7 @@ export class PersonasClient {
      * @param {TrueForge.GetDisclosureExamplesPersonasRequest} request
      * @param {PersonasClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link TrueForge.BadRequestError}
      * @throws {@link TrueForge.UnauthorizedError}
      * @throws {@link TrueForge.NotFoundError}
      * @throws {@link errors.TrueForgeError}
@@ -747,9 +748,10 @@ export class PersonasClient {
         request: TrueForge.GetDisclosureExamplesPersonasRequest = {},
         requestOptions?: PersonasClient.RequestOptions,
     ): Promise<core.WithRawResponse<TrueForge.GetPersonaDisclosureExamplesResponse>> {
-        const { vaultNamespace } = request;
+        const { vaultNamespace, proposedModelName } = request;
         const _queryParams: Record<string, unknown> = {
             vault_namespace: vaultNamespace,
+            proposed_model_name: proposedModelName,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -791,6 +793,17 @@ export class PersonasClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new TrueForge.BadRequestError(
+                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
+                            unrecognizedObjectKeys: "passthrough",
+                            allowUnrecognizedUnionMembers: true,
+                            allowUnrecognizedEnumValues: true,
+                            skipValidation: true,
+                            breadcrumbsPrefix: ["response"],
+                        }),
+                        _response.rawResponse,
+                    );
                 case 401:
                     throw new TrueForge.UnauthorizedError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {

@@ -847,6 +847,25 @@ describe("PersonasClient", () => {
             .mockEndpoint()
             .get("/api/v1/personas/persona_id/context-disclosure-examples")
             .respondWith()
+            .statusCode(400)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.getDisclosureExamples("persona_id");
+        }).rejects.toThrow(TrueForgeTypes.BadRequestError);
+    });
+
+    test("get_disclosure_examples (3)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .get("/api/v1/personas/persona_id/context-disclosure-examples")
+            .respondWith()
             .statusCode(401)
             .jsonBody(rawResponseBody)
             .build();
@@ -856,7 +875,7 @@ describe("PersonasClient", () => {
         }).rejects.toThrow(TrueForgeTypes.UnauthorizedError);
     });
 
-    test("get_disclosure_examples (3)", async () => {
+    test("get_disclosure_examples (4)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 

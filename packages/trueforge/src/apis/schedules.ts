@@ -277,6 +277,7 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
     namespace: item.schedule.tenant_id,
     vaultScope: memoryReadPlan.vaultScope,
     includeRaw: memoryReadPlan.includeRaw,
+    grantValidity: memoryReadPlan.grantValidity,
     // Same meaning-based recall wiring as the chat route: one subsystem singleton per
     // vault, degrading to keyword-only until the model is ready.
     embeddings: configuration.MEMORY_EMBEDDINGS_ENABLED
@@ -332,6 +333,13 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
       chatSearchIndexer: deps.chatSearchIndexer,
       personalizationProfile,
       personaContext: prepared.persona === undefined ? undefined : buildPersonaContext(prepared.persona),
+      // The turn gate reads the persona through this store (V6): passing only
+      // getPersona previously left every scheduled persona turn refused. The
+      // schedule already resolved its one persona, so listing returns just it.
+      personaStore: {
+        getPersona: (input, transaction) => deps.personaStore.getPersona(input, transaction),
+        listPersonas: () => Promise.resolve(prepared.persona === undefined ? [] : [prepared.persona]),
+      },
       memoryClient,
       logger: deps.logger,
       // A scheduled run has no browser, so its day and times follow the schedule's own time zone.

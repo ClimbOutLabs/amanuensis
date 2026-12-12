@@ -226,16 +226,31 @@ export function createPersonaApi(fetcher: typeof fetch): PersonaApi {
     async createPersona(draft: PersonaDraft) {
       return parsePersona(await readData(await fetcher(PERSONAS_URL, jsonInit('POST', { persona: draft }))));
     },
-    async updatePersona(id: string, draft: PersonaDraft, options?: { confirmContextDisclosure?: boolean | undefined }) {
+    async updatePersona(
+      id: string,
+      draft: PersonaDraft,
+      options?: { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined },
+    ) {
       const url = `${PERSONAS_URL}/${encodeURIComponent(id)}`;
       const body: Record<string, unknown> = { persona: draft };
       if (options?.confirmContextDisclosure === true) {
         body.confirm_context_disclosure = true;
       }
+      if (options?.contextDisclosureRevision !== undefined) {
+        body.context_disclosure_revision = options.contextDisclosureRevision;
+      }
       return parsePersona(await readData(await fetcher(url, jsonInit('PUT', body))));
     },
-    async getPersonaDisclosureExamples(personaId: string, vaultNamespace?: string) {
-      const query = vaultNamespace === undefined ? '' : `?vault_namespace=${encodeURIComponent(vaultNamespace)}`;
+    async getPersonaDisclosureExamples(personaId: string, vaultNamespace?: string, proposedModelName?: string) {
+      const params = new URLSearchParams();
+      if (vaultNamespace !== undefined) {
+        params.set('vault_namespace', vaultNamespace);
+      }
+      if (proposedModelName !== undefined) {
+        params.set('proposed_model_name', proposedModelName);
+      }
+      const queryString = params.toString();
+      const query = queryString === '' ? '' : `?${queryString}`;
       const url = `${PERSONAS_URL}/${encodeURIComponent(personaId)}/context-disclosure-examples${query}`;
       return parseDisclosureExamples(await readData(await fetcher(url)));
     },

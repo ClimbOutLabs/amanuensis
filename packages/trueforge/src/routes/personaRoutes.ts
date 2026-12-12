@@ -157,6 +157,10 @@ export const getPersonaDisclosureExamplesRoute = createRoute({
       content: { 'application/json': { schema: GetPersonaDisclosureExamplesResponseSchema } },
       description: 'Disclosure examples and revision.',
     },
+    400: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'The proposed vault namespace cannot be shared by this caller.',
+    },
     ...notFoundResponse,
     ...protectedResponses,
   },

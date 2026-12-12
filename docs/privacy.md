@@ -13,7 +13,7 @@ For a short overview, see [Your privacy](../packages/trueforge/guide/topics/priv
 
     If you use a hosted model, the company running it sees each chat. That includes your messages, what Aman knows about you, the memories it recalls, and anything Aman reads for you, such as emails and files.
 
-    To keep chats on your computer, use only local models. Web searches, maps and connectors still reach their own services, as listed below.
+    To keep chats on your computer, use only local models. A local model counts as private in Aman only when you tick **Private** beside it in **Settings**, **Models**. Web searches, maps and connectors still reach their own services, as listed below.
 
 ## What leaves your computer
 
