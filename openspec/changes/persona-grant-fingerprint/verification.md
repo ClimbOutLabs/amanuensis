@@ -16,13 +16,15 @@
   - the panel round 3 correction commit on this branch (dialog classification
     from the server refusal, changed-decisions-only payloads, fingerprint
     refetch on designation change, 409 reload recovery, optional wire field,
-    dispatch guard tests, and their tests). A commit cannot name its own
-    hash inside itself; the exact recheck candidate hash is the one the
-    panel runner records in its output header for the round that reviewed
-    this tree.
-- This record and the rest of the change directory are documentation on top
-  of those code commits, in the order listed. Test counts below are for the
-  round 3 correction tree.
+    dispatch guard tests, and their tests)
+  - `4ecfe1d44` (panel round 6 corrections: dialog section and payload
+    snapshots, persona PUT dialog recovery, stable refusal codes, server
+    external re-confirmation and persona-move tests). The test counts below
+    were run against this commit's tree. This documentation commit adds
+    records only and changes no code, so the counts describe the exact
+    code tree the panel recheck reviews. A commit cannot name its own
+    hash inside itself; the runner-recorded recheck hash is the panel
+    header for the round that reviewed this tree.
 
 ## Environment
 
@@ -38,7 +40,7 @@ noted per check.
 
 Coordinator-executed (author), not reviewer evidence:
 
-- Jest `tests/unit/apis/personas.test.ts`: 22 passed. New cases: grant for
+- Jest `tests/unit/apis/personas.test.ts`: 23 passed. New cases: grant for
   an unclassifiable model refused with stored decisions unchanged;
   designated-private stale grant restamps on re-save and disclosure examples
   report the current class fingerprint; one-source revocation on an
@@ -46,7 +48,7 @@ Coordinator-executed (author), not reviewer evidence:
   departed model refused with the row unchanged; stale external grant
   re-confirms only with a matching disclosure revision (wrong revision
   returns 409 with the record unchanged).
-- Vitest `PersonaSettings.test.tsx`: 19 passed. New cases: stale external
+- Vitest `PersonaSettings.test.tsx`: 22 passed. New cases: stale external
   grant re-confirmed through the disclosure dialog in one save; failed
   fingerprint lookup keeps Save available and confirms through the dialog;
   unclassifiable model shows choose-the-model guidance and still allows
