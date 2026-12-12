@@ -1,0 +1,78 @@
+# Verification record
+
+## Candidate
+
+- Branch: `fix/persona-grant-fingerprint`.
+- Base: `main` at 25a5bd459255414fd9eeec8e9fd6a32528932ead.
+- Code commits under review:
+  - `5c8f9e77f756421704d180a54f0358a837609353` (server refusal, fingerprint
+    exposure, card stale detection, server and UI tests)
+  - `c5186aac4` (panel round 1 correction: unknown fingerprint keeps Save
+    available, plus its Vitest case)
+- This record and the rest of the change directory are documentation on top
+  of those code commits. The panel recheck candidate is the docs commit
+  containing this file; its code tree is identical to `c5186aac4` plus
+  documentation.
+
+## Environment
+
+Buildbox `opc@100.113.87.108` (host `buildbox-vcn`, arm64), candidate folder
+`~/amanuensis-candidate-persona-fp` synced from the worktree excluding
+`node_modules`, `dist`, and `.git`, under `flock` on `~/persona-fp.lock`.
+`pnpm check:execution-env` passed (node v22.23.2, pnpm 11.16.0). The .git
+exclusion and the synthetic single commit on the buildbox are limitations:
+git-based checks that need real history ran in the DGX checkouts instead, as
+noted per check.
+
+## Checks executed
+
+Coordinator-executed (author), not reviewer evidence:
+
+- Jest `tests/unit/apis/personas.test.ts`: 19 passed. New cases: grant for
+  an unclassifiable model refused with stored decisions unchanged;
+  designated-private stale grant restamps on re-save and disclosure examples
+  report the current class fingerprint.
+- Vitest `PersonaSettings.test.tsx`: 12 passed. New cases: stale external
+  grant re-confirmed through the disclosure dialog in one save; failed
+  fingerprint lookup keeps Save available and confirms through the dialog.
+- Frontend `tests/personaApi.test.ts`: 10 passed.
+- `pnpm --filter @truefoundry/trueforge typecheck:only`: clean.
+- `trueforge-ui` typecheck (`tsc --noEmit`): clean.
+- Frontend typecheck: clean after building `trueforge-ui` so its
+  declarations exist in the candidate tree.
+- Changed-file ESLint: clean for the touched server and UI files. The
+  frontend `personaApi.ts` lint showed unresolved-type errors only because
+  the UI package declarations were absent in the candidate tree; the same
+  file typechecks clean once the UI build exists.
+- New-assertions check (`--base main --head fix/persona-grant-fingerprint`,
+  run from the fix worktree with the main checkout's dependencies):
+  "No added type or non-null assertions."
+
+Reviewer-executed: none. Panel sessions are read-only static reviews; they
+ran no tests. Round 1 verdicts and dispositions are in
+`reviews/2026-12-12-panel-round1-consolidation.md`.
+
+## Live evidence behind the fix
+
+From the running sidd-nextgen instance on 2026-12-12 (read-only queries and
+logs): nine personas granted with null fingerprints, one stamped for the
+model's former external classification while `qwen4` is designated private,
+dispatch refusals at 12:00 and 12:01 UTC for Cole, successful Cole re-stamp
+via the toggle workaround at 12:02 UTC, and a passing turn after that.
+
+## Not verified
+
+- The full `pnpm test:trueforge`, `pnpm test:trueforge-ui`, and
+  `pnpm test:frontend` suites. Only the targeted files named above ran.
+- Packaged consumers and built-app journeys. The disclosure response gained
+  an additive field; SDK regeneration happens in CI.
+- A live re-test of a stale persona after deploying this change. That needs
+  a release train and owner sign-off.
+- The UI panel lens. The `ui-reviewer` agent does not exist on `main`, so
+  the confined runner cannot start it against this candidate.
+
+## Rollback
+
+Revert the branch. No migration was introduced. Records written under the
+new code (real fingerprints, refusal errors) remain valid under the old
+code.

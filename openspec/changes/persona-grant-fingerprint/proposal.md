@@ -1,0 +1,100 @@
+# Persona grant fingerprint stamping fix
+
+## Problem
+
+A persona turn can fail at final send with "Context access changed before this
+could send. Nothing was sent. Review the persona context card, then try
+again." and keep failing after the owner reviews the card. Live evidence from
+the sidd-nextgen instance on 2026-12-12:
+
+- Nine personas were stored as granted for General Memory and the Learned
+  Profile with a null destination fingerprint. The dispatch guard compares the
+  recorded fingerprint with the model destination fingerprint at send time, so
+  a null stamp can never match.
+- One persona (Vishwa) was stamped for the model destination while its
+  classification was external. The owner then designated that model private,
+  which changed the class fingerprint and made the stamp stale.
+- The context card compared only granted/denied status. A stale or null stamp
+  looked unchanged, Save stayed disabled, and the only recovery was to
+  unselect and reselect a checkbox and save twice. The owner confirmed this
+  workaround repaired Cole at 12:02 UTC, after which its fingerprint matched
+  the current private class fingerprint and the turn passed.
+
+Root causes, in order along the request path:
+
+1. The context-authorization save stamped a null fingerprint when the
+   persona's model could not be classified (for example after the model left
+   the catalog), and still reported success.
+2. A persona model change restamped grants only on a private-to-external
+   move. Other destination or classification changes left the old stamp in
+   place with no recovery path in the edit flow.
+3. The context card could not detect a stale grant and disabled Save when the
+   visible choices were unchanged.
+
+## Outcome
+
+- A grant can only be recorded for a model whose current destination and
+  classification fingerprint can be established. Otherwise the save is
+  refused and the stored decisions are unchanged.
+- A persona model change to a destination that cannot be classified is
+  refused before saving when any source is granted.
+- The disclosure-examples response carries the persona model's current class
+  fingerprint. The context card compares it with each recorded grant, enables
+  Save for a stale grant without requiring a toggle, shows the disclosure
+  dialog for external models, and keeps Save available when the fingerprint
+  lookup fails, letting the server decide what confirmation is needed.
+
+## Non-goals
+
+- Changing the fingerprint inputs, the dispatch guard rules, or which
+  classification transitions require disclosure. Stale grants still fail
+  closed at dispatch (PRIV-07).
+- Pre-existing privacy-slice defects found by the panel while tracing
+  adjacent code (final-send revocation recheck for General Memory and vault
+  stamps, disclosure validation outside the write lock, import writing the
+  sharing file inside its transaction, boot legacy stamping of the main
+  assistant grantee, vault-grant re-confirmation, reference-agent foreground
+  resolution, corrupt sharing file handling, and knowledge examples in the
+  private-to-external dialog). Those belong to separate changes; see
+  `reviews/2026-12-12-panel-round1-consolidation.md`.
+- Repairing already-stamped live records automatically. Existing stale or
+  null stamps stay fail-closed until the owner re-confirms them on the card,
+  which this change makes possible in one save. No data migration runs.
+
+## Authority and owner decisions
+
+- Approved specs: `openspec/specs/persona-context-authorization/spec.md`
+  (CTX-02, CTX-03, CTX-04) and
+  `openspec/specs/privacy-aware-inference/spec.md` (PRIV-05, PRIV-07).
+- Decisions: DEC-15 (privacy-aware inference as specified), DEC-16 (explicit
+  persona context authorization is the one authoritative state), DEC-17
+  (vault sharing safeguards), DEC-19 (import never substitutes a persona
+  model; reassignment on the importing instance is an explicit safeguarded
+  act), DEC-24 and DEC-25 (raw recall scope and same-owner sharing, adjacent
+  boundaries only).
+- Owner, in the reporting session on 2026-12-12: reported the failure, then
+  confirmed that unselecting and reselecting the two checkboxes repaired the
+  persona. The owner also directed that the panel reviewer model `SubQ`
+  (`opencode/subq-savant-1.4-free`) is available here, after the GPT reviewer
+  hit its usage limit and muse reviewer models were unavailable in the
+  confined runner. SubQ shares the opencode provider ID with the author model
+  (`muse-ember-1.1-free`) but is a different model family. The substitution
+  and provider overlap are recorded in the review record, not hidden.
+
+## Risk route
+
+Critical (privacy authorization, persistent authorization state, public wire
+contract). Standard controls apply: boundary analysis in `design.md`,
+targeted tests, panel review including the UI lens where the agent exists.
+
+## Affected contracts
+
+- `GET /api/v1/personas/{persona_id}/context-disclosure-examples` response
+  gains `class_fingerprint` (string or null). The SDK and OpenAPI copies are
+  generated by CI and are not hand-edited.
+- `PATCH /api/v1/personas/{persona_id}/context-authorization` can now return
+  422 when a granted source's model cannot be classified. Previously it
+  returned 200 with a null fingerprint.
+- `PUT /api/v1/personas/{persona_id}` can now return the existing 409
+  disclosure-stale response for an unverifiable model change with granted
+  sources, before anything is saved.
