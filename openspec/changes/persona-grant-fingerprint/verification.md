@@ -24,12 +24,15 @@
     dialog freshness gating, stable-code test assertions)
   - `78c6bdb6c` (panel round 8 corrections: catalog-identity and focus
     refetch of the fingerprint, mixed-state server test, design rows for
-    producer/import/cross-process/rollback). The test counts below were
-    run against this commit's tree. This documentation commit adds
-    records only and changes no code, so the counts describe the exact
-    code tree the panel recheck reviews. A commit cannot name its own
-    hash inside itself; the runner-recorded recheck hash is the panel
-    header for the round that reviewed this tree.
+    producer/import/cross-process/rollback)
+  - `329717ac9` (panel round 9 corrections: import preserves archived
+    context authorization per DEC-27, dialog freshness gating, DEC-28
+    single-process record). The test counts below were run against this
+    commit's tree. This documentation commit adds records only and
+    changes no code, so the counts describe the exact code tree the panel
+    recheck reviews. A commit cannot name its own hash inside itself; the
+    runner-recorded recheck hash is the panel header for the round that
+    reviewed this tree.
 
 ## Environment
 
@@ -69,6 +72,9 @@ Coordinator-executed (author), not reviewer evidence:
   generated wire suite (1502 passed). `class_fingerprint` is present in
   both OpenAPI copies and the SDK types. The regenerated outputs are
   committed with this change.
+- Jest `tests/unit/dataImport/modelProviderRoundTrip.test.ts`: 4 passed,
+  including archived persona context authorization surviving export and
+  import.
 - Jest `tests/unit/runtime/privacyDispatchGuard.test.ts`: 3 passed
   (grantMatchesRecipient matching rules; dispatch guard refuses before the
   inner client call and dispatches when authorized).
