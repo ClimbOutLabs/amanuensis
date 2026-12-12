@@ -60,13 +60,16 @@ if (totalMb !== undefined && totalMb < 16_384) {
 }
 notes.push(`process heapTotal now ${heapMb} MB (cap applies at process start via NODE_OPTIONS)`);
 
-let dirty = 'unknown';
-try {
-  dirty =
-    execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim() === '' ? 'clean' : 'dirty';
-} catch {
-  dirty = 'unknown';
+function worktreeState() {
+  try {
+    return execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim() === ''
+      ? 'clean'
+      : 'dirty';
+  } catch {
+    return 'unknown';
+  }
 }
+const dirty = worktreeState();
 
 const fingerprint = {
   host: hostname(),
