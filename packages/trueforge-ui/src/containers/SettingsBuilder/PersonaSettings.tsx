@@ -429,6 +429,16 @@ const PersonaContextCard: FC<{
           // (its examples and revision are stale) and show the reason here.
           closeDisclosureDialog();
         }
+        if (
+          typeof caught === 'object' &&
+          caught !== null &&
+          'code' in caught &&
+          Reflect.get(caught, 'code') === 'model_unverifiable'
+        ) {
+          // The model cannot be verified, so this dialog cannot succeed.
+          // Close it and show the reason on the card.
+          closeDisclosureDialog();
+        }
         setError(message);
       })
       .finally(() => setBusy(false));
@@ -449,14 +459,15 @@ const PersonaContextCard: FC<{
     const generation = fingerprintGeneration.current;
     void getDisclosureExamples(persona.id)
       .then(examples => {
-        if (generation === fingerprintGeneration.current) {
-          setCurrentFingerprint(examples.class_fingerprint);
-        }
-        if (examples.class_fingerprint === null) {
-          setError('The model for this persona could not be verified. Choose the model again with Edit.');
+        if (generation !== fingerprintGeneration.current) {
+          // A newer lookup superseded this click. Let the server decide the
+          // write instead of silently dropping the save.
+          writeDecisions(false);
           return;
         }
-        if (generation !== fingerprintGeneration.current) {
+        setCurrentFingerprint(examples.class_fingerprint);
+        if (examples.class_fingerprint === null) {
+          setError('The model for this persona could not be verified. Choose the model again with Edit.');
           return;
         }
         // The fresh fingerprint already matches every included grant, so
@@ -475,6 +486,11 @@ const PersonaContextCard: FC<{
           (!includeGeneral || desiredGeneral !== 'granted' || recorded.general_memory.status === 'granted') &&
           (!includeLearned || desiredLearned !== 'granted' || recorded.learned_profile.status === 'granted')
         ) {
+          // Nothing needs re-confirmation. A bundled changed decision (for
+          // example a revocation) still writes; the server decides the rest.
+          if (anyStatusChanged) {
+            writeDecisions(false);
+          }
           return;
         }
         openDisclosureDialog(examples, false);

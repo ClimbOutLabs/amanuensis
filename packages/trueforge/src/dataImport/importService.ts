@@ -2074,7 +2074,23 @@ async function importArchive<TTransaction>(
               aliases: persona.aliases,
               instructions: persona.instructions,
               model_name: persona.model_name,
+              mail_accounts: persona.mail_accounts,
+              calendar_accounts: persona.calendar_accounts,
               updated_by: subjectId,
+            },
+            tx,
+          );
+          // Restore carries the archived context choices with the persona
+          // (DEC-19, DEC-27). Stamps stay as archived: a stale or null stamp
+          // remains fail-closed at dispatch until the owner re-confirms it.
+          await deps.personaStore.updatePersonaContextAuthorization(
+            {
+              tenant_id: tenantId,
+              created_by: subjectId,
+              updated_by: subjectId,
+              id: persona.id,
+              authorization: structuredClone(persona.context_authorization),
+              expected_authorization_revision: 0,
             },
             tx,
           );

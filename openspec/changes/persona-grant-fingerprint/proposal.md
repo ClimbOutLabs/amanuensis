@@ -61,6 +61,9 @@ Root causes, in order along the request path:
   The persona context card is the re-confirmation surface for stale or null
   stamps. The sharing panel keeps its existing toggle behavior and generic
   failure line.
+- Binding the proposed grant set into the disclosure revision, and deriving
+  persona-move dialog sections from current server state instead of the
+  list snapshot. Both are pre-existing residuals recorded in the design.
 - Repairing already-stamped live records automatically. Existing stale or
   null stamps stay fail-closed until the owner re-confirms them on the card,
   which this change makes possible in one save. No data migration runs.
@@ -93,6 +96,10 @@ Root causes, in order along the request path:
   owner did not confirm for that record (PRIV-07, DEC-16). Recovery is the
   owner's one-save re-confirmation on the card (or the toggle sequence on
   older builds). Recorded as DEC-26 in `openspec/DECISIONS.md`.
+- Owner decisions recorded 2026-12-12 (panel round 9 H-01/H-02): import
+  preserves persona context choices and stamps (DEC-27, implemented in
+  this change), and single-process write serving is the supported Aman
+  deployment shape (DEC-28).
 
 ## Risk route
 
