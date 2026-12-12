@@ -696,6 +696,40 @@ describe('personas router', () => {
     });
   });
 
+  it('refuses a new grant with a retryable 503 when classification lookup fails', async () => {
+    const { personas, personaStore, modelProviderStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const original = modelProviderStore.getProvider.bind(modelProviderStore);
+    modelProviderStore.getProvider = async () => {
+      throw new Error('store unavailable');
+    };
+    try {
+      const refused = await personas.request(
+        `/${persona.id}/context-authorization`,
+        jsonInit('PATCH', {
+          general_memory: 'granted',
+          learned_profile: 'denied',
+          expected_authorization_revision: 0,
+        }),
+      );
+      expect(refused.status).toBe(503);
+      const refusal = z
+        .object({ error: z.object({ message: z.string(), code: z.string().nullable().optional() }) })
+        .parse(await refused.json());
+      expect(refusal.error.code).toBe('model_unverifiable');
+      expect(refusal.error.message).toContain('Try again');
+    } finally {
+      modelProviderStore.getProvider = original;
+    }
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory.status).toBe('unconfigured');
+  });
+
   it('keeps context decisions and disclosure examples owner-scoped', async () => {
     const { personas, as } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));

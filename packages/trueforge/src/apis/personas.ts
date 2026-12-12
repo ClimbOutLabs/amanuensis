@@ -135,9 +135,19 @@ async function loadDisclosureExamples(
     baseDir: configuration.MEMORY_MARKDOWN_DIR,
     tenantNamespace: sanitizeNamespace(TENANT_ID),
   });
+  const ownDisplayNames = new Set(
+    (await deps.personaStore.listPersonas({ tenant_id: TENANT_ID, created_by: persona.created_by })).map(
+      entry => entry.display_name,
+    ),
+  );
   const grantedNamespaces = [
     ...new Set([...(sharing.shares[persona.id] ?? []), ...(sharing.shares[persona.display_name] ?? [])]),
-  ];
+  ].filter(namespace => {
+    // Same-owner rule (DEC-25), as in boot stamping: a name-keyed historical
+    // entry is listed only when its owner name belongs to this persona's owner.
+    const ownerName = personaForVaultNamespace(namespace);
+    return ownerName === null || ownDisplayNames.has(ownerName);
+  });
   const profile = await deps.personalizationStore.getProfile({
     tenant_id: TENANT_ID,
     created_by: persona.created_by,
@@ -470,6 +480,27 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             return undefined;
           })
         : undefined;
+    // A re-confirmation save whose lookup failed must not silently preserve
+    // the old stamp while reporting success. A pure revocation (no granted
+    // source in the body, or only unchanged grants beside a denial) still
+    // proceeds below with unchanged grants preserved.
+    const revokesOnly =
+      (body.general_memory !== 'granted' || existing.context_authorization.general_memory.status === 'granted') &&
+      (body.learned_profile !== 'granted' || existing.context_authorization.learned_profile.status === 'granted') &&
+      ((body.general_memory === 'denied' && existing.context_authorization.general_memory.status === 'granted') ||
+        (body.learned_profile === 'denied' && existing.context_authorization.learned_profile.status === 'granted') ||
+        (body.general_memory === undefined && body.learned_profile === undefined));
+    if (classifyState.failed && !revokesOnly && (body.general_memory === 'granted' || body.learned_profile === 'granted')) {
+      return c.json(
+        {
+          error: {
+            message: "This persona's model could not be verified right now, so nothing was saved. Try again in a moment.",
+            code: 'model_unverifiable',
+          },
+        },
+        503,
+      );
+    }
     // A new grant for a model that cannot be classified has no destination to
     // stamp. Saving it anyway would record granted with a null fingerprint,
     // which the dispatch guard can never match, so the persona could never

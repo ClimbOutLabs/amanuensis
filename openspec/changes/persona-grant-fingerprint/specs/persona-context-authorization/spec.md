@@ -16,6 +16,13 @@ Every persona SHALL carry an explicit user decision for General Memory access an
 - **WHEN** a user approves the card with both options unchecked
 - **THEN** both sources are recorded denied and the persona may infer
 
+#### Scenario: Card approved with a new grant on an unverifiable model
+
+- **WHEN** a user approves the card selecting a source whose model cannot
+  be classified
+- **THEN** the whole save is refused, neither decision is recorded, and the
+  stored decisions stay as they were
+
 ## ADDED Requirements
 
 ### Requirement: CTX-07 — Grant stamping integrity

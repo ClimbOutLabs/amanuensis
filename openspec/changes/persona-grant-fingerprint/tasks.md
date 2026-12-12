@@ -2,6 +2,8 @@
 
 - [x] Refuse context-authorization grants whose model cannot be classified,
   instead of stamping a null fingerprint (CTX-02, PRIV-07).
+- [x] Import preserves archived persona context authorization and stamps
+  (DEC-27), asserted by the export/import round-trip test.
 - [x] Persona saves already refuse a model that is not configured, before
   saving (pre-existing availability assertion; evidenced by the departed-model
   update test).

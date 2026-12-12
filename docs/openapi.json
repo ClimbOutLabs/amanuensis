@@ -23765,6 +23765,16 @@
               }
             },
             "description": "Refused when granting needs disclosure confirmation first (error.code disclosure_required), or when a new grant cannot be verified against the persona model (error.code model_unverifiable)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The persona model could not be verified right now (error.code model_unverifiable). Nothing was saved. Retry shortly."
           }
         },
         "summary": "Record persona context-access decisions",
@@ -23779,7 +23789,7 @@
     },
     "/api/v1/personas/{persona_id}/context-disclosure-examples": {
       "get": {
-        "description": "Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).",
+        "description": "Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present and the model class_fingerprint the card compares with recorded grants (CTX-04).",
         "parameters": [
           {
             "description": "Stable persona identifier.",
