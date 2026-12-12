@@ -119,3 +119,6 @@ __pycache__/
 *.pyc
 # A person's own Compose settings, such as core pins (docs/voice-input.mdx).
 docker-compose.override.yml
+
+# Nested session worktrees: local checkouts, never part of this tree.
+.muse/worktrees/

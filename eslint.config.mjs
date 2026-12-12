@@ -57,6 +57,8 @@ export default defineConfig(
       '**/*.gen.ts',
       // Railway IaC config: consumed by the railway CLI, not part of a package tsconfig.
       '.railway/**',
+      // Nested session worktrees: local checkouts, never part of this tree.
+      '.muse/**',
     ],
   },
   {

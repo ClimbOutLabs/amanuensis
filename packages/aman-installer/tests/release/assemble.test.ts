@@ -115,7 +115,7 @@ test('a setup download that is not the windows build refuses loudly', () => {
   if (!('problem' in result)) {
     assert.fail('the assembly should refuse');
   }
-  assert.match(result.problem, /not the same program as the Windows build/);
+  assert.match(result.problem, /not the same program as the Windows x64 build/);
 });
 
 test('two records that disagree about a file refuse loudly', () => {

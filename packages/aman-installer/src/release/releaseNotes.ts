@@ -20,7 +20,7 @@ export function releaseNotesText({
   return [
     `## Aman ${release}`,
     '',
-    `**Windows:** download ${SETUP_ASSET_NAME} and open it. Windows may show a blue "Windows protected your PC" box, because Aman Setup is not signed with a Windows publisher certificate. Choose **More info**, then **Run anyway**. Check the file first, as below, if you want to be sure it is ours.`,
+    `**Windows:** download ${SETUP_ASSET_NAME} and open it. On a Windows ARM64 computer, download Aman-Setup-arm64.exe instead. Windows may show a blue "Windows protected your PC" box, because Aman Setup is not signed with a Windows publisher certificate. Choose **More info**, then **Run anyway**. Check the file first, as below, if you want to be sure it is ours.`,
     '',
     '### Check your download',
     '',

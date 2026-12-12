@@ -2,6 +2,17 @@
 
 This repo follows a simple rule: **users install from release tags, never from `main`.** The `main` branch is active development and may be unstable. Every release must be buildable.
 
+## The release agent and the train
+
+The release agent (`.opencode/agents/release.md`, GOV-18) owns cutting releases. It
+evaluates `main` at a daily checkpoint and cuts when at least one user-visible change
+has landed since the last published release and `main` is verified green. A fix that
+affects install, upgrade, privacy, or data safety expedites the train. Do not tag per
+merge. The agent recommends the version from the classification below and the owner
+approves the tag. The owner then signs and publishes. Everything between those two
+owner touches is the agent's, including merging the image pin pull request below once
+CI is green.
+
 ## When to cut a release
 
 Cut a new release when:
@@ -20,7 +31,7 @@ Do not cut a release on an unverified head. If verification fails, fix `main` fi
 The installer downloads Aman's images instead of building them when `installer/release.json` pins a copy published for the same source. Publish them on the commit you are about to release:
 
 1. In Actions, run the **Images** workflow on `main` with **Publish** on. It builds every Aman image for amd64 and arm64, each on a runner of its own kind, joins the two under the source id the installer computes (`pnpm images:ids`), and checks that each tag holds both.
-2. The run pushes a branch `release/pin-images-<run number>` that writes each image's digest into `installer/release.json`. Its summary links to the comparison. Open a pull request from it, let CI pass, and merge it.
+2. The run pushes a branch `release/pin-images-<run number>` that writes each image's digest into `installer/release.json`. Its summary links to the comparison. Open a pull request from it. The release agent merges it once CI is fully green and the diff touches only `installer/release.json` (standing rule, GOV-18).
 3. Cut the release on the commit that merged the pins. The pin changes no image's source id, so the tag's checkout matches what was published.
 
 The first time, make the six packages public in the organization's package settings (`aman-app`, `aman-stt`, `aman-tts`, `aman-calendar-caldav`, `aman-browser`, `aman-browser-gateway`), and check that a logged-out `docker pull` of one pinned reference works. Each later run reuses the same packages.
@@ -40,14 +51,20 @@ git tag v0.2.0 origin/main
 git push origin v0.2.0
 ```
 
-The **Release** workflow (`.github/workflows/release.yml`) starts on the tag. It refuses a tag that is not on `main` or that already has a published release. It builds:
+The **Release** workflow (`.github/workflows/release.yml`) starts on the tag. It refuses a tag that is not on `main` or that already has a published release. It builds one installer program per system and architecture the runners support,
+each natively on its own runner and smoke-checked with `--version` there:
 
-- `Aman-Setup.exe`, the download for Windows. The name never changes between releases.
-- `aman-windows-x64.exe`, the same program under the name the update looks for.
-- `aman-darwin-arm64` and `aman-linux-x64`, the programs for Mac and Linux.
+- Windows x64 and arm64: `aman-windows-x64.exe` and `aman-windows-arm64.exe`, the names the update looks for, plus `Aman-Setup.exe` and `Aman-Setup-arm64.exe`, the downloads a person opens. The setup names never change between releases.
+- Mac arm64 and Intel: `aman-darwin-arm64` and `aman-darwin-x64`.
+- Linux x64 and arm64: `aman-linux-x64` and `aman-linux-arm64`.
 - `amanuensis-v0.2.0.tar.gz`, the source archive that installs and updates unpack.
 - `manifest.json`, the release record: the SHA-256 of every file above and the image names for this source.
 - `SHA256SUMS`, the same hashes in the form `sha256sum --check` reads.
+
+Verification is layered. Every artifact runs `--version` on a native runner. The
+assembled record must list every file, and each setup copy must match its architecture
+build. One install-and-first-start smoke per OS family runs against the draft artifacts
+where CI allows it, and the release record states which smokes ran.
 
 The workflow ends with a **draft** release that carries all of these files.
 

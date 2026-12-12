@@ -18,6 +18,17 @@ export const CHECKSUMS_ASSET_NAME = 'SHA256SUMS';
 
 export const WINDOWS_ASSET_PREFIX = 'aman-windows-';
 
+/** The setup download name per Windows architecture, or null where no setup copy is published. */
+export function setupAssetName(arch: string): string | null {
+  if (arch === 'x64') {
+    return SETUP_ASSET_NAME;
+  }
+  if (arch === 'arm64') {
+    return 'Aman-Setup-arm64.exe';
+  }
+  return null;
+}
+
 export function windowsAssetName(arch: string): string {
   return `${WINDOWS_ASSET_PREFIX}${arch}.exe`;
 }
@@ -36,7 +47,8 @@ export const RELEASE_SYSTEMS: readonly { name: string; prefix: string }[] = [
 // build for.
 export function buildAssetNames({ platform, arch }: { platform: string; arch: string }): string[] | null {
   if (platform === 'win32') {
-    return [windowsAssetName(arch), SETUP_ASSET_NAME];
+    const setupName = setupAssetName(arch);
+    return setupName === null ? [windowsAssetName(arch)] : [windowsAssetName(arch), setupName];
   }
   if (platform === 'darwin') {
     return [`aman-darwin-${arch}`];
@@ -51,5 +63,5 @@ export function buildAssetNames({ platform, arch }: { platform: string; arch: st
 // that already has a file of that name saves the next one as
 // "Aman-Setup (1).exe", and that copy must still run the setup.
 export function isSetupProgramName(fileName: string): boolean {
-  return /^aman-setup( ?\(\d+\))?(\.exe)?$/i.test(fileName);
+  return /^aman-setup(-arm64)?( ?\(\d+\))?(\.exe)?$/i.test(fileName);
 }
