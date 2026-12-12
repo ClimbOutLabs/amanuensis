@@ -1,5 +1,21 @@
 # Persona Context Authorization
 
+## MODIFIED Requirements
+
+### Requirement: CTX-02 — Two independent decisions
+
+Every persona SHALL carry an explicit user decision for General Memory access and for Learned Profile access, independently of whether its model is private or external. Each decision SHALL be unconfigured, denied, or granted. Existing personas SHALL initially display both options unchecked, with both decisions unconfigured. New persona creation MAY preselect both options, but preselection SHALL NOT constitute authorization. Rendering or dismissing the card SHALL NOT record a decision in either case. Approving the card SHALL record a grant for each selected source and an explicit denial for each unselected source, except that a save newly granting a source on a model that cannot be classified is refused whole under CTX-07 and records neither decision.
+
+#### Scenario: Card dismissed
+
+- **WHEN** a user views and dismisses the card for an existing persona
+- **THEN** both decisions remain unconfigured
+
+#### Scenario: Card approved, nothing selected
+
+- **WHEN** a user approves the card with both options unchecked
+- **THEN** both sources are recorded denied and the persona may infer
+
 ## ADDED Requirements
 
 ### Requirement: CTX-07 — Grant stamping integrity
@@ -44,3 +60,10 @@ the same disclosure safeguard as a new grant.
 
 - **WHEN** the card cannot load the current fingerprint for a recorded grant
 - **THEN** Save remains available instead of presenting the grant as current
+
+#### Scenario: Model cannot be classified
+
+- **WHEN** the disclosure response reports a null class fingerprint and a
+  grant is recorded
+- **THEN** the card directs the owner to choose the model again, and revoking
+  one source remains possible without re-confirming the other

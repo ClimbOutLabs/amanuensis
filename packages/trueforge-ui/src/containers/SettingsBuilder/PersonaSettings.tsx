@@ -234,6 +234,10 @@ const PersonaContextCard: FC<{
   // examples. Undefined until loaded (or unsupported); null means the model
   // cannot be classified, so no recorded grant can match it.
   const [currentFingerprint, setCurrentFingerprint] = useState<string | null | undefined>(undefined);
+  // Set when the server refused a save as external while the catalog flag
+  // said private: the dialog opened from that refusal must use the server's
+  // classification, never the catalog's.
+  const [dialogServerExternal, setDialogServerExternal] = useState(false);
 
   // A saved write bumps the revision; the card then shows the recorded choices again.
   useEffect(() => {
@@ -246,10 +250,15 @@ const PersonaContextCard: FC<{
   // model. Load the current fingerprint to tell the two apart.
   const anyRecordedGrant =
     recorded.general_memory.status === 'granted' || recorded.learned_profile.status === 'granted';
+  const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
   useEffect(() => {
     if (!anyRecordedGrant || getDisclosureExamples === undefined) {
       return;
     }
+    // A designation or destination change does not bump the persona revision,
+    // so it must retrigger the lookup; reset first so the previous
+    // fingerprint never reads as current for the new destination.
+    setCurrentFingerprint(undefined);
     let cancelled = false;
     void getDisclosureExamples(persona.id)
       .then(examples => {
@@ -267,9 +276,8 @@ const PersonaContextCard: FC<{
     return () => {
       cancelled = true;
     };
-  }, [persona.id, persona.model_name, revision, anyRecordedGrant, getDisclosureExamples]);
+  }, [persona.id, persona.model_name, revision, anyRecordedGrant, getDisclosureExamples, designatedPrivate]);
 
-  const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
   const bothDecided =
     recorded.general_memory.status !== 'unconfigured' && recorded.learned_profile.status !== 'unconfigured';
   const desiredGeneral = generalOn ? 'granted' : 'denied';
@@ -284,7 +292,9 @@ const PersonaContextCard: FC<{
     recorded.learned_profile.status === 'granted' &&
     typeof currentFingerprint === 'string' &&
     recorded.learned_profile.destination_fingerprint !== currentFingerprint;
-  const modelUnverifiable = currentFingerprint === null && anyRecordedGrant;
+  const modelUnverifiable =
+    currentFingerprint === null &&
+    (anyRecordedGrant || desiredGeneral === 'granted' || desiredLearned === 'granted');
   // An unknown current fingerprint (the examples fetch failed or the host does
   // not carry it) must not read as fresh. A recorded grant might be stale, so
   // saving stays available and the server decides what confirmation is needed.
@@ -304,14 +314,26 @@ const PersonaContextCard: FC<{
     !staleLearned &&
     !unknownStaleGeneral &&
     !unknownStaleLearned;
-  const newExternalGrant =
-    !designatedPrivate &&
-    ((desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted') ||
-      (desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted') ||
-      staleGeneral ||
-      staleLearned ||
-      unknownStaleGeneral ||
-      unknownStaleLearned);
+  // A save sends only what it is about: decisions the owner changed, plus
+  // unchanged stale grants on a pure re-confirmation save. A pure revocation
+  // therefore never waits on the other source's disclosure (CTX-04).
+  const changedGeneral = desiredGeneral !== recorded.general_memory.status;
+  const changedLearned = desiredLearned !== recorded.learned_profile.status;
+  const anyStatusChanged = changedGeneral || changedLearned;
+  const includeGeneral =
+    changedGeneral || (!anyStatusChanged && desiredGeneral === 'granted' && (staleGeneral || unknownStaleGeneral));
+  const includeLearned =
+    changedLearned || (!anyStatusChanged && desiredLearned === 'granted' && (staleLearned || unknownStaleLearned));
+  const includedNeedsDisclosure =
+    (includeGeneral &&
+      desiredGeneral === 'granted' &&
+      (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral)) ||
+    (includeLearned &&
+      desiredLearned === 'granted' &&
+      (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned));
+  // A known-unclassifiable model cannot be confirmed into a grant, so no
+  // disclosure dialog opens for it; the save is refused with guidance instead.
+  const newExternalGrant = !designatedPrivate && currentFingerprint !== null && includedNeedsDisclosure;
 
   const writeDecisions = (confirmed: boolean, disclosureRevision?: string) => {
     if (updateContextAuthorization === undefined) {
@@ -321,8 +343,8 @@ const PersonaContextCard: FC<{
     setBusy(true);
     setError(null);
     void updateContextAuthorization(persona.id, {
-      general_memory: desiredGeneral,
-      learned_profile: desiredLearned,
+      ...(includeGeneral ? { general_memory: desiredGeneral } : {}),
+      ...(includeLearned ? { learned_profile: desiredLearned } : {}),
       ...(confirmed ? { confirmed: true } : {}),
       ...(disclosureRevision === undefined ? {} : { disclosure_revision: disclosureRevision }),
       expected_authorization_revision: revision,
@@ -339,9 +361,18 @@ const PersonaContextCard: FC<{
           message.includes('review the examples on the context access card')
         ) {
           void getDisclosureExamples(persona.id)
-            .then(examples => setDialogExamples(examples))
+            .then(examples => {
+              setDialogServerExternal(true);
+              setDialogExamples(examples);
+            })
             .catch(() => setError(message));
           return;
+        }
+        if (message.includes('changed since they were shown')) {
+          // A conflict: the provider reloads the persona, so close the dialog
+          // (its examples and revision are stale) and show the reason here.
+          setDialogServerExternal(false);
+          setDialogExamples(null);
         }
         setError(message);
       })
@@ -360,7 +391,10 @@ const PersonaContextCard: FC<{
     setBusy(true);
     setError(null);
     void getDisclosureExamples(persona.id)
-      .then(examples => setDialogExamples(examples))
+      .then(examples => {
+        setDialogServerExternal(false);
+        setDialogExamples(examples);
+      })
       .catch((caught: unknown) =>
         setError(getErrorMessage(caught, 'The examples for this choice could not be loaded. Try again.')),
       )
@@ -371,11 +405,13 @@ const PersonaContextCard: FC<{
     dialogExamples === null
       ? []
       : [
-          ...(desiredGeneral === 'granted' &&
+          ...(includeGeneral &&
+          desiredGeneral === 'granted' &&
           (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral)
             ? [{ heading: 'General Memory — your shared notes', examples: dialogExamples.general_memory }]
             : []),
-          ...(desiredLearned === 'granted' &&
+          ...(includeLearned &&
+          desiredLearned === 'granted' &&
           (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned)
             ? [
                 {
@@ -459,7 +495,7 @@ const PersonaContextCard: FC<{
         open={dialogExamples !== null}
         title={`Let ${persona.display_name} use this?`}
         modelLabel={displayModelLabel(persona.model_name)}
-        modelDesignatedPrivate={designatedPrivate}
+        modelDesignatedPrivate={dialogServerExternal ? false : designatedPrivate}
         sections={dialogSections}
         confirmLabel="Allow and save"
         busy={busy}
@@ -468,7 +504,10 @@ const PersonaContextCard: FC<{
             writeDecisions(true, dialogExamples.disclosure_revision);
           }
         }}
-        onCancel={() => setDialogExamples(null)}
+        onCancel={() => {
+          setDialogServerExternal(false);
+          setDialogExamples(null);
+        }}
       />
     </div>
   );

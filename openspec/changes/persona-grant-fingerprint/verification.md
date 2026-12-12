@@ -9,16 +9,20 @@
     exposure, card stale detection, server and UI tests)
   - `c5186aac4` (panel round 1 correction: unknown fingerprint keeps Save
     available, plus its Vitest case)
-  - the panel round 2 correction commit on this branch (one-source
-    revocation on unclassifiable models, absent-vs-null fingerprint states
-    on the card, server-demand disclosure dialog retry, route description
-    accuracy, and their tests). A commit cannot name its own hash inside
-    itself; the exact recheck candidate hash is the one the panel runner
-    records in its output header for the round that reviewed this tree.
+  - `09b0a417e68d11901b6a202ddce1a0f7c2d0f604` (panel round 2 corrections:
+    one-source revocation on unclassifiable models, absent-vs-null
+    fingerprint states on the card, server-demand disclosure dialog retry,
+    route description accuracy, and their tests)
+  - the panel round 3 correction commit on this branch (dialog classification
+    from the server refusal, changed-decisions-only payloads, fingerprint
+    refetch on designation change, 409 reload recovery, optional wire field,
+    dispatch guard tests, and their tests). A commit cannot name its own
+    hash inside itself; the exact recheck candidate hash is the one the
+    panel runner records in its output header for the round that reviewed
+    this tree.
 - This record and the rest of the change directory are documentation on top
-  of those code commits. The panel recheck candidate is the docs commit
-  containing this file; its code tree is identical to `c5186aac4` plus
-  documentation.
+  of those code commits, in the order listed. Test counts below are for the
+  round 3 correction tree.
 
 ## Environment
 
@@ -40,12 +44,16 @@ Coordinator-executed (author), not reviewer evidence:
   report the current class fingerprint; one-source revocation on an
   unclassifiable model preserves the other grant; persona update bound to a
   departed model refused with the row unchanged.
-- Vitest `PersonaSettings.test.tsx`: 15 passed. New cases: stale external
+- Vitest `PersonaSettings.test.tsx`: 16 passed. New cases: stale external
   grant re-confirmed through the disclosure dialog in one save; failed
   fingerprint lookup keeps Save available and confirms through the dialog;
   unclassifiable model shows choose-the-model guidance and still allows
   one-source revocation; absent fingerprint field is not treated as stale;
-  server disclosure refusal opens the dialog.
+  server disclosure refusal opens the dialog with external copy; one-source
+  revocation with a stale sibling needs no dialog.
+- Jest `tests/unit/runtime/privacyDispatchGuard.test.ts`: 3 passed
+  (grantMatchesRecipient matching rules; dispatch guard refuses before the
+  inner client call and dispatches when authorized).
 - Frontend `tests/personaApi.test.ts`: 11 passed, including string and null
   `class_fingerprint` parser cases.
 - `pnpm --filter @truefoundry/trueforge typecheck:only`: clean.
@@ -59,6 +67,11 @@ Coordinator-executed (author), not reviewer evidence:
 - New-assertions check (`--base main --head fix/persona-grant-fingerprint`,
   run from the fix worktree with the main checkout's dependencies):
   "No added type or non-null assertions."
+- OpenSpec: `openspec validate persona-grant-fingerprint --type change`
+  passes. `--strict` fails only on the >500-character warning for the
+  MODIFIED CTX-02 text copied from the approved spec, whose own strict
+  validation carries the same class of pre-existing warnings
+  (`openspec validate --specs`: 4 passed, 0 failed).
 
 Reviewer-executed: none. Panel sessions are read-only static reviews; they
 ran no tests. Round 1 verdicts and dispositions are in

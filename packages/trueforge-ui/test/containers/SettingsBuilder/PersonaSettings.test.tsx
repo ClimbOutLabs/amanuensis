@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DraftCatalogProvider } from '@/atoms/draft/DraftCatalogProvider.js';
@@ -341,7 +341,6 @@ describe('PersonaSettings', () => {
     await waitFor(() => {
       expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
         general_memory: 'granted',
-        learned_profile: 'denied',
         confirmed: true,
         disclosure_revision: 'rev-3',
         expected_authorization_revision: 1,
@@ -382,7 +381,6 @@ describe('PersonaSettings', () => {
 
     await waitFor(() => {
       expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
-        general_memory: 'granted',
         learned_profile: 'denied',
         expected_authorization_revision: 2,
       });
@@ -445,6 +443,11 @@ describe('PersonaSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
 
     expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    // The server classified the model external even though the catalog flag
+    // said private, so the dialog must not claim the model is private.
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/is an external model. It is not marked private/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/is marked private by you/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
 
     await waitFor(() => {
@@ -456,5 +459,41 @@ describe('PersonaSettings', () => {
         expected_authorization_revision: 0,
       });
     });
+  });
+
+  it('revokes one stale source without a disclosure dialog for the other', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: ['Prefers morning meetings'],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-5',
+      class_fingerprint: 'current-fp',
+    }));
+    const staleZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'old-fp' },
+        learned_profile: { status: 'granted', destination_fingerprint: 'old-fp' },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [staleZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara read General Memory/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'denied',
+        expected_authorization_revision: 1,
+      });
+    });
+    expect(screen.queryByText('Prefers morning meetings')).not.toBeInTheDocument();
   });
 });

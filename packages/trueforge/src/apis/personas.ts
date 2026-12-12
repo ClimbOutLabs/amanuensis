@@ -462,7 +462,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             fqn: existing.model_name,
             modelProviderStore: deps.resolveModelProviderStore(c),
             modelPrivacyStore: deps.modelPrivacyStore,
-          })
+          }).catch(() => undefined)
         : undefined;
     // A new grant for a model that cannot be classified has no destination to
     // stamp. Saving it anyway would record granted with a null fingerprint,

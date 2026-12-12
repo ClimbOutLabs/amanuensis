@@ -243,7 +243,15 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
       if (api.updatePersonaContextAuthorization === undefined) {
         throw new Error('This server does not support persona context choices.');
       }
-      const updated = await api.updatePersonaContextAuthorization(personaId, input);
+      let updated: Persona;
+      try {
+        updated = await api.updatePersonaContextAuthorization(personaId, input);
+      } catch (error) {
+        // A conflict means the recorded revision moved: reload so the next
+        // save presents the current revision instead of repeating the 409.
+        await reload();
+        throw error;
+      }
       await reload();
       return updated;
     },
