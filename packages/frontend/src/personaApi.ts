@@ -110,6 +110,9 @@ function parseDisclosureExamples(data: unknown): PersonaDisclosureExamples {
     own_memories: examples.own_memories,
     shared_vaults: sharedVaults,
     disclosure_revision: examples.disclosure_revision,
+    ...(typeof examples.class_fingerprint === 'string' || examples.class_fingerprint === null
+      ? { class_fingerprint: examples.class_fingerprint }
+      : {}),
     vault_grant_revision:
       typeof examples.vault_grant_revision === 'string' || examples.vault_grant_revision === null
         ? examples.vault_grant_revision

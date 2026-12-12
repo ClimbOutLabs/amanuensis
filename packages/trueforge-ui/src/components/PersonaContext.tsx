@@ -24,6 +24,12 @@ export type PersonaDisclosureExamples = {
   own_memories: string[];
   shared_vaults: { namespace: string; examples: string[] }[];
   disclosure_revision: string;
+  /**
+   * Destination + classification fingerprint of the persona model (or the proposed one).
+   * A recorded grant with a different fingerprint is stale and needs fresh confirmation.
+   * Absent on hosts that do not carry it yet; null when the model cannot be classified.
+   */
+  class_fingerprint?: string | null | undefined;
   /** Set when a vault namespace was supplied; binds that exact proposed grant for sharing writes. */
   vault_grant_revision?: string | null | undefined;
 };

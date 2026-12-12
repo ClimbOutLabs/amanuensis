@@ -109,6 +109,8 @@ interface DisclosureExamples {
   own_memories: string[];
   shared_vaults: { namespace: string; examples: string[] }[];
   disclosure_revision: string;
+  /** Destination + classification fingerprint of the persona model (or the proposed one), null when it cannot be classified. */
+  class_fingerprint: string | null;
   vault_grant_revision?: string | null | undefined;
 }
 
@@ -174,6 +176,7 @@ async function loadDisclosureExamples(
       authorization: persona.context_authorization,
       examples,
     }),
+    class_fingerprint: classified?.class_fingerprint ?? null,
     vault_grant_revision:
       extraVaultNamespace === undefined
         ? null
@@ -291,6 +294,17 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
         const [nowBefore, nowAfter] = await classifyPair(current.model_name, persona.model_name);
         const stillPrivateToExternal =
           nowBefore?.classification === 'private' && nowAfter?.classification !== 'private';
+        // A model change the new destination cannot be classified for leaves any
+        // granted source pointing at the old destination with nothing to restamp
+        // to. Refuse before saving, exactly as the confirmed move does below.
+        const unverifiableMove =
+          persona.model_name !== current.model_name &&
+          nowAfter === undefined &&
+          (current.context_authorization.general_memory.status === 'granted' ||
+            current.context_authorization.learned_profile.status === 'granted');
+        if (unverifiableMove) {
+          throw new PersonaDisclosureStaleError();
+        }
         if (stillPrivateToExternal) {
           if (nowAfter === undefined || contextDisclosureRevision === undefined) {
             throw new PersonaDisclosureStaleError();
@@ -461,6 +475,23 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             modelPrivacyStore: deps.modelPrivacyStore,
           })
         : undefined;
+    // A grant for a model that cannot be classified has no destination to stamp.
+    // Saving it anyway would record granted with a null fingerprint, which the
+    // dispatch guard can never match, so the persona could never send again.
+    if (
+      classified === undefined &&
+      (body.general_memory === 'granted' || body.learned_profile === 'granted')
+    ) {
+      return c.json(
+        {
+          error: {
+            message:
+              "This persona's model could not be verified, so nothing was saved. Choose the model again in persona settings, then save these choices.",
+          },
+        },
+        422,
+      );
+    }
     // F3/V5: reasserting an existing grant for a *different* recipient is a new
     // authorization. A granted decision whose stamp no longer matches the current
     // destination needs the same disclosure review as a newly granted source;

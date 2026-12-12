@@ -10,7 +10,11 @@ import { TENANT_ID } from '../../../src/apis/sessions';
 import { createAppErrorHandler } from '../../../src/app';
 import type { RequestContext } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
-import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import {
+  destinationClassFingerprint,
+  modelDestinationFingerprint,
+  ModelPrivacyStore,
+} from '../../../src/db/modelPrivacyStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
 import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
 import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
@@ -72,6 +76,7 @@ async function setup() {
       ],
     },
   });
+  const modelPrivacyStore = new ModelPrivacyStore(db);
   const personaStore = new SqlitePersonaStore(db);
   const sessionStore = new SqliteSessionStore(db);
   const knowledgeDir = await mkdtemp(path.join(tmpdir(), 'personas-knowledge-'));
@@ -87,7 +92,7 @@ async function setup() {
   const personas = mount(
     createPersonasRouter({
       personaStore,
-      modelPrivacyStore: new ModelPrivacyStore(db),
+      modelPrivacyStore,
       personalizationStore: new SqlitePersonalizationStore(db),
       logger: createLogger({ silent: true }),
       resolveModelProviderStore: () => modelProviderStore,
@@ -119,6 +124,8 @@ async function setup() {
     sessionPersonas,
     createSession,
     personaStore,
+    modelProviderStore,
+    modelPrivacyStore,
     knowledgeDir,
     as: (next: RequestContext) => {
       user = next;
@@ -281,6 +288,102 @@ describe('personas router', () => {
       id: persona.id,
     });
     expect(stored?.context_authorization.general_memory.destination_fingerprint).toBe('stale-destination');
+  });
+
+  it('refuses to grant a source for a model that cannot be classified, instead of stamping null', async () => {
+    const { personas, personaStore, modelProviderStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    // The persona's model leaves the catalog, so no destination can be fingerprinted for it.
+    await modelProviderStore.upsertProvider({
+      tenant_id: TENANT_ID,
+      name: 'scripted',
+      manifest: {
+        type: 'custom',
+        name: 'scripted',
+        base_url: 'https://93.184.216.34/v1',
+        auth: { api_key: 'sk-test' },
+        models: [],
+      },
+    });
+
+    const refused = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        expected_authorization_revision: 0,
+      }),
+    );
+    expect(refused.status).toBe(422);
+    const refusal = z.object({ error: z.object({ message: z.string() }) }).parse(await refused.json());
+    expect(refusal.error.message).toContain('could not be verified');
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({ status: 'unconfigured', destination_fingerprint: null });
+  });
+
+  it('restamps a stale grant for a designated-private model on re-save and reports the current fingerprint', async () => {
+    const { personas, personaStore, modelPrivacyStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const destination = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://93.184.216.34/v1',
+      model_id: 'scripted-model',
+    });
+    const currentClass = destinationClassFingerprint({ destination_fingerprint: destination, designated_private: true });
+    await modelPrivacyStore.setDesignation({
+      tenant_id: TENANT_ID,
+      provider_name: 'scripted',
+      model_id: 'scripted-model',
+      destination_fingerprint: destination,
+      designated_private: true,
+    });
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: null },
+        learned_profile: { status: 'granted', destination_fingerprint: 'stale-destination' },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const examples = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examples.status).toBe(200);
+    const { data } = z
+      .object({ data: z.object({ class_fingerprint: z.string().nullable() }) })
+      .parse(await examples.json());
+    expect(data.class_fingerprint).toBe(currentClass);
+
+    const restamped = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        learned_profile: 'granted',
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(restamped.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'granted',
+      destination_fingerprint: currentClass,
+    });
+    expect(stored?.context_authorization.learned_profile).toEqual({
+      status: 'granted',
+      destination_fingerprint: currentClass,
+    });
   });
 
   it('refuses a disclosure preview for a vault the caller does not own (V1)', async () => {

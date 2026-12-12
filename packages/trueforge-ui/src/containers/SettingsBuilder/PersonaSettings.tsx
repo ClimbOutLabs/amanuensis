@@ -230,6 +230,10 @@ const PersonaContextCard: FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogExamples, setDialogExamples] = useState<PersonaDisclosureExamples | null>(null);
+  // The model's current destination fingerprint, learned from the disclosure
+  // examples. Undefined until loaded (or unsupported); null means the model
+  // cannot be classified, so no recorded grant can match it.
+  const [currentFingerprint, setCurrentFingerprint] = useState<string | null | undefined>(undefined);
 
   // A saved write bumps the revision; the card then shows the recorded choices again.
   useEffect(() => {
@@ -237,19 +241,59 @@ const PersonaContextCard: FC<{
     setLearnedOn(recorded.learned_profile.status === 'granted');
   }, [revision, recorded.general_memory.status, recorded.learned_profile.status]);
 
+  // A grant confirmed for an earlier destination or classification is stale: the
+  // choices look unchanged, but saving again re-confirms them for the current
+  // model. Load the current fingerprint to tell the two apart.
+  const anyRecordedGrant =
+    recorded.general_memory.status === 'granted' || recorded.learned_profile.status === 'granted';
+  useEffect(() => {
+    if (!anyRecordedGrant || getDisclosureExamples === undefined) {
+      return;
+    }
+    let cancelled = false;
+    void getDisclosureExamples(persona.id)
+      .then(examples => {
+        if (!cancelled) {
+          setCurrentFingerprint(examples.class_fingerprint ?? null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCurrentFingerprint(undefined);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [persona.id, persona.model_name, revision, anyRecordedGrant, getDisclosureExamples]);
+
   const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
   const bothDecided =
     recorded.general_memory.status !== 'unconfigured' && recorded.learned_profile.status !== 'unconfigured';
   const desiredGeneral = generalOn ? 'granted' : 'denied';
   const desiredLearned = learnedOn ? 'granted' : 'denied';
+  const staleGeneral =
+    desiredGeneral === 'granted' &&
+    recorded.general_memory.status === 'granted' &&
+    currentFingerprint !== undefined &&
+    recorded.general_memory.destination_fingerprint !== currentFingerprint;
+  const staleLearned =
+    desiredLearned === 'granted' &&
+    recorded.learned_profile.status === 'granted' &&
+    currentFingerprint !== undefined &&
+    recorded.learned_profile.destination_fingerprint !== currentFingerprint;
   const unchanged =
     bothDecided &&
     desiredGeneral === recorded.general_memory.status &&
-    desiredLearned === recorded.learned_profile.status;
+    desiredLearned === recorded.learned_profile.status &&
+    !staleGeneral &&
+    !staleLearned;
   const newExternalGrant =
     !designatedPrivate &&
     ((desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted') ||
-      (desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted'));
+      (desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted') ||
+      staleGeneral ||
+      staleLearned);
 
   const writeDecisions = (confirmed: boolean, disclosureRevision?: string) => {
     if (updateContextAuthorization === undefined) {
@@ -295,10 +339,10 @@ const PersonaContextCard: FC<{
     dialogExamples === null
       ? []
       : [
-          ...(desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted'
+          ...(desiredGeneral === 'granted' && (recorded.general_memory.status !== 'granted' || staleGeneral)
             ? [{ heading: 'General Memory — your shared notes', examples: dialogExamples.general_memory }]
             : []),
-          ...(desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted'
+          ...(desiredLearned === 'granted' && (recorded.learned_profile.status !== 'granted' || staleLearned)
             ? [
                 {
                   heading: 'Learned Profile — what Aman has learned about you',
@@ -320,6 +364,12 @@ const PersonaContextCard: FC<{
         <p className="mt-2 text-sm text-text-secondary">
           Not decided yet. {persona.display_name} cannot answer until you save a choice for both sources. Saving with
           both boxes off records “no” for both.
+        </p>
+      ) : null}
+      {staleGeneral || staleLearned ? (
+        <p className="mt-2 text-sm text-text-secondary">
+          The model destination or its private marking changed since you allowed this. Save again to confirm it for
+          the current model.
         </p>
       ) : null}
       <div className="mt-3 space-y-2">

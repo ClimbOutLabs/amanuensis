@@ -257,4 +257,50 @@ describe('PersonaSettings', () => {
     });
     expect(getPersonaDisclosureExamples).not.toHaveBeenCalled();
   });
+
+  it('lets a stale grant be re-confirmed from the card without toggling a choice off and on', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: ['Prefers morning meetings'],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-2',
+      class_fingerprint: 'current-fp',
+    }));
+    const staleZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'old-fp' },
+        learned_profile: { status: 'granted', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [staleZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    expect(await screen.findByText(/changed since you allowed this/)).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save choices' });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    expect(screen.getByText('Prefers morning meetings')).toBeInTheDocument();
+    expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'granted',
+        confirmed: true,
+        disclosure_revision: 'rev-2',
+        expected_authorization_revision: 1,
+      });
+    });
+  });
 });
