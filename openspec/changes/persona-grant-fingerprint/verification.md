@@ -30,13 +30,15 @@
     single-process record)
   - `ebf21433c` (panel round 10 corrections: dialog desired-status capture,
     superseded-fetch fall-through, route refusal-code descriptions,
-    regenerated OpenAPI and SDK outputs, rounds 8-9 consolidation record).
-    The test counts below were run against this commit's tree. This
-    documentation commit adds records only and changes no code, so the
-    counts describe the exact code tree the panel recheck reviews. A
-    commit cannot name its own hash inside itself; the runner-recorded
-    recheck hash is the panel header for the round that reviewed this
-    tree.
+    regenerated OpenAPI and SDK outputs, rounds 8-9 consolidation record)
+  - `bd347517d` (panel round 11 corrections: owner-scope tests,
+    classification lookup-failure distinction, examples cache header,
+    endpoint-absent fall-through). The test counts below were run against
+    this commit's tree. This documentation commit adds records only and
+    changes no code, so the counts describe the exact code tree the panel
+    recheck reviews. A commit cannot name its own hash inside itself; the
+    runner-recorded recheck hash is the panel header for the round that
+    reviewed this tree.
 
 ## Environment
 
@@ -52,7 +54,7 @@ noted per check.
 
 Coordinator-executed (author), not reviewer evidence:
 
-- Jest `tests/unit/apis/personas.test.ts`: 24 passed. New cases: grant for
+- Jest `tests/unit/apis/personas.test.ts`: 25 passed. New cases: grant for
   an unclassifiable model refused with stored decisions unchanged;
   designated-private stale grant restamps on re-save and disclosure examples
   report the current class fingerprint; one-source revocation on an
