@@ -19,11 +19,13 @@
     dispatch guard tests, and their tests)
   - `4ecfe1d44` (panel round 6 corrections: dialog section and payload
     snapshots, persona PUT dialog recovery, stable refusal codes, server
-    external re-confirmation and persona-move tests). The test counts below
-    were run against this commit's tree. This documentation commit adds
-    records only and changes no code, so the counts describe the exact
-    code tree the panel recheck reviews. A commit cannot name its own
-    hash inside itself; the runner-recorded recheck hash is the panel
+    external re-confirmation and persona-move tests)
+  - `2a560f336` (panel round 7 corrections: CTX-08 external scenario,
+    dialog freshness gating, stable-code test assertions). The test counts
+    below were run against this commit's tree. This documentation commit
+    adds records only and changes no code, so the counts describe the
+    exact code tree the panel recheck reviews. A commit cannot name its
+    own hash inside itself; the runner-recorded recheck hash is the panel
     header for the round that reviewed this tree.
 
 ## Environment
@@ -48,7 +50,7 @@ Coordinator-executed (author), not reviewer evidence:
   departed model refused with the row unchanged; stale external grant
   re-confirms only with a matching disclosure revision (wrong revision
   returns 409 with the record unchanged).
-- Vitest `PersonaSettings.test.tsx`: 22 passed. New cases: stale external
+- Vitest `PersonaSettings.test.tsx`: 23 passed. New cases: stale external
   grant re-confirmed through the disclosure dialog in one save; failed
   fingerprint lookup keeps Save available and confirms through the dialog;
   unclassifiable model shows choose-the-model guidance and still allows
@@ -68,7 +70,7 @@ Coordinator-executed (author), not reviewer evidence:
 - Jest `tests/unit/runtime/privacyDispatchGuard.test.ts`: 3 passed
   (grantMatchesRecipient matching rules; dispatch guard refuses before the
   inner client call and dispatches when authorized).
-- Frontend `tests/personaApi.test.ts`: 11 passed, including string and null
+- Frontend `tests/personaApi.test.ts`: 12 passed, including string and null
   `class_fingerprint` parser cases.
 - `pnpm --filter @truefoundry/trueforge typecheck:only`: clean.
 - `trueforge-ui` typecheck (`tsc --noEmit`): clean.
