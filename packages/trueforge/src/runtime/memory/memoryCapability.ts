@@ -1816,17 +1816,14 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     // and the item is delivered unscreened to the foreground recipient instead.
     const outcomes = await mapWithConcurrency(targets, this.config.screen.maxConcurrency, async target => {
       if (target.kind === 'item' && !(await this.screenAuthorize?.(target.item.metadata))) {
-        return {
-          target,
-          result: {
-            ok: false,
-            flagged: false,
-            score: 0,
-            reasonCode: 'screen_timeout',
-            reason: 'withheld before send',
-          },
-          eligible: false,
+        const withheldResult: ScreenClassifyResult = {
+          ok: false,
+          flagged: false,
+          score: 0,
+          reasonCode: 'screen_timeout',
+          reason: 'withheld before send',
         };
+        return { target, result: withheldResult, eligible: false };
       }
       return {
         target,
