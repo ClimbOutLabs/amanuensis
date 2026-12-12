@@ -282,18 +282,33 @@ const PersonaContextCard: FC<{
     recorded.learned_profile.status === 'granted' &&
     currentFingerprint !== undefined &&
     recorded.learned_profile.destination_fingerprint !== currentFingerprint;
+  // An unknown current fingerprint (the examples fetch failed or the host does
+  // not carry it) must not read as fresh. A recorded grant might be stale, so
+  // saving stays available and the server decides what confirmation is needed.
+  const unknownStaleGeneral =
+    desiredGeneral === 'granted' &&
+    recorded.general_memory.status === 'granted' &&
+    currentFingerprint === undefined;
+  const unknownStaleLearned =
+    desiredLearned === 'granted' &&
+    recorded.learned_profile.status === 'granted' &&
+    currentFingerprint === undefined;
   const unchanged =
     bothDecided &&
     desiredGeneral === recorded.general_memory.status &&
     desiredLearned === recorded.learned_profile.status &&
     !staleGeneral &&
-    !staleLearned;
+    !staleLearned &&
+    !unknownStaleGeneral &&
+    !unknownStaleLearned;
   const newExternalGrant =
     !designatedPrivate &&
     ((desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted') ||
       (desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted') ||
       staleGeneral ||
-      staleLearned);
+      staleLearned ||
+      unknownStaleGeneral ||
+      unknownStaleLearned);
 
   const writeDecisions = (confirmed: boolean, disclosureRevision?: string) => {
     if (updateContextAuthorization === undefined) {
@@ -339,10 +354,12 @@ const PersonaContextCard: FC<{
     dialogExamples === null
       ? []
       : [
-          ...(desiredGeneral === 'granted' && (recorded.general_memory.status !== 'granted' || staleGeneral)
+          ...(desiredGeneral === 'granted' &&
+          (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral)
             ? [{ heading: 'General Memory — your shared notes', examples: dialogExamples.general_memory }]
             : []),
-          ...(desiredLearned === 'granted' && (recorded.learned_profile.status !== 'granted' || staleLearned)
+          ...(desiredLearned === 'granted' &&
+          (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned)
             ? [
                 {
                   heading: 'Learned Profile — what Aman has learned about you',

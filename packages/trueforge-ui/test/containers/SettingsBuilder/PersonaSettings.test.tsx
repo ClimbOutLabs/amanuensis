@@ -303,4 +303,49 @@ describe('PersonaSettings', () => {
       });
     });
   });
+
+  it('keeps save available for a recorded grant when the fingerprint lookup fails', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({
+        general_memory: ['Shared note: the blue folder'],
+        learned_profile: [],
+        own_memories: [],
+        shared_vaults: [],
+        disclosure_revision: 'rev-3',
+        class_fingerprint: 'current-fp',
+      });
+    const grantedZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'old-fp' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [grantedZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    const save = await screen.findByRole('button', { name: 'Save choices' });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        confirmed: true,
+        disclosure_revision: 'rev-3',
+        expected_authorization_revision: 1,
+      });
+    });
+  });
 });
