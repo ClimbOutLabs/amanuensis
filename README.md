@@ -100,10 +100,13 @@ Setup takes about 15 minutes. Here is what you need:
 
 ### 🛠️ Install
 
-Open the **Terminal** app, paste these two lines, and press Enter. If your Mac offers to install developer tools the first time, accept, then paste the lines again.
+The current release is [v0.3.0](https://github.com/ClimbOutLabs/amanuensis/releases/tag/v0.3.0). It includes the installer. Releases are also on the [releases page](https://github.com/ClimbOutLabs/amanuensis/releases), with a download for Windows, Mac, and Linux.
+
+Open the **Terminal** app, paste these three lines, and press Enter. If your Mac offers to install developer tools the first time, accept, then paste the lines again.
 
 ```bash
 git clone https://github.com/ClimbOutLabs/amanuensis && cd amanuensis
+git checkout v0.3.0
 ./installer/install.sh
 ```
 
