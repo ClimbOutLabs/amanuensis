@@ -26,7 +26,9 @@ not see staleness).
 | Boundary | Property | Check | Evidence |
 | --- | --- | --- | --- |
 | Authorization write | No new grant is recorded without a destination fingerprint established when the save is evaluated; an unchanged grant keeps its stamp so the other source can still be revoked | Refuse new grants on an unclassifiable model with 422 and stored decisions unchanged; preserve unchanged granted entries verbatim | Jest: new grant against a persona whose model left the catalog returns 422 and the record stays unconfigured; revoking one source on an unclassifiable model returns 200 with the other stamp preserved |
+| Owner scope | Context decisions and disclosure examples are readable and writable only by the persona owner | Every handler scopes by `created_by` | Jest: another owner receives 404 for both the PATCH and the disclosure-examples read |
 | Persona model change | A move to a model that is not configured is refused before saving | The pre-existing availability assertion returns 422; the row is unchanged | Jest: persona update after its model left the catalog returns 422 with the stored role unchanged |
+| Unclassifiable source model on move | Pre-existing residual: a move whose source model can no longer be classified skips the private-to-external disclosure detection, while granted sources stay stale and fail closed | `classifyModelFqn` returns undefined for a departed source model, so the move is not detected as private-to-external | Accepted residual referred to a separate change. The card guidance to choose the model again can reach this path, so it is recorded here rather than discovered later |
 | Destination or classification change (existing data) | Stale grants fail closed at chat dispatch and can be re-confirmed on the card in one save | Guard unchanged for the chat role; disclosure examples expose the current class fingerprint; card compares recorded stamps with it | Jest: stale grant on a designated-private model restamps on re-save and examples report the current fingerprint. Vitest: external stale grant opens the dialog and confirms with the disclosure revision |
 | Auxiliary and unattended dispatch | The stamp property above is bounded to chat-role sends whose model is the persona model | The final-send persona check runs only for that role and model. Auxiliary and unattended paths keep their pre-existing behavior | Pre-existing residual (round 1 P2-5), referred to a separate change. No new claim is made for those surfaces |
 | Disclosure for external models | Re-confirmation of a stale external grant shows actual examples bound by the disclosure revision before saving | Server `destinationChanged` branch already required this; the card now enters that branch for stale grants too | Vitest stale-grant flow asserts examples shown, no write before confirm, confirmed write with revision after |
@@ -72,8 +74,8 @@ scope here. The disclosure lock is an in-process promise chain, so this
 serialization assumes a single server process serves writes (DEC-28).
 Cross-process sharing-file interleaving is a pre-existing residual outside
 this change. A classification lookup that throws reads as unclassifiable
-(fail closed, whole-save refusal including a bundled revocation), as
-recorded in round 10 P2-02.
+for preservation paths, and refuses a new grant with a retryable 503
+instead of the choose-the-model guidance, as recorded in round 11 V11-03.
 
 ## Rollback
 

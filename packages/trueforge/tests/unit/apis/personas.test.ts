@@ -696,6 +696,21 @@ describe('personas router', () => {
     });
   });
 
+  it('keeps context decisions and disclosure examples owner-scoped', async () => {
+    const { personas, as } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+
+    as(userB);
+    const patch = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', { general_memory: 'granted', expected_authorization_revision: 0 }),
+    );
+    expect(patch.status).toBe(404);
+    const examples = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examples.status).toBe(404);
+  });
+
   it('refuses a disclosure preview for a vault the caller does not own (V1)', async () => {
     const { personas } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));

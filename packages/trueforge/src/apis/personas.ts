@@ -396,6 +396,8 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
   };
 
   const disclosureExamplesHandler: RouteHandler<typeof getPersonaDisclosureExamplesRoute> = async c => {
+    // Real memory and profile lines must not sit in browser or intermediary caches.
+    c.header('Cache-Control', 'private, no-store');
     const requestContext = deps.resolveRequestContext(c);
     const { persona_id: personaId } = c.req.valid('param');
     const persona = await deps.personaStore.getPersona({
@@ -455,6 +457,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
     const grantsExternalSource =
       (body.general_memory === 'granted' && existing.context_authorization.general_memory.status !== 'granted') ||
       (body.learned_profile === 'granted' && existing.context_authorization.learned_profile.status !== 'granted');
+    const classifyState: { failed: boolean } = { failed: false };
     const classified =
       grantsExternalSource || body.general_memory === 'granted' || body.learned_profile === 'granted'
         ? await classifyModelFqn({
@@ -462,7 +465,10 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             fqn: existing.model_name,
             modelProviderStore: deps.resolveModelProviderStore(c),
             modelPrivacyStore: deps.modelPrivacyStore,
-          }).catch(() => undefined)
+          }).catch(() => {
+            classifyState.failed = true;
+            return undefined;
+          })
         : undefined;
     // A new grant for a model that cannot be classified has no destination to
     // stamp. Saving it anyway would record granted with a null fingerprint,
@@ -473,12 +479,13 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       return c.json(
         {
           error: {
-            message:
-              "This persona's model could not be verified, so nothing was saved. Choose the model again in persona settings, then save these choices.",
+            message: classifyState.failed
+              ? "This persona's model could not be verified right now, so nothing was saved. Try again in a moment."
+              : "This persona's model could not be verified, so nothing was saved. Choose the model again in persona settings, then save these choices.",
             code: 'model_unverifiable',
           },
         },
-        422,
+        classifyState.failed ? 503 : 422,
       );
     }
     // F3/V5: reasserting an existing grant for a *different* recipient is a new

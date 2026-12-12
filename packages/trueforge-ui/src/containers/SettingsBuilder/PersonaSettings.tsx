@@ -464,7 +464,10 @@ const PersonaContextCard: FC<{
       return;
     }
     if (getDisclosureExamples === undefined) {
-      setError('The examples for this choice could not be loaded. Check your connection, then try again.');
+      // No disclosure endpoint on this host. Let the server decide the
+      // write (private restamps and revocations still work; an external
+      // grant is refused there with its reason shown).
+      writeDecisions(false);
       return;
     }
     setBusy(true);
