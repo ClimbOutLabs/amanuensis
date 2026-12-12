@@ -268,6 +268,18 @@ test('persona API reads the disclosure class fingerprint when the server sends i
   assert.equal('class_fingerprint' in absent, false);
 });
 
+test('persona API preserves the stable error code on refusals', async () => {
+  const api = createPersonaApi(async () =>
+    Response.json({ error: { message: 'External disclosure required.', code: 'disclosure_required' } }, { status: 422 }),
+  );
+  const updateAuth = api.updatePersonaContextAuthorization;
+  assert.ok(updateAuth !== undefined);
+  await assert.rejects(updateAuth('p-zara', { expected_authorization_revision: 0 }), (error: unknown) => {
+    assert.equal(Reflect.get(error, 'code'), 'disclosure_required');
+    return true;
+  });
+});
+
 test('persona API parses the search-model state for the knowledge library', async () => {
   const api = createPersonaApi(async () =>
     Response.json({

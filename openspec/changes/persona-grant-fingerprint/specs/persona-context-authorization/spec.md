@@ -61,6 +61,13 @@ the same disclosure safeguard as a new grant.
 - **WHEN** the card cannot load the current fingerprint for a recorded grant
 - **THEN** Save remains available instead of presenting the grant as current
 
+#### Scenario: External model re-confirmation safeguard
+
+- **WHEN** a recorded grant on an external model is stale and the owner saves
+  to re-confirm it
+- **THEN** actual examples are shown and the write happens only after
+  confirmation presenting the reviewed disclosure revision
+
 #### Scenario: Model cannot be classified
 
 - **WHEN** the disclosure response reports a null class fingerprint and a

@@ -568,7 +568,7 @@ describe('PersonaSettings', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
 
-    expect(await screen.findByText(/could not be verified. Choose the model again/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/could not be verified. Choose the model again/)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Shared note: the blue folder')).not.toBeInTheDocument();
     expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
   });
@@ -609,7 +609,7 @@ describe('PersonaSettings', () => {
     });
   });
 
-  it('keeps the dialog sections when the save fetch finds the recorded stamp current', async () => {
+  it('skips the dialog when the save fetch finds the recorded stamp already current', async () => {
     const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
     const getPersonaDisclosureExamples = vi
       .fn()
@@ -638,14 +638,43 @@ describe('PersonaSettings', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
 
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save choices' })).toBeDisabled();
+    });
+    expect(screen.queryByText('Shared note: the blue folder')).not.toBeInTheDocument();
+    expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+  });
+
+  it('opens the disclosure dialog when the refusal carries the stable code without the usual prose', async () => {
+    const codedError = new Error('External disclosure required.');
+    Reflect.set(codedError, 'code', 'disclosure_required');
+    const updatePersonaContextAuthorization = vi.fn().mockRejectedValueOnce(codedError).mockResolvedValue(ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-code',
+      class_fingerprint: 'current-fp',
+    }));
+    const privateModels = models.map(model => ({ ...model, privacyDesignatedPrivate: true }));
+    renderSettings(
+      { listPersonas: async () => [ZARA], updatePersonaContextAuthorization, getPersonaDisclosureExamples },
+      async () => privateModels,
+    );
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara read General Memory/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+
     expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
     await waitFor(() => {
-      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+      expect(updatePersonaContextAuthorization).toHaveBeenLastCalledWith('p-zara', {
         general_memory: 'granted',
+        learned_profile: 'denied',
         confirmed: true,
-        disclosure_revision: 'rev-9',
-        expected_authorization_revision: 1,
+        disclosure_revision: 'rev-code',
+        expected_authorization_revision: 0,
       });
     });
   });

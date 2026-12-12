@@ -446,6 +446,28 @@ const PersonaContextCard: FC<{
           setCurrentFingerprint(examples.class_fingerprint);
         }
         if (examples.class_fingerprint === null) {
+          setError('The model for this persona could not be verified. Choose the model again with Edit.');
+          return;
+        }
+        if (generation !== fingerprintGeneration.current) {
+          return;
+        }
+        // The fresh fingerprint already matches every included grant, so
+        // there is nothing to confirm.
+        const freshFingerprint = examples.class_fingerprint;
+        if (
+          freshFingerprint !== undefined &&
+          (!includeGeneral ||
+            desiredGeneral !== 'granted' ||
+            (recorded.general_memory.status === 'granted' &&
+              recorded.general_memory.destination_fingerprint === freshFingerprint)) &&
+          (!includeLearned ||
+            desiredLearned !== 'granted' ||
+            (recorded.learned_profile.status === 'granted' &&
+              recorded.learned_profile.destination_fingerprint === freshFingerprint)) &&
+          (!includeGeneral || desiredGeneral !== 'granted' || recorded.general_memory.status === 'granted') &&
+          (!includeLearned || desiredLearned !== 'granted' || recorded.learned_profile.status === 'granted')
+        ) {
           return;
         }
         openDisclosureDialog(examples, false);

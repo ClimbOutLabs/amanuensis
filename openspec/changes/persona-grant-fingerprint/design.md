@@ -55,6 +55,9 @@ not see staleness).
   The fingerprint comparison is the canonical signal; the unknown case
   falls back to allowing the save.
 
+| Designation and provider writes (producer) | A classification change invalidates prior confirmations without silently restamping anyone | Designation and provider writes already run the affected-persona safeguard under the disclosure lock and reconcile stale designations (pre-existing) | Grants fail closed at dispatch until re-confirmed on the card |
+| Import and export continuity | Imported null or stale stamps stay fail-closed on the importing instance, and designations restore only on a destination fingerprint match | Import preserves stamps verbatim and upgrades absent records to unconfigured (pre-existing) | DEC-26 no-repair applies to imported records too. No migration is claimed |
+
 ## Concurrency
 
 Classification for the authorization PATCH still happens before the
@@ -63,7 +66,9 @@ the save can therefore stamp the earlier fingerprint; the dispatch guard
 then withholds the grant (fail closed) and the card re-confirmation path
 repairs it. Making classification atomic with the commit was raised by the
 panel as a pre-existing adjacent finding (P1-4 in round 1) and is out of
-scope here.
+scope here. The disclosure lock is an in-process promise chain, so this
+serialization assumes a single server process serves writes. Cross-process
+sharing-file interleaving is a pre-existing residual outside this change.
 
 ## Rollback
 

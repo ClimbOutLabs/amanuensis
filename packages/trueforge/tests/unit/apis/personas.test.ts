@@ -316,8 +316,11 @@ describe('personas router', () => {
       }),
     );
     expect(refused.status).toBe(422);
-    const refusal = z.object({ error: z.object({ message: z.string() }) }).parse(await refused.json());
+    const refusal = z
+      .object({ error: z.object({ message: z.string(), code: z.string().nullable().optional() }) })
+      .parse(await refused.json());
     expect(refusal.error.message).toContain('could not be verified');
+    expect(refusal.error.code).toBe('model_unverifiable');
     const stored = await personaStore.getPersona({
       tenant_id: TENANT_ID,
       created_by: userA.subject.id,
