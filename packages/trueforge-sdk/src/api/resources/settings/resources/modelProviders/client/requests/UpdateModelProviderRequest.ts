@@ -16,5 +16,9 @@ import type * as TrueForge from "../../../../../../index.js";
  *     }
  */
 export interface UpdateModelProviderRequest {
+    /** True when the user confirmed losing private designations this save would invalidate. */
+    confirmDesignationLoss?: boolean;
     manifest: TrueForge.ModelProviderManifest;
+    /** Revision returned with the safeguard list; required with confirm_designation_loss. */
+    safeguardRevision?: string;
 }

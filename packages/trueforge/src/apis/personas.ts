@@ -3,9 +3,17 @@ import type { ISessionStore } from '@truefoundry/trueforge-core/agent-session';
 import type { Context } from 'hono';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
+import type { Logger } from 'winston';
 import type { ResolveRequestContext } from '../auth/identity';
+import configuration from '../config';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
-import { PersonaNameConflictError, type IPersonaStore } from '../db/personaStore';
+import type { IPersonalizationStore } from '../db/personalizationStore';
+import {
+  PersonaAuthorizationRevisionConflictError,
+  PersonaNameConflictError,
+  type IPersonaStore,
+} from '../db/personaStore';
 import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
 import { personaKnowledgeLocation } from '../personaKnowledge/knowledgePaths';
 import { closePersonaKnowledgeRepository } from '../personaKnowledge/sqliteKnowledgeRepository';
@@ -16,12 +24,24 @@ import {
   createPersonaRoute,
   deletePersonaRoute,
   getPersonaContextRoute,
+  getPersonaDisclosureExamplesRoute,
   getSessionPersonaRoute,
   listPersonasRoute,
   listSessionPersonaActivationsRoute,
   setSessionPersonaRoute,
+  updatePersonaContextAuthorizationRoute,
   updatePersonaRoute,
 } from '../routes/personaRoutes';
+import { readVaultSharing, sanitizeNamespace } from '../runtime/memory/markdownMemoryFiles';
+import { createVaultClient } from '../runtime/memory/vaultClient';
+import {
+  classifyModelFqn,
+  safeguardRevision,
+  trimDisclosureExample,
+  vaultGrantDisclosureRevision,
+  withDisclosureWriteLock,
+} from '../runtime/privacyPolicy';
+import { learnedProfileLines } from '../runtime/profileLearning';
 import { assertPersonaModelAvailable } from '../runtime/turnPersona';
 import type { PersonaActivationWire, PersonaWire } from '../schemas/persona';
 import { checkSessionAccess, FORBIDDEN_SESSION_ACCESS, TENANT_ID } from './sessions';
@@ -40,6 +60,8 @@ function toWirePersona(persona: Persona): PersonaWire {
     created_at: persona.created_at,
     updated_at: persona.updated_at,
     updated_by: persona.updated_by,
+    context_authorization: persona.context_authorization,
+    authorization_revision: persona.authorization_revision,
   };
 }
 
@@ -58,12 +80,99 @@ function toWireActivation(activation: PersonaActivation): PersonaActivationWire 
 
 export interface PersonasRouterDeps {
   personaStore: IPersonaStore;
+  modelPrivacyStore: IModelPrivacyStore;
+  personalizationStore: IPersonalizationStore;
+  logger: Logger;
   resolveModelProviderStore: (c: Context) => IModelProviderStore;
   resolveRequestContext: ResolveRequestContext;
   /** Deleting a persona also removes its knowledge library database and pending upload blobs. */
   knowledgeDir: string;
   /** Installs or refreshes the built-in Aman guide for the requester, so the list shows it current. */
   ensureAmanGuide: (input: { userId: string; modelProviderStore: IModelProviderStore }) => Promise<void>;
+}
+
+interface DisclosureExamples {
+  general_memory: string[];
+  learned_profile: string[];
+  own_memories: string[];
+  shared_vaults: { namespace: string; examples: string[] }[];
+  disclosure_revision: string;
+  vault_grant_revision?: string | null | undefined;
+}
+
+/**
+ * Recent actual examples for the CTX-04 disclosure dialog, plus the revision
+ * binding persona + model destination + decisions + this exact example set.
+ * Read locally only: the vault client is the in-process markdown store.
+ */
+async function loadDisclosureExamples(
+  deps: PersonasRouterDeps,
+  persona: Persona,
+  modelProviderStore: IModelProviderStore,
+  extraVaultNamespace?: string,
+): Promise<DisclosureExamples> {
+  const client = createVaultClient({ logger: deps.logger, tenantId: TENANT_ID });
+  const recent = async (namespace: string): Promise<string[]> => {
+    const outcome = await client.listEntries({ namespace, timeoutMs: 5_000 });
+    return outcome.ok ? outcome.entries.slice(0, 3).map(entry => trimDisclosureExample(entry.text)) : [];
+  };
+  const sharing = await readVaultSharing({
+    baseDir: configuration.MEMORY_MARKDOWN_DIR,
+    tenantNamespace: sanitizeNamespace(TENANT_ID),
+  });
+  const grantedNamespaces = [
+    ...new Set([...(sharing.shares[persona.id] ?? []), ...(sharing.shares[persona.display_name] ?? [])]),
+  ];
+  const profile = await deps.personalizationStore.getProfile({
+    tenant_id: TENANT_ID,
+    created_by: persona.created_by,
+  });
+  const examples = {
+    general_memory: await recent(''),
+    learned_profile: learnedProfileLines(profile?.learned_profile ?? null)
+      .map(trimDisclosureExample)
+      .filter(line => line !== '')
+      .slice(0, 3),
+    own_memories: await recent(`persona:${persona.display_name}`),
+    shared_vaults: await Promise.all(
+      grantedNamespaces.map(async namespace => ({ namespace, examples: await recent(namespace) })),
+    ),
+  };
+  const classified = await classifyModelFqn({
+    tenant_id: TENANT_ID,
+    fqn: persona.model_name,
+    modelProviderStore,
+    modelPrivacyStore: deps.modelPrivacyStore,
+  });
+  const proposedExamples = extraVaultNamespace === undefined ? [] : await recent(extraVaultNamespace);
+  return {
+    ...examples,
+    ...(extraVaultNamespace === undefined
+      ? {}
+      : {
+          shared_vaults: examples.shared_vaults.some(entry => entry.namespace === extraVaultNamespace)
+            ? examples.shared_vaults
+            : [...examples.shared_vaults, { namespace: extraVaultNamespace, examples: proposedExamples }],
+        }),
+    disclosure_revision: safeguardRevision({
+      persona_id: persona.id,
+      model_name: persona.model_name,
+      class_fingerprint: classified?.class_fingerprint ?? null,
+      authorization: persona.context_authorization,
+      examples,
+    }),
+    vault_grant_revision:
+      extraVaultNamespace === undefined
+        ? null
+        : vaultGrantDisclosureRevision([
+            {
+              persona_id: persona.id,
+              namespace: extraVaultNamespace,
+              class_fingerprint: classified?.class_fingerprint ?? null,
+              examples: proposedExamples,
+            },
+          ]),
+  };
 }
 
 /** Persona CRUD (mounted at /api/v1/personas). */
@@ -104,7 +213,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
   const updateHandler: RouteHandler<typeof updatePersonaRoute> = async c => {
     const requestContext = deps.resolveRequestContext(c);
     const { persona_id: personaId } = c.req.valid('param');
-    const { persona } = c.req.valid('json');
+    const { persona, confirm_context_disclosure: confirmContextDisclosure } = c.req.valid('json');
     const existing = await deps.personaStore.getPersona({
       tenant_id: TENANT_ID,
       created_by: requestContext.subject.id,
@@ -119,13 +228,65 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       tenant_id: TENANT_ID,
       modelProviderStore: deps.resolveModelProviderStore(c),
     });
-    try {
-      const updated = await deps.personaStore.updatePersona({
+    // PRIV-05: private-to-external reconfiguration needs the disclosure confirmation.
+    const modelStore = deps.resolveModelProviderStore(c);
+    const [beforeClassified, afterClassified] = await Promise.all([
+      classifyModelFqn({
         tenant_id: TENANT_ID,
-        created_by: requestContext.subject.id,
-        updated_by: requestContext.subject.id,
-        id: personaId,
-        ...persona,
+        fqn: existing.model_name,
+        modelProviderStore: modelStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+      }),
+      classifyModelFqn({
+        tenant_id: TENANT_ID,
+        fqn: persona.model_name,
+        modelProviderStore: modelStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+      }),
+    ]);
+    const privateToExternal =
+      beforeClassified?.classification === 'private' && afterClassified?.classification !== 'private';
+    if (privateToExternal && confirmContextDisclosure !== true) {
+      return c.json(
+        {
+          error: {
+            message:
+              'This persona is moving from a private model to an external one. Review the examples on the context access card first, then save again to confirm. Next step: open persona settings and confirm the change.',
+          },
+        },
+        422,
+      );
+    }
+    try {
+      const updated = await withDisclosureWriteLock(async () => {
+        const saved = await deps.personaStore.updatePersona({
+          tenant_id: TENANT_ID,
+          created_by: requestContext.subject.id,
+          updated_by: requestContext.subject.id,
+          id: personaId,
+          ...persona,
+        });
+        if (saved === undefined || !privateToExternal || afterClassified === undefined) {
+          return saved;
+        }
+        // The confirmation covers the new external destination: re-stamp granted
+        // sources to it so granted dispatch matches the confirmed recipient.
+        const authorization = structuredClone(saved.context_authorization);
+        for (const source of ['general_memory', 'learned_profile'] as const) {
+          if (authorization[source].status === 'granted') {
+            authorization[source] = { status: 'granted', destination_fingerprint: afterClassified.class_fingerprint };
+          }
+        }
+        return (
+          (await deps.personaStore.updatePersonaContextAuthorization({
+            tenant_id: TENANT_ID,
+            created_by: requestContext.subject.id,
+            updated_by: requestContext.subject.id,
+            id: personaId,
+            authorization,
+            expected_authorization_revision: saved.authorization_revision,
+          })) ?? saved
+        );
       });
       if (updated === undefined) {
         return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
@@ -133,6 +294,104 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       return c.json({ data: toWirePersona(updated) }, 200);
     } catch (error) {
       if (error instanceof PersonaNameConflictError) {
+        return c.json({ error: { message: error.message, type: 'conflict' } }, 409);
+      }
+      throw error;
+    }
+  };
+
+  const disclosureExamplesHandler: RouteHandler<typeof getPersonaDisclosureExamplesRoute> = async c => {
+    const requestContext = deps.resolveRequestContext(c);
+    const { persona_id: personaId } = c.req.valid('param');
+    const persona = await deps.personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: requestContext.subject.id,
+      id: personaId,
+    });
+    if (persona === undefined) {
+      return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
+    }
+    const { vault_namespace: vaultNamespace } = c.req.valid('query');
+    const examples = await loadDisclosureExamples(deps, persona, deps.resolveModelProviderStore(c), vaultNamespace);
+    return c.json({ data: examples }, 200);
+  };
+
+  const updateContextAuthorizationHandler: RouteHandler<typeof updatePersonaContextAuthorizationRoute> = async c => {
+    const requestContext = deps.resolveRequestContext(c);
+    const { persona_id: personaId } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const owned = { tenant_id: TENANT_ID, created_by: requestContext.subject.id, id: personaId };
+    const existing = await deps.personaStore.getPersona(owned);
+    if (existing === undefined) {
+      return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
+    }
+    const grantsExternalSource =
+      (body.general_memory === 'granted' && existing.context_authorization.general_memory.status !== 'granted') ||
+      (body.learned_profile === 'granted' && existing.context_authorization.learned_profile.status !== 'granted');
+    const classified =
+      grantsExternalSource || body.general_memory === 'granted' || body.learned_profile === 'granted'
+        ? await classifyModelFqn({
+            tenant_id: TENANT_ID,
+            fqn: existing.model_name,
+            modelProviderStore: deps.resolveModelProviderStore(c),
+            modelPrivacyStore: deps.modelPrivacyStore,
+          })
+        : undefined;
+    if (grantsExternalSource && classified?.classification !== 'private' && body.confirmed !== true) {
+      return c.json(
+        {
+          error: {
+            message:
+              'Before you allow an external model to use this context, review the examples on the context access card, then save again. Next step: open persona settings and approve the card.',
+          },
+        },
+        422,
+      );
+    }
+    if (grantsExternalSource && classified?.classification !== 'private') {
+      // The confirmation binds the exact examples, model, and decisions shown (DR-02).
+      const current = await loadDisclosureExamples(deps, existing, deps.resolveModelProviderStore(c));
+      if (body.disclosure_revision !== current.disclosure_revision) {
+        return c.json(
+          {
+            error: {
+              message:
+                'The examples or settings changed since they were shown. Review the context access card again, then save.',
+              type: 'conflict',
+            },
+          },
+          409,
+        );
+      }
+    }
+    const authorization = structuredClone(existing.context_authorization);
+    if (body.general_memory !== undefined) {
+      authorization.general_memory = {
+        status: body.general_memory,
+        destination_fingerprint: body.general_memory === 'granted' ? (classified?.class_fingerprint ?? null) : null,
+      };
+    }
+    if (body.learned_profile !== undefined) {
+      authorization.learned_profile = {
+        status: body.learned_profile,
+        destination_fingerprint: body.learned_profile === 'granted' ? (classified?.class_fingerprint ?? null) : null,
+      };
+    }
+    try {
+      const updated = await withDisclosureWriteLock(() =>
+        deps.personaStore.updatePersonaContextAuthorization({
+          ...owned,
+          updated_by: requestContext.subject.id,
+          authorization,
+          expected_authorization_revision: body.expected_authorization_revision,
+        }),
+      );
+      if (updated === undefined) {
+        return c.json({ error: { message: `Persona not found: ${personaId}` } }, 404);
+      }
+      return c.json({ data: toWirePersona(updated) }, 200);
+    } catch (error) {
+      if (error instanceof PersonaAuthorizationRevisionConflictError) {
         return c.json({ error: { message: error.message, type: 'conflict' } }, 409);
       }
       throw error;
@@ -187,6 +446,8 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
   router.openapi(listPersonasRoute, listHandler);
   router.openapi(createPersonaRoute, createHandler);
   router.openapi(updatePersonaRoute, updateHandler);
+  router.openapi(updatePersonaContextAuthorizationRoute, updateContextAuthorizationHandler);
+  router.openapi(getPersonaDisclosureExamplesRoute, disclosureExamplesHandler);
   router.openapi(deletePersonaRoute, deleteHandler);
   router.openapi(getPersonaContextRoute, contextHandler);
   return router;

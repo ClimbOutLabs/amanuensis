@@ -13,11 +13,39 @@ const GUIDE = { id: 'p-guide', displayName: AMAN_GUIDE_NAME };
 const HEALTH = { value: 'topic:health', label: 'Health' };
 
 function renderSharing(options: {
-  personas?: Array<{ id: string; displayName: string }>;
+  personas?: Array<{
+    id: string;
+    displayName: string;
+    modelName?: string;
+    contextAuthorization?: {
+      general_memory: { status: 'unconfigured' | 'denied' | 'granted'; destination_fingerprint: string | null };
+      learned_profile: { status: 'unconfigured' | 'denied' | 'granted'; destination_fingerprint: string | null };
+    };
+    authorizationRevision?: number;
+    modelDesignatedPrivate?: boolean;
+  }>;
   withNotes?: string[];
   namespaces?: Array<{ value: string; label: string }>;
   shares?: Record<string, string[]>;
-  onSave?: (sharing: { shares: Record<string, string[]> }) => Promise<void>;
+  onSave?: (sharing: { shares: Record<string, string[]>; expectedRevision: number }) => Promise<void>;
+  onSaveContextDecision?: (input: {
+    personaId: string;
+    source: 'general_memory' | 'learned_profile';
+    granted: boolean;
+    confirmed?: boolean;
+    disclosureRevision?: string;
+  }) => Promise<void>;
+  loadDisclosureExamples?: (
+    personaId: string,
+    vaultNamespace?: string,
+  ) => Promise<{
+    general_memory: string[];
+    learned_profile: string[];
+    own_memories: string[];
+    shared_vaults: { namespace: string; examples: string[] }[];
+    disclosure_revision: string;
+    vault_grant_revision?: string | null;
+  }>;
 }) {
   const onSave = options.onSave ?? vi.fn(async () => undefined);
   const view = render(
@@ -28,6 +56,8 @@ function renderSharing(options: {
       namespaces={options.namespaces ?? []}
       sharing={{ shares: options.shares ?? {} }}
       onSave={onSave}
+      onSaveContextDecision={options.onSaveContextDecision}
+      loadDisclosureExamples={options.loadDisclosureExamples}
     />,
   );
   return { onSave, container: view.container };
@@ -130,7 +160,9 @@ describe('MemorySharing', () => {
 
     fireEvent.click(within(row('June')).getByRole('checkbox', { name: 'Health' }));
 
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ shares: { [JUNE.id]: ['topic:health'] } }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({ shares: { [JUNE.id]: ['topic:health'] }, expectedRevision: 0 }),
+    );
     expect(within(row('June')).getByText('Also reads notes from Health')).toBeInTheDocument();
   });
 
@@ -156,6 +188,7 @@ describe('MemorySharing', () => {
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith({
         shares: { [MAIN_ASSISTANT_SHARING_KEY]: [personaVaultNamespace('Theo')] },
+        expectedRevision: 0,
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('Saved');
@@ -169,7 +202,9 @@ describe('MemorySharing', () => {
 
     fireEvent.click(within(openRow('Theo')).getByRole('checkbox', { name: 'June' }));
 
-    await waitFor(() => expect(onSave).toHaveBeenCalledWith({ shares: { [THEO.id]: ['topic:health'] } }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({ shares: { [THEO.id]: ['topic:health'] }, expectedRevision: 0 }),
+    );
   });
 
   it('puts the box and the line back and says what to do when a save fails', async () => {
@@ -183,6 +218,79 @@ describe('MemorySharing', () => {
     );
     expect(box).not.toBeChecked();
     expect(within(row('Theo')).getByText('Only its own notes')).toBeInTheDocument();
+  });
+
+  it('confirms a new external vault grant with the disclosure dialog before saving', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const loadDisclosureExamples = vi.fn(async () => ({
+      general_memory: [],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [{ namespace: personaVaultNamespace('June'), examples: ['June note: the harbour'] }],
+      disclosure_revision: 'ctx-rev',
+      vault_grant_revision: 'vault-rev-1',
+    }));
+    renderSharing({ onSave, loadDisclosureExamples });
+
+    fireEvent.click(within(openRow('Theo')).getByRole('checkbox', { name: 'June' }));
+
+    expect(await screen.findByText('June note: the harbour')).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        shares: { [THEO.id]: [personaVaultNamespace('June')] },
+        expectedRevision: 0,
+        confirmed: true,
+        disclosureRevision: 'vault-rev-1',
+      }),
+    );
+  });
+
+  it('records a General Memory decision from the sharing panel against the same record', async () => {
+    const onSaveContextDecision = vi.fn(async () => undefined);
+    const loadDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'ctx-rev-1',
+    }));
+    renderSharing({
+      personas: [
+        {
+          ...THEO,
+          modelName: 'openai/gpt-4.1',
+          contextAuthorization: {
+            general_memory: { status: 'unconfigured', destination_fingerprint: null },
+            learned_profile: { status: 'denied', destination_fingerprint: null },
+          },
+          authorizationRevision: 2,
+        },
+        JUNE,
+      ],
+      onSaveContextDecision,
+      loadDisclosureExamples,
+    });
+
+    fireEvent.click(within(openRow('Theo')).getByRole('checkbox', { name: 'Let Theo read General Memory' }));
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    expect(onSaveContextDecision).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() =>
+      expect(onSaveContextDecision).toHaveBeenCalledWith({
+        personaId: THEO.id,
+        source: 'general_memory',
+        granted: true,
+        confirmed: true,
+        disclosureRevision: 'ctx-rev-1',
+      }),
+    );
   });
 
   it('says there is nothing to share before any persona exists', () => {

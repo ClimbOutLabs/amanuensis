@@ -55,7 +55,16 @@ const deliveryShape = {
 };
 
 export const ReminderDeliverySchema = z
-  .object({ kind: z.literal('reminder'), link: DeliveryLinkSchema.nullable(), ...deliveryShape })
+  .object({
+    kind: z.literal('reminder'),
+    link: DeliveryLinkSchema.nullable(),
+    persona_id: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('Persona the originating schedule runs as, when it is persona-bound.'),
+    ...deliveryShape,
+  })
   .openapi('ReminderDelivery');
 
 export const NoteDeliverySchema = z

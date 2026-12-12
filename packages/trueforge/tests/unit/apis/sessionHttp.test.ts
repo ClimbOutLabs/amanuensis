@@ -21,6 +21,7 @@ import {
 import { TrueForgeAuthorizer, type Authorizer } from '../../../src/auth/authorizer';
 import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { SqliteChatDeletionStore } from '../../../src/db/sqlite/chat-deletion-store/SqliteChatDeletionStore';
@@ -111,6 +112,7 @@ describe('sessions HTTP agent binding', () => {
       sentinelAuditStore: new SentinelAuditStore(db),
       activeTurns: new ActiveTurnRegistry(),
       resolveModelProviderStore: () => modelProviderStore,
+      modelPrivacyStore: new ModelPrivacyStore(db),
       resolveMcpServerStore: () => mcpServerStore,
       resolveSkillStore: () => skillStore,
       resolveAgentStore: () => agentStore,
@@ -256,6 +258,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await sessionStore.createSession({
       tenant_id: 'default',
@@ -268,6 +271,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const start = new Date(Date.now() - 60 * 60 * 1000);
     const end = new Date(Date.now() + 60 * 60 * 1000);
@@ -317,6 +321,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const managerAuthorizer: Authorizer = {
       listAgentAccess: input =>
@@ -419,6 +424,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
 
     const created = await app.request('/', jsonInit('POST', { agent: { spec: inlineSpec } }));
@@ -971,6 +977,7 @@ describe('sessions HTTP agent binding', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const forbidden = await app.request(
       '/api/internal/sessions/get-or-create-by-external-id',

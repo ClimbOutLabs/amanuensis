@@ -77,7 +77,7 @@ describe('PrivateChatToggle and PrivateChatBanner', () => {
 
     expect(
       await screen.findByText(
-        'Nothing from this chat is kept here. It is answered by Anthropic, so the words do leave this machine.',
+        'Nothing from this chat is kept here. It is answered by Anthropic, which you have not marked private, so treat the words as external.',
       ),
     ).toBeInTheDocument();
     expect(getChatPrivacy).toHaveBeenCalledWith({ sessionId: 'ses_private' });
@@ -110,7 +110,7 @@ describe('PrivateChatToggle and PrivateChatBanner', () => {
 
     expect(
       await screen.findByText(
-        'Nothing from this chat is kept here. It is answered by Anthropic, so the words do leave this machine.',
+        'Nothing from this chat is kept here. It is answered by Anthropic, which you have not marked private, so treat the words as external.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(PRIVATE_CHAT_LOCAL_LINE)).not.toBeInTheDocument();

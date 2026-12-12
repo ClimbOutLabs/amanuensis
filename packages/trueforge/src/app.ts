@@ -114,6 +114,7 @@ import type { IGoogleConnectionStore } from './db/googleConnectionStore';
 import type { ILocalUserStore } from './db/localUserStore';
 import type { IMcpServerWithAuthStore } from './db/mcpServerStore';
 import type { IMcpToolGrantStore } from './db/mcpToolGrantStore';
+import type { IModelPrivacyStore } from './db/modelPrivacyStore';
 import type { IModelProviderStore } from './db/modelProviderStore';
 import type { INoticingStore } from './db/noticingStore';
 import type { IPersonalizationStore } from './db/personalizationStore';
@@ -337,6 +338,7 @@ export interface ServerDeps<TTransaction> {
   agentStore: IAgentStore<TTransaction>;
   personalizationStore: IPersonalizationStore<TTransaction>;
   personaStore: IPersonaStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
   /** The shared store, used at boot when there is no request to resolve a per-person store from. */
   modelProviderStore: IModelProviderStore<TTransaction>;
   spaceStore: ISpaceStore<TTransaction>;
@@ -579,6 +581,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
     eventSubscriptions: deps.eventSubscriptions,
     logger: deps.logger,
     resolveModelProviderStore: deps.resolveModelProviderStore,
+    modelPrivacyStore: deps.modelPrivacyStore,
     resolveMcpServerStore: deps.resolveMcpServerStore,
     resolveSandboxProviderStore: deps.resolveSandboxProviderStore,
     activeTurns: deps.activeTurns,
@@ -609,6 +612,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
     eventSubscriptions: deps.eventSubscriptions,
     logger: deps.logger,
     resolveModelProviderStore: deps.resolveModelProviderStore,
+    modelPrivacyStore: deps.modelPrivacyStore,
     resolveMcpServerStore: deps.resolveMcpServerStore,
     resolveSandboxProviderStore: deps.resolveSandboxProviderStore,
     activeTurns: deps.activeTurns,
@@ -909,6 +913,9 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       createMemoryVaultRouter({
         resolveRequestContext,
         logger: deps.logger,
+        personaStore: deps.personaStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+        resolveModelProviderStore: deps.resolveModelProviderStore,
       }),
       authMiddleware,
     ),
@@ -942,6 +949,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         tokenStore: deps.tokenStore,
         resolveMcpServerStore: deps.resolveMcpServerStore,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         resolveAgentStore: deps.resolveAgentStore,
         authorizer: deps.authorizer,
         outboundSecrets: deps.outboundSecrets,
@@ -970,6 +978,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       tokenStore: deps.tokenStore,
       resolveMcpServerStore: deps.resolveMcpServerStore,
       resolveModelProviderStore: deps.resolveModelProviderStore,
+      modelPrivacyStore: deps.modelPrivacyStore,
       resolveAgentStore: deps.resolveAgentStore,
       mcpCatalog: deps.mcpCatalog,
       withTransaction: deps.withTransaction,
@@ -983,6 +992,8 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       createSettingsRouter({
         mcpCatalog: deps.mcpCatalog,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+        personaStore: deps.personaStore,
         resolveMcpServerStore: deps.resolveMcpServerStore,
         tokenStore: deps.tokenStore,
         toolGrantStore: deps.mcpToolGrantStore,
@@ -1358,6 +1369,9 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
     withAuth(
       createPersonasRouter({
         personaStore: deps.personaStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+        personalizationStore: deps.personalizationStore,
+        logger: deps.logger,
         resolveModelProviderStore: deps.resolveModelProviderStore,
         resolveRequestContext,
         knowledgeDir: configuration.PERSONA_KNOWLEDGE_DIR,
@@ -1441,6 +1455,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         activeTurns: deps.activeTurns,
         turnDrains: deps.turnDrains,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         resolveMcpServerStore: deps.resolveMcpServerStore,
         resolveSkillStore: deps.resolveSkillStore,
         resolveAgentStore: deps.resolveAgentStore,
@@ -1531,6 +1546,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         personaStore: deps.personaStore,
         resolveAgentStore: deps.resolveAgentStore,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         resolveRequestContext,
       }),
       authMiddleware,
@@ -1585,6 +1601,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         turnDrains: deps.turnDrains,
         tokenStore: deps.tokenStore,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         resolveMcpServerStore: deps.resolveMcpServerStore,
         resolveSkillStore: deps.resolveSkillStore,
         resolveAgentStore: deps.resolveAgentStore,

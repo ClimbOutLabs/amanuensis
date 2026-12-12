@@ -13,6 +13,7 @@ export const UpdateSessionRequest: core.serialization.Schema<
     agent: SessionAgentSpecBody.optional(),
     isIncognito: core.serialization.property("is_incognito", core.serialization.boolean().optional()),
     metadata: SessionMetadata.optional(),
+    privacyEstablished: core.serialization.property("privacy_established", core.serialization.boolean().optional()),
     title: core.serialization.string().optional(),
 });
 
@@ -21,6 +22,7 @@ export declare namespace UpdateSessionRequest {
         agent?: SessionAgentSpecBody.Raw | null;
         is_incognito?: boolean | null;
         metadata?: SessionMetadata.Raw | null;
+        privacy_established?: boolean | null;
         title?: string | null;
     }
 }

@@ -214,16 +214,7 @@ export class ModelProvidersClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 424:
                     throw new TrueForge.FailedDependencyError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -346,16 +337,7 @@ export class ModelProvidersClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 424:
                     throw new TrueForge.FailedDependencyError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -385,7 +367,126 @@ export class ModelProvidersClient {
     }
 
     /**
+     * Records the user declaration that one configured model is private (or removes it), bound to the model’s current destination. Removing a designation used by personas first returns the safeguard list (409) naming each affected persona.
+     *
+     * @param {TrueForge.settings.UpdateModelPrivacyRequest} request
+     * @param {ModelProvidersClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link TrueForge.BadRequestError}
+     * @throws {@link TrueForge.NotFoundError}
+     * @throws {@link TrueForge.ConflictError}
+     * @throws {@link errors.TrueForgeError}
+     * @throws {@link errors.TrueForgeTimeoutError}
+     *
+     * @example
+     *     await client.settings.modelProviders.updatePrivacy({
+     *         designatedPrivate: true,
+     *         modelId: "model_id",
+     *         providerName: "provider_name"
+     *     })
+     */
+    public updatePrivacy(
+        request: TrueForge.settings.UpdateModelPrivacyRequest,
+        requestOptions?: ModelProvidersClient.RequestOptions,
+    ): core.HttpResponsePromise<TrueForge.GetModelPrivacyResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__updatePrivacy(request, requestOptions));
+    }
+
+    private async __updatePrivacy(
+        request: TrueForge.settings.UpdateModelPrivacyRequest,
+        requestOptions?: ModelProvidersClient.RequestOptions,
+    ): Promise<core.WithRawResponse<TrueForge.GetModelPrivacyResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            requestOptions?.headers,
+        );
+        const _response = await (this._options.fetcher ?? core.fetcher)({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "api/v1/settings/model-providers/privacy",
+            ),
+            method: "PUT",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(
+                serializers.settings.UpdateModelPrivacyRequest.jsonOrThrow(request, {
+                    unrecognizedObjectKeys: "passthrough",
+                    allowUnrecognizedUnionMembers: true,
+                    allowUnrecognizedEnumValues: true,
+                    omitUndefined: true,
+                }),
+                requestOptions?.additionalBodyParameters,
+            ),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: serializers.GetModelPrivacyResponse.parseOrThrow(_response.body, {
+                    unrecognizedObjectKeys: "passthrough",
+                    allowUnrecognizedUnionMembers: true,
+                    allowUnrecognizedEnumValues: true,
+                    skipValidation: true,
+                    breadcrumbsPrefix: ["response"],
+                }),
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 400:
+                    throw new TrueForge.BadRequestError(
+                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
+                            unrecognizedObjectKeys: "passthrough",
+                            allowUnrecognizedUnionMembers: true,
+                            allowUnrecognizedEnumValues: true,
+                            skipValidation: true,
+                            breadcrumbsPrefix: ["response"],
+                        }),
+                        _response.rawResponse,
+                    );
+                case 404:
+                    throw new TrueForge.NotFoundError(
+                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
+                            unrecognizedObjectKeys: "passthrough",
+                            allowUnrecognizedUnionMembers: true,
+                            allowUnrecognizedEnumValues: true,
+                            skipValidation: true,
+                            breadcrumbsPrefix: ["response"],
+                        }),
+                        _response.rawResponse,
+                    );
+                case 409:
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
+                default:
+                    throw new errors.TrueForgeError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "PUT",
+            "/api/v1/settings/model-providers/privacy",
+        );
+    }
+
+    /**
      * @param {TrueForge.ResourceName} name
+     * @param {TrueForge.settings.DeleteModelProvidersRequest} request
      * @param {ModelProvidersClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link TrueForge.NotFoundError}
@@ -398,15 +499,22 @@ export class ModelProvidersClient {
      */
     public delete(
         name: TrueForge.ResourceName,
+        request: TrueForge.settings.DeleteModelProvidersRequest = {},
         requestOptions?: ModelProvidersClient.RequestOptions,
     ): core.HttpResponsePromise<TrueForge.DeleteModelProviderResponse> {
-        return core.HttpResponsePromise.fromPromise(this.__delete(name, requestOptions));
+        return core.HttpResponsePromise.fromPromise(this.__delete(name, request, requestOptions));
     }
 
     private async __delete(
         name: TrueForge.ResourceName,
+        request: TrueForge.settings.DeleteModelProvidersRequest = {},
         requestOptions?: ModelProvidersClient.RequestOptions,
     ): Promise<core.WithRawResponse<TrueForge.DeleteModelProviderResponse>> {
+        const { confirmDesignationLoss, safeguardRevision } = request;
+        const _queryParams: Record<string, unknown> = {
+            confirm_designation_loss: confirmDesignationLoss != null ? confirmDesignationLoss : undefined,
+            safeguard_revision: safeguardRevision,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -421,7 +529,11 @@ export class ModelProvidersClient {
             ),
             method: "DELETE",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -455,16 +567,7 @@ export class ModelProvidersClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 default:
                     throw new errors.TrueForgeError({
                         statusCode: _response.error.statusCode,

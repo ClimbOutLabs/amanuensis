@@ -70,6 +70,7 @@ async function setup(channels: ReachAvailability = NO_PHONE_CHANNELS) {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const turnId = `${input.sessionId}-turn-1`;
     const at = new Date('2026-10-19T21:00:00.000Z');

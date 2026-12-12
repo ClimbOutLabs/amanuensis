@@ -13,7 +13,12 @@ describe("PersonasClient", () => {
             data: [
                 {
                     aliases: ["aliases"],
+                    authorization_revision: 1,
                     calendar_accounts: ["calendar_accounts"],
+                    context_authorization: {
+                        general_memory: { destination_fingerprint: null, status: "unconfigured" },
+                        learned_profile: { destination_fingerprint: null, status: "unconfigured" },
+                    },
                     created_at: "2024-01-15T09:30:00Z",
                     created_by: "created_by",
                     display_name: "Zara",
@@ -34,7 +39,18 @@ describe("PersonasClient", () => {
             data: [
                 {
                     aliases: ["aliases"],
+                    authorizationRevision: 1,
                     calendarAccounts: ["calendar_accounts"],
+                    contextAuthorization: {
+                        generalMemory: {
+                            destinationFingerprint: null,
+                            status: "unconfigured",
+                        },
+                        learnedProfile: {
+                            destinationFingerprint: null,
+                            status: "unconfigured",
+                        },
+                    },
                     createdAt: new Date("2024-01-15T09:30:00.000Z"),
                     createdBy: "created_by",
                     displayName: "Zara",
@@ -76,7 +92,12 @@ describe("PersonasClient", () => {
         const rawResponseBody = {
             data: {
                 aliases: ["aliases"],
+                authorization_revision: 1,
                 calendar_accounts: ["calendar_accounts"],
+                context_authorization: {
+                    general_memory: { destination_fingerprint: null, status: "unconfigured" },
+                    learned_profile: { destination_fingerprint: null, status: "unconfigured" },
+                },
                 created_at: "2024-01-15T09:30:00Z",
                 created_by: "created_by",
                 display_name: "Zara",
@@ -109,7 +130,18 @@ describe("PersonasClient", () => {
         expect(response).toEqual({
             data: {
                 aliases: ["aliases"],
+                authorizationRevision: 1,
                 calendarAccounts: ["calendar_accounts"],
+                contextAuthorization: {
+                    generalMemory: {
+                        destinationFingerprint: null,
+                        status: "unconfigured",
+                    },
+                    learnedProfile: {
+                        destinationFingerprint: null,
+                        status: "unconfigured",
+                    },
+                },
                 createdAt: new Date("2024-01-15T09:30:00.000Z"),
                 createdBy: "created_by",
                 displayName: "Zara",
@@ -187,7 +219,7 @@ describe("PersonasClient", () => {
         const rawRequestBody = {
             persona: { aliases: ["aliases", "aliases"], display_name: "x", instructions: "x", model_name: "x" },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -253,7 +285,12 @@ describe("PersonasClient", () => {
         const rawResponseBody = {
             data: {
                 aliases: ["aliases"],
+                authorization_revision: 1,
                 calendar_accounts: ["calendar_accounts"],
+                context_authorization: {
+                    general_memory: { destination_fingerprint: null, status: "unconfigured" },
+                    learned_profile: { destination_fingerprint: null, status: "unconfigured" },
+                },
                 created_at: "2024-01-15T09:30:00Z",
                 created_by: "created_by",
                 display_name: "Zara",
@@ -286,7 +323,18 @@ describe("PersonasClient", () => {
         expect(response).toEqual({
             data: {
                 aliases: ["aliases"],
+                authorizationRevision: 1,
                 calendarAccounts: ["calendar_accounts"],
+                contextAuthorization: {
+                    generalMemory: {
+                        destinationFingerprint: null,
+                        status: "unconfigured",
+                    },
+                    learnedProfile: {
+                        destinationFingerprint: null,
+                        status: "unconfigured",
+                    },
+                },
                 createdAt: new Date("2024-01-15T09:30:00.000Z"),
                 createdBy: "created_by",
                 displayName: "Zara",
@@ -393,7 +441,7 @@ describe("PersonasClient", () => {
         const rawRequestBody = {
             persona: { aliases: ["aliases", "aliases"], display_name: "x", instructions: "x", model_name: "x" },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -570,6 +618,260 @@ describe("PersonasClient", () => {
 
         await expect(async () => {
             return await client.personas.getContext("persona_id");
+        }).rejects.toThrow(TrueForgeTypes.NotFoundError);
+    });
+
+    test("update_context_authorization (1)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = {
+            data: {
+                aliases: ["aliases"],
+                authorization_revision: 1,
+                calendar_accounts: ["calendar_accounts"],
+                context_authorization: {
+                    general_memory: { destination_fingerprint: null, status: "unconfigured" },
+                    learned_profile: { destination_fingerprint: null, status: "unconfigured" },
+                },
+                created_at: "2024-01-15T09:30:00Z",
+                created_by: "created_by",
+                display_name: "Zara",
+                id: "id",
+                instructions: "instructions",
+                mail_accounts: ["mail_accounts"],
+                model_name: "model_name",
+                updated_at: "2024-01-15T09:30:00Z",
+                updated_by: "updated_by",
+            },
+        };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(200)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        const response = await client.personas.updateContextAuthorization("persona_id", {
+            expectedAuthorizationRevision: 1,
+        });
+        expect(response).toEqual({
+            data: {
+                aliases: ["aliases"],
+                authorizationRevision: 1,
+                calendarAccounts: ["calendar_accounts"],
+                contextAuthorization: {
+                    generalMemory: {
+                        destinationFingerprint: null,
+                        status: "unconfigured",
+                    },
+                    learnedProfile: {
+                        destinationFingerprint: null,
+                        status: "unconfigured",
+                    },
+                },
+                createdAt: new Date("2024-01-15T09:30:00.000Z"),
+                createdBy: "created_by",
+                displayName: "Zara",
+                id: "id",
+                instructions: "instructions",
+                mailAccounts: ["mail_accounts"],
+                modelName: "model_name",
+                updatedAt: new Date("2024-01-15T09:30:00.000Z"),
+                updatedBy: "updated_by",
+            },
+        });
+    });
+
+    test("update_context_authorization (2)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(400)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.updateContextAuthorization("persona_id", {
+                expectedAuthorizationRevision: 1,
+            });
+        }).rejects.toThrow(TrueForgeTypes.BadRequestError);
+    });
+
+    test("update_context_authorization (3)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(401)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.updateContextAuthorization("persona_id", {
+                expectedAuthorizationRevision: 1,
+            });
+        }).rejects.toThrow(TrueForgeTypes.UnauthorizedError);
+    });
+
+    test("update_context_authorization (4)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(404)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.updateContextAuthorization("persona_id", {
+                expectedAuthorizationRevision: 1,
+            });
+        }).rejects.toThrow(TrueForgeTypes.NotFoundError);
+    });
+
+    test("update_context_authorization (5)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = { key: "value" };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(409)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.updateContextAuthorization("persona_id", {
+                expectedAuthorizationRevision: 1,
+            });
+        }).rejects.toThrow(TrueForgeTypes.ConflictError);
+    });
+
+    test("update_context_authorization (6)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(422)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.updateContextAuthorization("persona_id", {
+                expectedAuthorizationRevision: 1,
+            });
+        }).rejects.toThrow(TrueForgeTypes.UnprocessableEntityError);
+    });
+
+    test("get_disclosure_examples (1)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+
+        const rawResponseBody = {
+            data: {
+                disclosure_revision: "disclosure_revision",
+                general_memory: ["general_memory"],
+                learned_profile: ["learned_profile"],
+                own_memories: ["own_memories"],
+                shared_vaults: [{ examples: ["examples"], namespace: "namespace" }],
+                vault_grant_revision: "vault_grant_revision",
+            },
+        };
+
+        server
+            .mockEndpoint()
+            .get("/api/v1/personas/persona_id/context-disclosure-examples")
+            .respondWith()
+            .statusCode(200)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        const response = await client.personas.getDisclosureExamples("persona_id");
+        expect(response).toEqual({
+            data: {
+                disclosureRevision: "disclosure_revision",
+                generalMemory: ["general_memory"],
+                learnedProfile: ["learned_profile"],
+                ownMemories: ["own_memories"],
+                sharedVaults: [
+                    {
+                        examples: ["examples"],
+                        namespace: "namespace",
+                    },
+                ],
+                vaultGrantRevision: "vault_grant_revision",
+            },
+        });
+    });
+
+    test("get_disclosure_examples (2)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .get("/api/v1/personas/persona_id/context-disclosure-examples")
+            .respondWith()
+            .statusCode(401)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.getDisclosureExamples("persona_id");
+        }).rejects.toThrow(TrueForgeTypes.UnauthorizedError);
+    });
+
+    test("get_disclosure_examples (3)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .get("/api/v1/personas/persona_id/context-disclosure-examples")
+            .respondWith()
+            .statusCode(404)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.getDisclosureExamples("persona_id");
         }).rejects.toThrow(TrueForgeTypes.NotFoundError);
     });
 

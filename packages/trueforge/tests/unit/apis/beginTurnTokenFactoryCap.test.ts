@@ -16,6 +16,7 @@ import {
 } from '@truefoundry/trueforge-core/core';
 import type { Server } from 'node:http';
 import { createLogger } from 'winston';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 
 import { TENANT_ID } from '../../../src/apis/sessions';
 import { beginTurnExecution, drainTurnEvents } from '../../../src/apis/turns';
@@ -179,6 +180,7 @@ async function startTurn(options: {
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   const record = await sessionStore.getSession({ tenant_id: TENANT_ID, session_id: 's1' });
   if (record === undefined) {
@@ -221,6 +223,7 @@ async function startTurn(options: {
       tokenStore,
       agentStore: new SqliteAgentStore(db),
       modelProviderStore,
+      modelPrivacyStore: new ModelPrivacyStore(db),
       mcpServerStore: new McpServerWithAuthStore({
         store: new SqliteMcpServerStore(db),
         tokenStore,
@@ -385,23 +388,28 @@ describe('Token Factory daily cap in the turn path', () => {
     expect(await usedToday(usageStore)).toBe(CAP);
   });
 
-  it('applies the cap to a local turn that TOKEN_FACTORY_MODE=force routes to Token Factory', async () => {
+  it('does not route a local turn to Token Factory even when TOKEN_FACTORY_MODE=force (routing retired, DEC-13)', async () => {
     configuration.TOKEN_FACTORY_MODE = 'force';
-    const { llm, usageStore } = await startTurn({ cap: CAP });
+    const localUrl = await modelServer({ prompt_tokens: 300, completion_tokens: 50 });
+    const { llm, usageStore } = await startTurn({ cap: CAP, localUrl });
     await useUpToday(usageStore, CAP);
 
-    await expect(llm('local-vllm/local-model', 'chat')).rejects.toBeInstanceOf(TokenFactoryDailyCapError);
+    const { modelClient, modelId } = await llm('local-vllm/local-model', 'chat');
+    expect(modelId).toBe('local-model');
+    await modelClient.createNonStream(ask);
+
+    expect(await usedToday(usageStore)).toBe(CAP);
   });
 
-  it('counts Token Factory traffic that TOKEN_FACTORY_MODE=fallback sends after the local model failed', async () => {
+  it('never falls back to Token Factory when the local model fails (routing retired, DEC-13)', async () => {
     configuration.TOKEN_FACTORY_MODE = 'fallback';
     configuration.TOKEN_FACTORY_BASE_URL = await modelServer({ prompt_tokens: 120, completion_tokens: 30 });
     const { llm, usageStore } = await startTurn({ cap: CAP, localUrl: DEAD_URL });
     const { modelClient } = await llm('local-vllm/local-model', 'chat');
 
-    await modelClient.createNonStream(ask);
+    await expect(modelClient.createNonStream(ask)).rejects.toThrow();
 
-    expect(await usedToday(usageStore)).toBe(150);
+    expect(await usedToday(usageStore)).toBeUndefined();
   });
 
   it('does not count a fallback-mode call the local model answered itself', async () => {
@@ -539,10 +547,9 @@ describe('Token Factory daily cap in the turn path', () => {
       expect(await usedToday(setup.usageStore)).toBeUndefined();
     });
 
-    it('keeps sub-agent calls apart from the answer and records the model a fallback call went to', async () => {
-      configuration.TOKEN_FACTORY_MODE = 'fallback';
-      configuration.TOKEN_FACTORY_BASE_URL = await modelServer({ prompt_tokens: 120, completion_tokens: 30 });
-      const setup = await startTurn({ cap: CAP, localUrl: DEAD_URL });
+    it('keeps sub-agent calls apart from the answer and records the configured model (routing retired, DEC-13)', async () => {
+      const localUrl = await modelServer({ prompt_tokens: 120, completion_tokens: 30 });
+      const setup = await startTurn({ cap: CAP, localUrl });
       const chat = await setup.llm('local-vllm/local-model', 'chat');
       const delegation = await setup.llm('local-vllm/local-model', 'delegation');
 
@@ -551,8 +558,8 @@ describe('Token Factory daily cap in the turn path', () => {
       const events = await persistedUsageEvents(setup);
 
       expect(events.map(event => [event.role, event.provider, event.model_id, event.input_tokens])).toEqual([
-        ['chat', 'tokenfactory', 'nvidia/nemotron-3-super-120b-a12b', 120],
-        ['delegation', 'tokenfactory', 'nvidia/nemotron-3-super-120b-a12b', 120],
+        ['chat', 'custom', 'local-model', 120],
+        ['delegation', 'custom', 'local-model', 120],
       ]);
     });
 

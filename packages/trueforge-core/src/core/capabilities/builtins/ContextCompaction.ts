@@ -1591,6 +1591,18 @@ export class ContextCompaction implements PreLLMAgentContextProcessor {
         });
         throw error;
       }
+      // The host privacy guard refused this dispatch (destination changed since
+      // the client was built): skip compaction cleanly, without truncation.
+      if (error instanceof Error && error.name === 'PrivacyDispatchRefusedError') {
+        yield this.compactionEvent({
+          mode,
+          tokensBefore: contextTokens,
+          tokensAfter: contextTokens,
+          summaryChars: 0,
+          outcome: 'skipped_blocked',
+        });
+        return;
+      }
       // A failing summarizer must not kill the turn: the main model call may still succeed on the
       // shortened context. Only the error name is logged; provider messages can echo request text.
       this.logger?.warn(

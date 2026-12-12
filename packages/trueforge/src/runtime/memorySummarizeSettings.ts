@@ -2,13 +2,17 @@ import type { SessionAgent } from '@truefoundry/trueforge-core/agent-session';
 import { extractErrorLogFields } from '@truefoundry/trueforge-core/core';
 import type { Logger } from 'winston';
 
+import type { ISessionStore } from '@truefoundry/trueforge-core/agent-session/store/ISessionStore';
 import configuration from '../config';
 import type { IAgentStore } from '../db/agentStore';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
+import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
 import type { SummarizeTurnContext } from './memory/memoryRetain';
 import { resolveSummarizationModelFqn } from './memory/memorySummarize';
 import type { TurnModelUsage } from './modelUsage';
+import { classifyModelFqn } from './privacyPolicy';
 import type { TokenFactoryBudget } from './tokenFactoryBudget';
 
 /**
@@ -118,6 +122,9 @@ export interface ResolveTurnSummarizeContextParams {
   profileLines?: readonly string[] | undefined;
   /** The name of the persona or assistant that replies this turn, so notes about its replies can name it. */
   assistantName?: string | undefined;
+  /** PRIV-03/07: session + designation stores for rung eligibility (resolve-time and at send). */
+  privacy?:
+    { sessionStore: ISessionStore<SessionCustom, TurnCustom>; modelPrivacyStore: IModelPrivacyStore } | undefined;
 }
 
 /**
@@ -177,6 +184,29 @@ export async function resolveTurnSummarizeContext(
       modelProviderStore,
       logger,
     });
+    // PRIV-03/07: a private chat's exchange is summarized only by a
+    // designated-private rung, rechecked at send time (the rung model or the
+    // chat's privacy may change between resolution and the drain call).
+    const authorizeSummaryDispatch =
+      params.privacy === undefined
+        ? undefined
+        : async (fqn: string): Promise<boolean> => {
+            const privacyDeps = params.privacy;
+            if (privacyDeps === undefined) {
+              return true;
+            }
+            const record = await privacyDeps.sessionStore.getSession({ tenant_id: tenantId, session_id: sessionId });
+            if (record?.privacy_established !== true) {
+              return true;
+            }
+            const classified = await classifyModelFqn({
+              tenant_id: tenantId,
+              fqn,
+              modelProviderStore,
+              modelPrivacyStore: privacyDeps.modelPrivacyStore,
+            });
+            return classified?.classification === 'private';
+          };
     if (summarizationModelFqn === undefined || summarizationModelFqn.trim() === '') {
       logger.debug(
         'Turn summarization is enabled but no summarization model resolved for this turn; nothing will be saved for it',
@@ -192,6 +222,25 @@ export async function resolveTurnSummarizeContext(
         personName,
         profileLines: params.profileLines,
         assistantName,
+        authorizeSummaryDispatch,
+      };
+    }
+    if (authorizeSummaryDispatch !== undefined && !(await authorizeSummaryDispatch(summarizationModelFqn))) {
+      logger.debug('Turn summarization skipped: this chat is private and the summary model is not marked private', {
+        sessionId,
+        summarizationModelFqn,
+      });
+      return {
+        tenantId,
+        modelProviderStore,
+        globalSettingsStore,
+        summarizationModelFqn: undefined,
+        tokenFactoryBudget,
+        modelUsage,
+        personName,
+        profileLines: params.profileLines,
+        assistantName,
+        authorizeSummaryDispatch,
       };
     }
     logger.debug('Turn summarization is active for this turn', { sessionId, summarizationModelFqn });
@@ -205,6 +254,7 @@ export async function resolveTurnSummarizeContext(
       personName,
       profileLines: params.profileLines,
       assistantName,
+      authorizeSummaryDispatch,
     };
   } catch (error) {
     logger.debug('Memory summarization has no model for this turn: the model FQN did not resolve', {

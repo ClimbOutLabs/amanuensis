@@ -126,6 +126,11 @@ export const SessionSchema = z
       .string()
       .nullable()
       .describe('ISO 8601 time a private chat is deleted if it is not closed first; null for other chats.'),
+    privacy_established: z
+      .boolean()
+      .describe(
+        'True once this conversation is privacy-bound: it may use private inference only and can never move to external inference.',
+      ),
   })
   .openapi('Session');
 

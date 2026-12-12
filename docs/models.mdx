@@ -82,6 +82,16 @@ When a model call cannot connect at all (nothing listens, the address is refused
 
 If a model server answers with a redirect, the new address is checked the same way before Aman follows it.
 
+## Mark a model private
+
+Tick **Private** beside a configured model to mark it private. This is your declaration. Aman does not verify it.
+
+A marking belongs to the model's current destination. If you change the provider, the address or the model, the marking stops. The model then reads as external until you mark it private again.
+
+Removing the marking asks first when personas use the model as private. The dialog names each persona and what it can read. Cancelling writes nothing.
+
+Only marked private models can search past chats. See [Your privacy](../packages/trueforge/guide/topics/privacy.md).
+
 ## Assign models to jobs
 
 This page is the inventory: which providers are connected and which models exist. Which model does which job lives under **Settings, Roles and Personas**. That covers the main chat, sub-agents, compaction and named personas. See [Roles and Personas](model-roles.mdx).

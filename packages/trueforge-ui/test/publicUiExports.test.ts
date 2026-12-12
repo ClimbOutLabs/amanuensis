@@ -44,6 +44,7 @@ const expectedRuntimeExports: Array<keyof typeof sdk> = [
   'AmanSetupProvider',
   'AmanWelcome',
   'useOptionalAmanSetup',
+  'PersonaDisclosureDialog',
   'PersonaProvider',
   'HelpProvider',
   'useOptionalHelp',

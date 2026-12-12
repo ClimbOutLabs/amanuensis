@@ -51,6 +51,7 @@ describe('SqliteSessionStore (ISessionStore contract)', () => {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const grant = '["v1","mcp","github","create_issue"]';
     await store.createTurn(
@@ -86,6 +87,7 @@ describe('SqliteSessionStore (ISessionStore contract)', () => {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await env.db
       .updateTable('session')
@@ -141,6 +143,7 @@ describe('SqliteSessionStore (ISessionStore contract)', () => {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await env.db
       .updateTable('session')
@@ -206,6 +209,7 @@ describe('SqliteSessionStore (ISessionStore contract)', () => {
         custom: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await env.db
         .updateTable('session')
@@ -317,6 +321,7 @@ describe('SqliteSessionStore (ISessionStore contract)', () => {
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await store.replaceTaskChecklist({
       tenant_id: 'restart-tenant',

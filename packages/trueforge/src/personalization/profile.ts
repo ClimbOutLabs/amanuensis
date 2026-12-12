@@ -61,6 +61,11 @@ export interface PersonalizationContextOptions {
    * available, but the default assistant's presentation must not compete with that persona.
    */
   speaker?: PersonalizationSpeaker;
+  /**
+   * False omits the Learned Profile section entirely (LP-03: a persona reads it
+   * only by explicit grant). Absent means include, for the main assistant.
+   */
+  includeLearnedProfile?: boolean;
 }
 
 function normalized(value: string | null): string | null {
@@ -232,7 +237,7 @@ export function buildPersonalizationContext(
   if (profile.pinned_preferences.length > 0) {
     sections.push(`<pinned-preferences>\n${joinPreferences(profile.pinned_preferences)}\n</pinned-preferences>`);
   }
-  if (profile.learned_profile) {
+  if (options.includeLearnedProfile !== false && profile.learned_profile) {
     const usedCharacters = sections.join('\n\n').length + '\n\n'.length;
     const section = learnedProfileSection(
       sanitizeLearnedProfile(profile.learned_profile),

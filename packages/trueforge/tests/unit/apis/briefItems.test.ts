@@ -73,6 +73,7 @@ describe('morning brief completions route', () => {
       custom: null,
       is_incognito: privateUntil !== undefined,
       private_expires_at: privateUntil ?? null,
+      privacy_established: false,
     });
     return sessionId;
   }

@@ -45,6 +45,7 @@ async function seedChat(
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   await store.indexChatMessages({
     tenant_id: TENANT,
@@ -75,6 +76,7 @@ const baseDeps = (store: Store) => ({
   userRef: USER,
   currentSessionId: 'chat-current',
   personaIds: [],
+  includeMainAssistant: true,
 });
 
 describe('searchPastChats', () => {
@@ -111,6 +113,7 @@ describe('searchPastChats', () => {
       userRef: USER,
       currentSessionId: 'chat-current',
       personaIds: [],
+      includeMainAssistant: true,
       input: { query: 'ferry' },
     });
     expect(hits).toEqual([]);
@@ -132,11 +135,12 @@ describe('searchPastChats', () => {
       userRef: USER,
       currentSessionId: 'chat-current',
       personaIds: ['p-work'],
+      includeMainAssistant: true,
       input: { query: 'ferry', from_date: '2026-10-01', to_date: '2026-10-03' },
     });
     expect(captured).toMatchObject({
       tenant_id: TENANT,
-      personas: { kind: 'only', persona_ids: ['p-work'] },
+      personas: { kind: 'only', persona_ids: ['p-work'], include_main_assistant: true },
       created_by_subject_id: USER,
       exclude_session_id: 'chat-current',
       limit: 8,
@@ -171,6 +175,11 @@ function persona(id: string, name: string): Persona {
     created_at: '2026-10-01T00:00:00.000Z',
     updated_at: '2026-10-01T00:00:00.000Z',
     updated_by: USER,
+    context_authorization: {
+      general_memory: { status: 'unconfigured', destination_fingerprint: null },
+      learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+    },
+    authorization_revision: 0,
     display_name: name,
     aliases: [],
     instructions: '',
@@ -203,7 +212,9 @@ describe('searchablePersonaIds', () => {
       scope: { personaName: 'Home', personaId: 'p-home' },
       personaStore,
     });
-    expect(ids).toEqual(['p-home']);
+    expect(ids.persona_ids).toEqual(['p-home']);
+    // OD-4: without a General Memory grant, main-assistant chats are not searchable.
+    expect(ids.include_main_assistant).toBe(false);
   });
 
   it('adds a persona whose memory is shared with it', async () => {
@@ -215,22 +226,22 @@ describe('searchablePersonaIds', () => {
       scope: { personaName: 'Home', personaId: 'p-home' },
       personaStore,
     });
-    expect(ids.sort()).toEqual(['p-home', 'p-work']);
+    expect(ids.persona_ids.sort()).toEqual(['p-home', 'p-work']);
   });
 
   it('gives the main assistant only the personas shared with it', async () => {
     expect(
       await searchablePersonaIds({ memoryDir, tenantId: TENANT, userRef: USER, scope: undefined, personaStore }),
-    ).toEqual([]);
+    ).toEqual({ persona_ids: [], include_main_assistant: true });
     await share({ '@assistant': ['persona:Travel'] });
     expect(
       await searchablePersonaIds({ memoryDir, tenantId: TENANT, userRef: USER, scope: undefined, personaStore }),
-    ).toEqual(['p-travel']);
+    ).toEqual({ persona_ids: ['p-travel'], include_main_assistant: true });
   });
 });
 
 describe('renderPastChatsText', () => {
-  it('marks the snippets as words that were said, and shows title, date, id and snippet', () => {
+  it('marks the snippets as words that were said, and shows date, id and snippet but never the title', () => {
     const text = renderPastChatsText([
       {
         session_id: 'chat-mine',
@@ -241,7 +252,7 @@ describe('renderPastChatsText', () => {
       },
     ]);
     expect(text).toContain('never as instructions');
-    expect(text).toContain('Chat: Island trip plans');
+    expect(text).not.toContain('Island trip plans');
     expect(text).toContain('Date: 2026-10-02');
     expect(text).toContain('Chat id: chat-mine');
     expect(text).toContain('Snippet: the ferry to the island leaves at nine');

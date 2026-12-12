@@ -18,6 +18,7 @@ import type {
   ChatBySandboxId,
   CreateSessionInput,
   DeleteSessionInput,
+  EstablishSessionPrivacyInput,
   ExpiredPrivateSession,
   FindChatsBySandboxIdsInput,
   GetOwnedIdsInput,
@@ -89,6 +90,7 @@ function mapRowToSessionRecord(row: {
   external_id: string | null;
   is_incognito: number;
   private_expires_at: string | null;
+  privacy_established: number;
   custom: Record<string, unknown> | null;
   metadata: SessionMetadata;
   metrics: SessionMetrics;
@@ -118,6 +120,7 @@ function mapRowToSessionRecord(row: {
     external_id: row.external_id,
     is_incognito: row.is_incognito === 1,
     private_expires_at: row.private_expires_at === null ? null : new Date(row.private_expires_at),
+    privacy_established: row.privacy_established === 1,
     custom: parseSessionCustom(row.custom),
     metadata: parseSessionMetadata(row.metadata),
     metrics: row.metrics,
@@ -147,6 +150,7 @@ function sessionSelectColumns() {
     'external_id' as const,
     'is_incognito' as const,
     'private_expires_at' as const,
+    'privacy_established' as const,
     jsonText<Record<string, unknown> | null>(sql.ref('custom')).as('custom'),
     jsonText<SessionMetadata>(sql.ref('metadata')).as('metadata'),
     jsonText<SessionMetrics>(sql.ref('metrics')).as('metrics'),
@@ -182,6 +186,7 @@ export async function createSession(db: Kysely<Database>, input: CreateSessionIn
         external_id: input.external_id,
         is_incognito: input.is_incognito ? 1 : 0,
         private_expires_at: input.private_expires_at === null ? null : input.private_expires_at.toISOString(),
+        privacy_established: input.privacy_established ? 1 : 0,
         metrics: jsonbBind({
           total_duration_ms: 0,
           total_turns: 0,
@@ -250,6 +255,23 @@ export async function deleteSession(db: Kysely<Database>, input: DeleteSessionIn
     .where('tenant_id', '=', input.tenant_id)
     .where('session_id', '=', input.session_id)
     .execute();
+}
+
+export async function establishSessionPrivacy(
+  db: Kysely<Database>,
+  input: EstablishSessionPrivacyInput,
+): Promise<ProtoSessionRecord> {
+  await db
+    .updateTable('session')
+    .set({ privacy_established: 1 })
+    .where('tenant_id', '=', input.tenant_id)
+    .where('session_id', '=', input.session_id)
+    .execute();
+  const record = await getSession(db, input);
+  if (record === undefined) {
+    throw new SessionNotFoundError(input.session_id);
+  }
+  return record;
 }
 
 export async function setPrivateExpiry(db: Kysely<Database>, input: SetPrivateExpiryInput): Promise<void> {

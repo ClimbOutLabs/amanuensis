@@ -216,7 +216,7 @@ describe("ModelProvidersClient", () => {
                 type: "alibaba",
             },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -416,7 +416,7 @@ describe("ModelProvidersClient", () => {
                 type: "alibaba",
             },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()
@@ -492,6 +492,115 @@ describe("ModelProvidersClient", () => {
         }).rejects.toThrow(TrueForgeTypes.FailedDependencyError);
     });
 
+    test("update_privacy (1)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { designated_private: true, model_id: "model_id", provider_name: "provider_name" };
+        const rawResponseBody = {
+            data: {
+                destination_fingerprint: "destination_fingerprint",
+                model_id: "model_id",
+                privacy_designated_private: true,
+                provider_name: "provider_name",
+            },
+        };
+
+        server
+            .mockEndpoint()
+            .put("/api/v1/settings/model-providers/privacy")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(200)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        const response = await client.settings.modelProviders.updatePrivacy({
+            designatedPrivate: true,
+            modelId: "model_id",
+            providerName: "provider_name",
+        });
+        expect(response).toEqual({
+            data: {
+                destinationFingerprint: "destination_fingerprint",
+                modelId: "model_id",
+                privacyDesignatedPrivate: true,
+                providerName: "provider_name",
+            },
+        });
+    });
+
+    test("update_privacy (2)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { designated_private: true, model_id: "x", provider_name: "x" };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .put("/api/v1/settings/model-providers/privacy")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(400)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.settings.modelProviders.updatePrivacy({
+                designatedPrivate: true,
+                modelId: "x",
+                providerName: "x",
+            });
+        }).rejects.toThrow(TrueForgeTypes.BadRequestError);
+    });
+
+    test("update_privacy (3)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { designated_private: true, model_id: "x", provider_name: "x" };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .put("/api/v1/settings/model-providers/privacy")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(404)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.settings.modelProviders.updatePrivacy({
+                designatedPrivate: true,
+                modelId: "x",
+                providerName: "x",
+            });
+        }).rejects.toThrow(TrueForgeTypes.NotFoundError);
+    });
+
+    test("update_privacy (4)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { designated_private: true, model_id: "x", provider_name: "x" };
+        const rawResponseBody = { key: "value" };
+
+        server
+            .mockEndpoint()
+            .put("/api/v1/settings/model-providers/privacy")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(409)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.settings.modelProviders.updatePrivacy({
+                designatedPrivate: true,
+                modelId: "x",
+                providerName: "x",
+            });
+        }).rejects.toThrow(TrueForgeTypes.ConflictError);
+    });
+
     test("delete (1)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
@@ -533,7 +642,7 @@ describe("ModelProvidersClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()

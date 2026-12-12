@@ -142,6 +142,7 @@ async function seedSession(
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   if (input.folderId !== undefined) {
     await store.setSessionFolder({
@@ -754,6 +755,7 @@ describe('Data export route', () => {
     expect(adminNames).toContain(`memory/${RESEARCHER_VAULT}/MEMORY.md`);
     expect(adminNames).toContain(`memory/${TENANT_ID}__trips/MEMORY.md`);
     expect(adminNames.some(name => name.includes('.embeddings.json'))).toBe(false);
+    // Sharing grants travel only filtered to the caller's own personas; the seeded file names only Bob's, so it stays behind.
     expect(adminNames.some(name => name.includes('.vault-sharing.json'))).toBe(false);
     expect(adminNames.some(name => name.includes(BOB_VAULT))).toBe(false);
     expect(adminNames.some(name => name.includes(`${TENANT_ID}s-other`))).toBe(false);

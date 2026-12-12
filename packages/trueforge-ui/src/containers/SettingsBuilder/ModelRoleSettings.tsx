@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { DraftAuxiliaryModelSelector } from '@/atoms/draft/DraftAuxiliaryModelSelector.js';
+import { useDraftCatalog } from '@/atoms/draft/DraftCatalogProvider.js';
 import { DraftModelSelector } from '@/atoms/draft/DraftModelSelector.js';
 import { MemoryTabs } from '@/atoms/memory/MemoryTabs.js';
 import { useOptionalPersonas } from '@/components/PersonaContext.js';
 import { getErrorMessage } from '@/utils/getErrorMessage.js';
+import { isModelDesignatedPrivate } from '@/utils/modelPrivacy.js';
 import { useTrueFoundryAgentSpec } from '@truefoundry/assistant-ui-runtime';
 import { useAssistantDisplayName } from '../../components/PersonalizationContext.js';
 import { HelperModelSelector } from './HelperModelSelector.js';
@@ -40,10 +42,20 @@ const MODEL_ROLES_TABS: ReadonlyArray<{ id: ModelRolesTab; label: string }> = [
 const ModelRoleSettings = () => {
   const assistant = useAssistantDisplayName();
   const personas = useOptionalPersonas();
-  const { specError } = useTrueFoundryAgentSpec();
+  const { agentSpec, specError } = useTrueFoundryAgentSpec();
+  const { models, ensureLoaded } = useDraftCatalog();
   const helper = useMemoryNightlySetting();
   const [tab, setTab] = useState<ModelRolesTab>('roles');
   const activeTab: ModelRolesTab = personas == null ? 'roles' : tab;
+
+  useEffect(() => {
+    ensureLoaded();
+  }, [ensureLoaded]);
+
+  // PRIV-01: an external main model can receive General Memory and the Learned Profile, so say so here.
+  const mainModelName = agentSpec?.model?.name ?? '';
+  const mainModel = models.find(model => model.name === mainModelName);
+  const mainModelExternal = mainModelName !== '' && !(mainModel !== undefined && isModelDesignatedPrivate(mainModel));
 
   return (
     <>
@@ -81,6 +93,12 @@ const ModelRoleSettings = () => {
                   <p className="mt-0.5 text-sm text-text-secondary">
                     Answers you directly. Every role below inherits this one unless you set it explicitly.
                   </p>
+                  {mainModelExternal ? (
+                    <p className="mt-1 text-sm text-text-secondary">
+                      This is an external model. It is not marked private. It can receive your General Memory and your
+                      Learned Profile. Mark a model private under Models to change this.
+                    </p>
+                  ) : null}
                 </div>
                 <div className="w-full shrink-0 sm:w-80">
                   <DraftModelSelector />

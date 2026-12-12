@@ -172,7 +172,7 @@ function searchFor(query: string): SearchChatHistoryInput {
     query,
     created_by_subject_id: PERSON.created_by,
     exclude_session_id: null,
-    personas: { kind: 'only', persona_ids: ['p-work'] },
+    personas: { kind: 'only', persona_ids: ['p-work'], include_main_assistant: true },
     from: null,
     to: null,
     limit: 8,
@@ -235,6 +235,7 @@ describe('ChatSearchIndexer', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const createInput = makeCreateTurnInput<TurnCustom>({ sessionId, turnId: `${sessionId}-turn-1` });
     createInput.turn.input = [{ type: EventType.USER_MESSAGE, content: 'When does the ferry to the island leave?' }];
@@ -262,6 +263,7 @@ describe('ChatSearchIndexer', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
   }
 
@@ -319,10 +321,16 @@ describe('ChatSearchIndexer', () => {
 
     expect((await store.searchChatHistory(searchFor('ferry'))).map(hit => hit.session_id)).toEqual(['chat-1']);
     expect(
-      await store.searchChatHistory({ ...searchFor('ferry'), personas: { kind: 'only', persona_ids: ['p-home'] } }),
+      await store.searchChatHistory({
+        ...searchFor('ferry'),
+        personas: { kind: 'only', persona_ids: ['p-home'], include_main_assistant: true },
+      }),
     ).toEqual([]);
     expect(
-      await store.searchChatHistory({ ...searchFor('ferry'), personas: { kind: 'only', persona_ids: [] } }),
+      await store.searchChatHistory({
+        ...searchFor('ferry'),
+        personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
+      }),
     ).toEqual([]);
   });
 
@@ -338,7 +346,10 @@ describe('ChatSearchIndexer', () => {
 
     expect((await store.searchChatHistory(searchFor('ferry'))).map(hit => hit.session_id)).toEqual(['chat-1']);
     expect(
-      await store.searchChatHistory({ ...searchFor('ferry'), personas: { kind: 'only', persona_ids: [] } }),
+      await store.searchChatHistory({
+        ...searchFor('ferry'),
+        personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
+      }),
     ).toEqual([]);
   });
 
@@ -362,7 +373,10 @@ describe('ChatSearchIndexer', () => {
 
     expect(await store.searchChatHistory(searchFor('ferry'))).toEqual([]);
     expect(
-      await store.searchChatHistory({ ...searchFor('ferry'), personas: { kind: 'only', persona_ids: [] } }),
+      await store.searchChatHistory({
+        ...searchFor('ferry'),
+        personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
+      }),
     ).toEqual([]);
   });
 
@@ -436,7 +450,10 @@ describe('ChatSearchIndexer', () => {
     await indexer().indexFinishedTurn({ ...PERSON, session_id: 'chat-1', turn_id: 'chat-1-turn-1' });
     expect((await store.searchChatHistory(searchFor('ferry'))).map(hit => hit.session_id)).toEqual(['chat-1']);
     expect(
-      await store.searchChatHistory({ ...searchFor('ferry'), personas: { kind: 'only', persona_ids: [] } }),
+      await store.searchChatHistory({
+        ...searchFor('ferry'),
+        personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
+      }),
     ).toEqual([]);
   });
 

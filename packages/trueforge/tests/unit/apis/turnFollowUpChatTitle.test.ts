@@ -7,6 +7,7 @@ import {
 } from '@truefoundry/trueforge-core/agent-session';
 import type { ILLM, RawAssistantMessageWithUsage } from '@truefoundry/trueforge-core/core';
 import { createLogger } from 'winston';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 
 import { beginTurnExecution, drainTurnEvents } from '../../../src/apis/turns';
 import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
@@ -131,6 +132,7 @@ async function createChat(options?: { incognito?: boolean }) {
     source: null,
     is_incognito: options?.incognito ?? false,
     private_expires_at: options?.incognito === true ? privateChatExpiry({ from: new Date() }) : null,
+    privacy_established: false,
   });
   const turnDrains = new TurnDrainRegistry();
   const deps = {
@@ -144,6 +146,7 @@ async function createChat(options?: { incognito?: boolean }) {
     tokenStore,
     agentStore: new SqliteAgentStore(db),
     modelProviderStore,
+    modelPrivacyStore: new ModelPrivacyStore(db),
     mcpServerStore: new McpServerWithAuthStore({
       store: new SqliteMcpServerStore(db),
       tokenStore,

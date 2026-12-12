@@ -1,0 +1,32 @@
+
+schema: spec-driven
+
+context: |
+  Approved product intent, invariants, specifications,
+  and decisions are authoritative.
+  Existing implementation is evidence, not authority.
+
+  Never silently override an approved decision.
+  Escalate conflicts and missing product decisions.
+  Engineering decisions are delegated unless they
+  alter approved product guarantees.
+
+rules:
+  specs:
+    - Describe observable behavior, not implementation.
+    - Discover and evaluate relevant existing SPECs.
+    - Reference rather than duplicate global invariants.
+    - Assign stable requirement identifiers.
+    - Target 400 words for a standard feature.
+    - Warn when exceeding 700 words; do not block.
+    - Every statement must be relevant to owner judgment.
+    - Read and follow openspec/examples/email-spec.md as the canonical example.
+
+  design:
+    - Respect approved specifications and invariants.
+    - Preserve existing product guarantees.
+    - Escalate decisions outside delegated authority.
+
+  tasks:
+    - Trace implementation work to requirements.
+    - Include independent verification.

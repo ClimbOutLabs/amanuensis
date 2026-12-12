@@ -18,6 +18,7 @@ import { STANDALONE_REQUEST_CONTEXT } from '../../../src/auth/identity';
 import { McpCatalog } from '../../../src/catalog/McpCatalog';
 import { McpServerWithAuthStore } from '../../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
@@ -178,6 +179,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const tokenStore = new SqliteOAuthTokenStore(db);
@@ -196,6 +198,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => new SqliteAgentStore(db),
@@ -272,6 +275,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const app = new OpenAPIHono();
       app.route(
@@ -288,6 +292,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore: new SqliteOAuthTokenStore(db),
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, new SqliteOAuthTokenStore(db)),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => agentStore,
@@ -374,6 +379,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await modelProviderStore.upsertProvider({
         tenant_id: 'default',
@@ -459,6 +465,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => modelProviderStore,
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveAgentStore: () => new SqliteAgentStore(db),
           resolveSkillStore: () => new SqliteSkillStore(db),
@@ -553,6 +560,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       // The route itself resolves the referenced agent once, up front, for authorization; that
@@ -602,6 +610,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore: new SqliteOAuthTokenStore(db),
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, new SqliteOAuthTokenStore(db)),
           resolveAgentStore: () => agentStore,
           resolveSkillStore: () => new SqliteSkillStore(db),
@@ -667,6 +676,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       // Turn 1 of this chat is still saving its sandbox files.
@@ -712,6 +722,7 @@ describe('turns', () => {
           turnDrains,
           tokenStore,
           resolveModelProviderStore: () => modelProviderStore,
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveAgentStore: () => new SqliteAgentStore(db),
           resolveSkillStore: () => new SqliteSkillStore(db),
@@ -799,6 +810,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const sessions = {
         get: () =>
@@ -843,6 +855,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => modelProviderStore,
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => new SqliteAgentStore(db),
@@ -923,6 +936,7 @@ describe('turns', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const tokenStore = new SqliteOAuthTokenStore(db);
       const app = new OpenAPIHono();
@@ -940,6 +954,7 @@ describe('turns', () => {
           turnDrains: new TurnDrainRegistry(),
           tokenStore,
           resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+          modelPrivacyStore: new ModelPrivacyStore(db),
           resolveMcpServerStore: () => mcpServerStoreWithAuth(db, tokenStore),
           resolveSkillStore: () => new SqliteSkillStore(db),
           resolveAgentStore: () => agentStore,

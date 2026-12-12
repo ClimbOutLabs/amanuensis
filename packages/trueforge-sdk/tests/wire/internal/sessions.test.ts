@@ -25,6 +25,7 @@ describe("SessionsClient", () => {
                 is_incognito: true,
                 metadata: { key: "value" },
                 metrics: { total_cost_in_usd: 1.1, total_duration_ms: 1, total_turns: 1 },
+                privacy_established: true,
                 private_expires_at: "private_expires_at",
                 source: { id: "id", run_id: "run_id", type: "schedule" },
                 title: "title",
@@ -76,6 +77,7 @@ describe("SessionsClient", () => {
                     totalDurationMs: 1,
                     totalTurns: 1,
                 },
+                privacyEstablished: true,
                 privateExpiresAt: "private_expires_at",
                 source: {
                     id: "id",

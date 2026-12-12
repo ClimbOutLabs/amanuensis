@@ -74,6 +74,10 @@ export const ImportSessionSnapshotSchema = z
     last_activity_timestamp_ms: z.number(),
     created_at: z.string().min(1),
     updated_at: z.string().min(1),
+    privacy_established: z
+      .boolean()
+      .optional()
+      .describe('Conversation privacy recorded by the source system; absent means not established.'),
   })
   .loose()
   .openapi('ImportSessionSnapshot');

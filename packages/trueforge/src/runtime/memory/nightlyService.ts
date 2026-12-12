@@ -8,6 +8,7 @@ import type { Logger } from 'winston';
 
 import configuration from '../../config';
 import type { IGlobalSettingsStore } from '../../db/globalSettingsStore';
+import type { IModelPrivacyStore } from '../../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../../db/modelProviderStore';
 import type { IPersonaStore } from '../../db/personaStore';
 import { TENANT_ID } from '../../tenancy';
@@ -17,6 +18,7 @@ import { readMemoryNightlySetting } from '../memoryNightlySettings';
 import { readMemoryPageSortingSetting } from '../memoryPageSortingSettings';
 import { readMemorySummarizeSetting } from '../memorySummarizeSettings';
 import type { TurnModelUsage } from '../modelUsage';
+import { classifyModelFqn } from '../privacyPolicy';
 import type { TokenFactoryBudget } from '../tokenFactoryBudget';
 import { createMemoryClient } from './createMemoryClient';
 import { personaVaultNamespace, sanitizeNamespace, vaultFilesystemNamespace } from './markdownMemoryFiles';
@@ -72,12 +74,14 @@ export interface NightlyMemoryJob {
 export function startNightlyMemoryJob({
   personaStore,
   modelProviderStore,
+  modelPrivacyStore,
   globalSettingsStore,
   tokenFactoryBudget,
   logger,
 }: {
   personaStore: PersonaLister;
   modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   globalSettingsStore: IGlobalSettingsStore;
   tokenFactoryBudget: TokenFactoryBudget;
   logger: Logger;
@@ -91,10 +95,58 @@ export function startNightlyMemoryJob({
       if (!setting.enabled) {
         return undefined;
       }
-      const summarizationModelFqn =
-        (await readMemoryHelperModel({ tenantId: TENANT_ID, globalSettingsStore, modelProviderStore, logger })) ??
-        vault.persona?.modelName ??
-        (await resolveDefaultChatModel({ tenantId: TENANT_ID, modelProviderStore, globalSettingsStore, logger }));
+      // Fork F (OD-2): a persona vault tidies on the persona's configured model;
+      // any other rung must be designated private. No eligible rung skips the
+      // vault visibly through the job's vaultsWithoutModel count.
+      let summarizationModelFqn: string | undefined;
+      if (vault.persona !== undefined) {
+        const listed = new Set(
+          (await modelProviderStore.listModels({ tenant_id: TENANT_ID })).map(model => model.name),
+        );
+        const candidates = [
+          vault.persona.modelName,
+          await readMemoryHelperModel({ tenantId: TENANT_ID, globalSettingsStore, modelProviderStore, logger }),
+          await resolveDefaultChatModel({ tenantId: TENANT_ID, modelProviderStore, globalSettingsStore, logger }),
+        ];
+        for (const candidate of candidates) {
+          if (candidate === undefined || !listed.has(candidate)) {
+            continue;
+          }
+          if (candidate === vault.persona.modelName) {
+            summarizationModelFqn = candidate;
+            break;
+          }
+          const classified = await classifyModelFqn({
+            tenant_id: TENANT_ID,
+            fqn: candidate,
+            modelProviderStore,
+            modelPrivacyStore,
+          });
+          if (classified?.classification === 'private') {
+            summarizationModelFqn = candidate;
+            break;
+          }
+        }
+        if (summarizationModelFqn === undefined) {
+          logger.info('Nightly tidy skipped for a persona vault: no eligible private or persona model', {
+            personaId: vault.persona.id,
+          });
+          return undefined;
+        }
+      } else {
+        summarizationModelFqn =
+          (await readMemoryHelperModel({ tenantId: TENANT_ID, globalSettingsStore, modelProviderStore, logger })) ??
+          (await resolveDefaultChatModel({ tenantId: TENANT_ID, modelProviderStore, globalSettingsStore, logger }));
+      }
+      const chosenClassified =
+        summarizationModelFqn === undefined
+          ? undefined
+          : await classifyModelFqn({
+              tenant_id: TENANT_ID,
+              fqn: summarizationModelFqn,
+              modelProviderStore,
+              modelPrivacyStore,
+            });
       return {
         tenantId: TENANT_ID,
         modelProviderStore,
@@ -102,6 +154,7 @@ export function startNightlyMemoryJob({
         summarizationModelFqn,
         tokenFactoryBudget,
         modelUsage: unrecordedModelUsage,
+        includeRaw: chosenClassified?.classification === 'private',
       };
     },
     similarPagesFor: vault => {

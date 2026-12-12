@@ -418,6 +418,8 @@ export const ImportSessionRecordSchema = z.object({
   // Exports made before private chats lack both fields; such a chat was an ordinary one.
   is_incognito: z.boolean().default(false),
   private_expires_at: ArchivedInstantSchema.nullable().default(null),
+  // Exports made before conversation privacy lack this field; such a chat was not privacy-established.
+  privacy_established: z.boolean().default(false),
 });
 export type ImportSessionRecord = z.infer<typeof ImportSessionRecordSchema>;
 
@@ -600,10 +602,22 @@ const ImportModelProviderManifestSchema = ModelProviderManifestSchema.superRefin
   }
 });
 
+/** One model the person marked private on the exporting instance, bound to that destination's fingerprint. */
+export const ImportPrivacyDesignationSchema = z
+  .object({
+    model_id: z.string().min(1),
+    destination_fingerprint: z.string().min(1),
+  })
+  .strict();
+
+export type ImportPrivacyDesignation = z.infer<typeof ImportPrivacyDesignationSchema>;
+
 export const ImportModelProviderRecordSchema = z
   .object({
     name: NameSchema,
     manifest: ImportModelProviderManifestSchema,
+    /** Absent from exports made before designations travelled; the import restores only fingerprint-matching rows. */
+    privacy_designations: z.array(ImportPrivacyDesignationSchema).optional(),
   })
   .strict()
   .superRefine((record, ctx) => {

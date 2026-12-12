@@ -26,6 +26,7 @@ import configuration from '../src/config';
 import { McpServerWithAuthStore } from '../src/db/McpServerWithAuthStore';
 import { BriefItemCompletionStore } from '../src/db/briefItemCompletionStore';
 import { DeliveryStore } from '../src/db/deliveryStore';
+import { ModelPrivacyStore } from '../src/db/modelPrivacyStore';
 import { NoticingStore } from '../src/db/noticingStore';
 import { PushSubscriptionStore } from '../src/db/pushSubscriptionStore';
 import { ReachSettingsStore } from '../src/db/reachSettingsStore';
@@ -100,6 +101,7 @@ const agentStore = new SqliteAgentStore(db);
 const skillStore = new SqliteSkillStore(db);
 const sandboxProviderStore = new SqliteSandboxProviderStore(db);
 const modelProviderStore = new SqliteModelProviderStore(db);
+const modelPrivacyStore = new ModelPrivacyStore(db);
 const turnArtifactStore = new SqliteTurnArtifactStore(db);
 const chatDeletionStore = new SqliteChatDeletionStore({ db, turnArtifactStore });
 const deliveryStore = new DeliveryStore(db);
@@ -127,6 +129,7 @@ const app = createServerApp({
   googleConnectionStore: new SqliteGoogleConnectionStore(db),
   personalizationStore: new SqlitePersonalizationStore(db),
   personaStore,
+  modelPrivacyStore,
   modelProviderStore,
   spaceStore: new SqliteSpaceStore(db),
   repositoryStore: new SqliteRepositoryStore(db),

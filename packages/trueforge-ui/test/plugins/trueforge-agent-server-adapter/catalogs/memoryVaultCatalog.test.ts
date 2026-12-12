@@ -99,7 +99,7 @@ describe('createMemoryVaultCatalog', () => {
 
     const sharing = await catalog.getSharing();
     assert.deepEqual(sharing.shares, {});
-    const saved = await catalog.updateSharing({ shares: { planner: ['work'] } });
+    const saved = await catalog.updateSharing({ shares: { planner: ['work'] }, expectedRevision: 0 });
     assert.deepEqual(saved.shares, { planner: ['work'] });
 
     assert.ok(calls.some(call => call.method === 'PUT' && call.path.includes(encodeURIComponent(ENTRY.id))));

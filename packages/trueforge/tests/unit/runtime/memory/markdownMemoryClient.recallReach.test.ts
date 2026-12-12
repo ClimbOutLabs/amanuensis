@@ -69,7 +69,7 @@ describe('MarkdownMemoryClient recall reach', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'mdmem-reach-'));
-    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant-1' });
+    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant-1', includeRaw: true });
   });
 
   afterEach(async () => {

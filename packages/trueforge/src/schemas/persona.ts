@@ -102,6 +102,30 @@ export function validatePersonaContentNames(
 export const PersonaContentSchema =
   PersonaContentBaseSchema.superRefine(validatePersonaContentNames).openapi('PersonaContent');
 
+export const PersonaContextDecisionStatusSchema = z
+  .enum(['unconfigured', 'denied', 'granted'])
+  .describe('One persona context-access decision (CTX-02).')
+  .openapi('PersonaContextDecisionStatus');
+
+export const PersonaContextSourceDecisionSchema = z
+  .object({
+    status: PersonaContextDecisionStatusSchema,
+    destination_fingerprint: z
+      .string()
+      .nullable()
+      .describe('Destination fingerprint a grant was confirmed for; null until granted.'),
+  })
+  .strict()
+  .openapi('PersonaContextSourceDecision');
+
+export const PersonaContextAuthorizationSchema = z
+  .object({
+    general_memory: PersonaContextSourceDecisionSchema,
+    learned_profile: PersonaContextSourceDecisionSchema,
+  })
+  .strict()
+  .openapi('PersonaContextAuthorization');
+
 export const PersonaSchema = z
   .object({
     id: z.string().min(1).describe('Stable persona identifier.'),
@@ -110,6 +134,12 @@ export const PersonaSchema = z
     created_at: z.iso.datetime(),
     updated_at: z.iso.datetime(),
     updated_by: z.string().min(1),
+    context_authorization: PersonaContextAuthorizationSchema,
+    authorization_revision: z
+      .number()
+      .int()
+      .min(0)
+      .describe('Revision for context-authorization compare-and-commit writes.'),
   })
   .strict()
   .superRefine(validatePersonaContentNames)
@@ -120,7 +150,13 @@ export const CreatePersonaRequestSchema = z
   .strict()
   .openapi('CreatePersonaRequest');
 export const UpdatePersonaRequestSchema = z
-  .object({ persona: PersonaContentSchema })
+  .object({
+    persona: PersonaContentSchema,
+    confirm_context_disclosure: z
+      .boolean()
+      .optional()
+      .describe('True when the user confirmed the private-to-external disclosure warning (PRIV-05).'),
+  })
   .strict()
   .openapi('UpdatePersonaRequest');
 
@@ -179,6 +215,81 @@ export const GetPersonaContextResponseSchema = z
 export const ListPersonaActivationsResponseSchema = z
   .object({ data: z.array(PersonaActivationSchema) })
   .openapi('ListPersonaActivationsResponse');
+
+export const UpdatePersonaContextAuthorizationRequestSchema = z
+  .object({
+    general_memory: PersonaContextDecisionStatusSchema.optional().describe(
+      'New General Memory decision; omitted keeps the current one.',
+    ),
+    learned_profile: PersonaContextDecisionStatusSchema.optional().describe(
+      'New Learned Profile decision; omitted keeps the current one.',
+    ),
+    confirmed: z
+      .boolean()
+      .optional()
+      .describe('True when the user confirmed the disclosure dialog for granting to an external model.'),
+    expected_authorization_revision: z
+      .number()
+      .int()
+      .min(0)
+      .describe('Revision the client saw; the write lands only if it is still current.'),
+    disclosure_revision: z
+      .string()
+      .optional()
+      .describe(
+        'Revision returned by the disclosure-examples endpoint; required with confirmed grants to external personas.',
+      ),
+  })
+  .strict()
+  .openapi('UpdatePersonaContextAuthorizationRequest');
+
+export type UpdatePersonaContextAuthorizationRequest = z.infer<typeof UpdatePersonaContextAuthorizationRequestSchema>;
+export type PersonaContextAuthorizationWire = z.infer<typeof PersonaContextAuthorizationSchema>;
+
+export const PersonaDisclosureVaultExamplesSchema = z
+  .object({
+    namespace: z.string().describe('Wire vault namespace, for example `persona:Name` or a topic vault name.'),
+    examples: z.array(z.string()).describe('Recent actual entry texts from this vault.'),
+  })
+  .strict()
+  .openapi('PersonaDisclosureVaultExamples');
+
+export const PersonaDisclosureExamplesSchema = z
+  .object({
+    general_memory: z.array(z.string()).describe('Recent actual General Memory entries.'),
+    learned_profile: z.array(z.string()).describe('Recent actual Learned Profile lines.'),
+    own_memories: z.array(z.string()).describe('Recent actual entries from the persona’s own vault.'),
+    shared_vaults: z
+      .array(PersonaDisclosureVaultExamplesSchema)
+      .describe('Recent actual entries per granted shared vault.'),
+    disclosure_revision: z
+      .string()
+      .describe('Binds this exact examples set, model, and decisions; grant writes must present it.'),
+    vault_grant_revision: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('When vault_namespace was supplied, binds that exact proposed grant; sharing writes must present it.'),
+  })
+  .strict()
+  .openapi('PersonaDisclosureExamples');
+
+export const GetPersonaDisclosureExamplesResponseSchema = z
+  .object({
+    data: PersonaDisclosureExamplesSchema,
+  })
+  .openapi('GetPersonaDisclosureExamplesResponse');
+
+export const PersonaDisclosureExamplesQuerySchema = z
+  .object({
+    vault_namespace: z
+      .string()
+      .min(1)
+      .max(128)
+      .optional()
+      .describe('Vault namespace being newly granted; binds its examples into vault_grant_revision.'),
+  })
+  .openapi('PersonaDisclosureExamplesQuery');
 
 export type PersonaWire = z.infer<typeof PersonaSchema>;
 export type PersonaActivationWire = z.infer<typeof PersonaActivationSchema>;

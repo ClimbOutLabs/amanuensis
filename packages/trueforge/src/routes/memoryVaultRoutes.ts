@@ -189,6 +189,11 @@ export const putMemoryVaultSharingRoute = createRoute({
       content: { 'application/json': { schema: RequestErrorResponseSchema } },
       description: 'Invalid sharing config.',
     },
+    409: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description:
+        'The sharing config changed since it was shown, or a new external grant needs the disclosure confirmation first.',
+    },
     ...UNAUTHENTICATED,
     ...SERVER_ERROR,
   },

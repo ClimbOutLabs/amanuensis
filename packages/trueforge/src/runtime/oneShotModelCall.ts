@@ -59,6 +59,7 @@ export async function askModelOnce({
   maxTokens,
   timeoutMs,
   signal,
+  authorizeDispatch,
 }: {
   tenantId: string;
   modelName: string;
@@ -72,6 +73,11 @@ export async function askModelOnce({
   timeoutMs: number;
   /** Stops the call early, such as when the person spoke again. */
   signal?: AbortSignal;
+  /**
+   * Final-send privacy check (PRIV-07): runs immediately before the call is
+   * sent, after the client is built. Throwing refuses the dispatch.
+   */
+  authorizeDispatch?: (() => Promise<void>) | undefined;
 }): Promise<string> {
   const { providerConfig, modelProperties, streamTimeout } = await getModelDetails({
     tenant_id: tenantId,
@@ -107,6 +113,7 @@ export async function askModelOnce({
     modelKey: `${tenantId}/${modelName}`,
     logger,
   });
+  await authorizeDispatch?.();
   const result = await llm.createNonStream(request);
   return answerText(result.output.content ?? null);
 }

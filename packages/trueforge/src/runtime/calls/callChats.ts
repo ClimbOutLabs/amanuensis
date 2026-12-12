@@ -60,7 +60,16 @@ function exchangeLine({ said, answer }: { said: string; answer: string }): strin
  * What the assistant knows on a call: only the one thing it called about. Whoever answered the phone may not be the
  * person, so nothing else of theirs is in reach, and nothing can be done from the call.
  */
-function callInstructions({ names, delivery }: { names: CallNames; delivery: Delivery }): string {
+function callInstructions({
+  names,
+  delivery,
+  includeDeliveryText,
+}: {
+  names: CallNames;
+  delivery: Delivery;
+  /** Fork A: persona-bound schedule text reaches the call model only on a designated-private model. */
+  includeDeliveryText: boolean;
+}): string {
   const who = names.assistant === undefined ? 'a personal assistant' : `${names.assistant}, a personal assistant`;
   return [
     `You are ${who}, on a phone call with ${names.person ?? 'the person you work for'}.`,
@@ -70,8 +79,8 @@ function callInstructions({ names, delivery }: { names: CallNames; delivery: Del
     'Answer in one to three short sentences, as speech: plain words, no lists, no links and no formatting.',
     '<about>',
     `Kind: ${delivery.kind}`,
-    `What: ${asData(callWords(delivery.text, names.words) ?? LEFT_OUT)}`,
-    `Why you called: ${asData(callWords(delivery.reason, names.words) ?? LEFT_OUT)}`,
+    `What: ${includeDeliveryText ? asData(callWords(delivery.text, names.words) ?? LEFT_OUT) : 'A reminder the person set. Details are in the app.'}`,
+    `Why you called: ${includeDeliveryText ? asData(callWords(delivery.reason, names.words) ?? LEFT_OUT) : LEFT_OUT}`,
     '</about>',
   ].join('\n');
 }
@@ -85,6 +94,7 @@ class CallConversation implements VoiceTurnRunner {
   readonly #instructions: string;
   readonly #record: (line: string) => Promise<string>;
   readonly #history: LLMCreateParams['messages'];
+  readonly #authorizeReply: (() => Promise<boolean>) | undefined;
   #running: AbortController | undefined;
 
   constructor({
@@ -92,15 +102,18 @@ class CallConversation implements VoiceTurnRunner {
     instructions,
     opening,
     record,
+    authorizeReply,
   }: {
     ask: CallAsk;
     instructions: string;
     opening: string;
     record: (line: string) => Promise<string>;
+    authorizeReply?: (() => Promise<boolean>) | undefined;
   }) {
     this.#ask = ask;
     this.#instructions = instructions;
     this.#record = record;
+    this.#authorizeReply = authorizeReply;
     this.#history = [{ role: 'assistant', content: opening }];
   }
 
@@ -123,6 +136,9 @@ class CallConversation implements VoiceTurnRunner {
     }
     let answer: string;
     try {
+      if (this.#authorizeReply !== undefined && !(await this.#authorizeReply())) {
+        throw new Error('Call model is no longer eligible for this private call.');
+      }
       answer = (
         await this.#ask({
           messages: [
@@ -182,9 +198,13 @@ export function createCallChats({
   sessionStore,
   sessions,
   answerer,
+  classifyCallModel,
   now = () => new Date(),
 }: {
   sessionStore: ISessionStore<SessionCustom, TurnCustom>;
+  /** Fork A: classification of the model that would answer this call, re-read per reply. */
+  classifyCallModel?:
+    ((owner: { tenant_id: string; created_by: string }) => Promise<'private' | 'external' | undefined>) | undefined;
   /** Read when needed: sessions are made after the delivery channels. */
   sessions: () => Pick<Sessions<SessionCustom, TurnCustom>, 'getOrCreateByExternalId'>;
   /** Answers on a call, on the model a new chat starts on; undefined when the server has no model. */
@@ -222,6 +242,42 @@ export function createCallChats({
       if (ask === undefined) {
         return undefined;
       }
+      // Fork A/D-07: classify the answering model before the first send. A
+      // privacy-established base chat refuses a non-private caller model, and
+      // persona-bound delivery text reaches model-bound copies only on a
+      // designated-private model.
+      const callClassification = await classifyCallModel?.(owner);
+      if (base?.privacy_established === true && callClassification !== 'private') {
+        return undefined;
+      }
+      const callPrivacy = { established: callClassification === 'private' };
+      const personaBoundDelivery = delivery.kind === 'reminder' && (delivery.persona_id ?? null) !== null;
+      const includeDeliveryText = !personaBoundDelivery || callClassification === 'private';
+      const guardedOpening = includeDeliveryText
+        ? opening
+        : 'The phone helper called about a reminder. Details are in the app.';
+      // The persisted opening never carries persona-bound delivery text, even when this call's
+      // model may hear it: app continuation can later answer on a different recipient (DR-07).
+      const persistedOpening = personaBoundDelivery
+        ? 'The phone helper called about a reminder. Details are in the app.'
+        : opening;
+      let begunSessionId: string | undefined;
+      const authorizeReply = async (): Promise<boolean> => {
+        if (classifyCallModel === undefined) {
+          return true;
+        }
+        const current = await classifyCallModel(owner);
+        if (current === 'private' && !callPrivacy.established) {
+          callPrivacy.established = true;
+          if (begunSessionId !== undefined) {
+            await sessionStore.establishSessionPrivacy({
+              tenant_id: owner.tenant_id,
+              session_id: begunSessionId,
+            });
+          }
+        }
+        return !(callPrivacy.established && current !== 'private');
+      };
       // Nothing is written until the person heard the message, so a chat never holds a message that was not read out.
       let begun: Promise<string | undefined> | undefined;
       const begin = (): Promise<string | undefined> => {
@@ -237,7 +293,14 @@ export function createCallChats({
             created_by_subject: base.created_by_subject,
             agent: base.agent,
           });
-          await write({ session_id: session.session_id, text: recordStart(opening) });
+          begunSessionId = session.session_id;
+          if (callPrivacy.established) {
+            await sessionStore.establishSessionPrivacy({
+              tenant_id: owner.tenant_id,
+              session_id: session.session_id,
+            });
+          }
+          await write({ session_id: session.session_id, text: recordStart(persistedOpening) });
           return session.session_id;
         })();
         return begun;
@@ -256,7 +319,13 @@ export function createCallChats({
         return session_id === undefined ? '' : write({ session_id, text: line });
       };
       return {
-        turns: new CallConversation({ ask, instructions: callInstructions({ names, delivery }), opening, record }),
+        turns: new CallConversation({
+          ask,
+          instructions: callInstructions({ names, delivery, includeDeliveryText }),
+          opening: guardedOpening,
+          record,
+          authorizeReply,
+        }),
         begin,
       };
     },

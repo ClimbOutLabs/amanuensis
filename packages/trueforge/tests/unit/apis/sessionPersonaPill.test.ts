@@ -44,7 +44,16 @@ async function createPersona(
   if (response.status !== 201) {
     throw new Error(`persona create failed (${String(response.status)}): ${JSON.stringify(body)}`);
   }
-  return z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
+  const id = z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
+  // CTX-03 gate: record both context decisions (denied) before any turn may run.
+  const decisions = await server.request(
+    `/api/v1/personas/${id}/context-authorization`,
+    jsonInit({ general_memory: 'denied', learned_profile: 'denied', expected_authorization_revision: 0 }, 'PATCH'),
+  );
+  if (decisions.status !== 200) {
+    throw new Error(`persona context decisions failed (${String(decisions.status)}): ${await decisions.text()}`);
+  }
+  return id;
 }
 
 /** Exactly what the pill's setSessionPersona does: PUT { persona_id }. */

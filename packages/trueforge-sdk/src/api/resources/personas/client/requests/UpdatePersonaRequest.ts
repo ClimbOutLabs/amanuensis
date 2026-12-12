@@ -14,5 +14,7 @@ import type * as TrueForge from "../../../../index.js";
  *     }
  */
 export interface UpdatePersonaRequest {
+    /** True when the user confirmed the private-to-external disclosure warning (PRIV-05). */
+    confirmContextDisclosure?: boolean;
     persona: TrueForge.PersonaContent;
 }

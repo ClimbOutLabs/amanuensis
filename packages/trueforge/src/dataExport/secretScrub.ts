@@ -60,10 +60,15 @@ export function normalizeFieldName(key: string): string {
 /**
  * Export rule: a name ending in a credential word hides any value, numbers and flags included.
  * Anchoring keeps counts and descriptors (`input_tokens_breakdown`, `credential_type`) intact for import.
+ * The persona decision record (`context_authorization`) is exempt: its name ends in a
+ * credential word, but its values are recorded choices and destination fingerprints
+ * (hashes) that the import needs verbatim to restore grants.
  */
+const EXPORT_NON_CREDENTIAL_FIELDS: ReadonlySet<string> = new Set(['context_authorization']);
+
 function isExportCredentialField(key: string, value: unknown): boolean {
   const present = value !== null && value !== undefined && value !== '';
-  return present && CREDENTIAL_SUFFIX.test(normalizeFieldName(key));
+  return present && !EXPORT_NON_CREDENTIAL_FIELDS.has(key) && CREDENTIAL_SUFFIX.test(normalizeFieldName(key));
 }
 
 /**

@@ -549,7 +549,9 @@ describe('EmbeddingSubsystem', () => {
       }
       // Incremental indexing races the in-flight backfill; the mutation queue
       // serializes them so both land in the same store file.
-      fixture.subsystem.indexNewEntries([{ id: 'md:tenant-1:2026-09-19.md#99', text: 'gamma entry' }]);
+      fixture.subsystem.indexNewEntries([
+        { id: 'md:tenant-1:2026-09-19.md#99', text: 'gamma entry', kind: 'summary' as const },
+      ]);
       releaseGate?.();
       fixture.model.embedGate = undefined;
       await waitForState(fixture.subsystem, 'ready');
@@ -733,10 +735,10 @@ describe('EmbeddingSubsystem', () => {
       // The vector leg leads; the keyword-only id appends after.
       const fused = await fixture.subsystem.fusedRank({
         query: 'alpha',
-        keywordHits: [{ id: 'md:tenant-1:2026-09-19.md#1', text: 'FRESH beta text' }],
+        keywordHits: [{ id: 'md:tenant-1:2026-09-19.md#1', text: 'FRESH beta text', kind: 'summary' as const }],
         entryTexts: new Map([
-          ['md:tenant-1:2026-09-19.md#0', 'alpha entry'],
-          ['md:tenant-1:2026-09-19.md#1', 'FRESH beta text'],
+          ['md:tenant-1:2026-09-19.md#0', { text: 'alpha entry', kind: 'summary' as const }],
+          ['md:tenant-1:2026-09-19.md#1', { text: 'FRESH beta text', kind: 'summary' as const }],
         ]),
         timeoutMs: 5000,
       });
@@ -760,8 +762,8 @@ describe('EmbeddingSubsystem', () => {
       await waitForState(fixture.subsystem, 'ready');
       const own = 'md:tenant-1:2026-09-19.md#0';
       const entryTexts = new Map([
-        ['md:tenant-1:2026-09-19.md#1', 'beta other-chat note'],
-        ['md:tenant-1:2026-09-19.md#2', 'gamma other-chat note'],
+        ['md:tenant-1:2026-09-19.md#1', { text: 'beta other-chat note', kind: 'summary' as const }],
+        ['md:tenant-1:2026-09-19.md#2', { text: 'gamma other-chat note', kind: 'summary' as const }],
       ]);
       // The only entry that matches the query is the excluded one: the others are flat, so nothing peaks.
       expect(

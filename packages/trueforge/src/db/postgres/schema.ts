@@ -31,6 +31,7 @@ export const TABLES_TO_MOVE = [
   'thread_context_log',
   'thread_capability_state',
   'model_provider',
+  'model_privacy_designation',
   'skill',
   'sandbox_provider',
   'agent',

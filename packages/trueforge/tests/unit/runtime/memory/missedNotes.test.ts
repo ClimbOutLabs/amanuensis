@@ -49,6 +49,8 @@ function run({
     options: changeOptions(base.vaultDir),
     askModel: model,
     similarPages: undefined,
+    // The test sorter stands for a designated-private rung, which may read raw notes.
+    includeRaw: true,
   });
 }
 

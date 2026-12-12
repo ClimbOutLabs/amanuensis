@@ -67,6 +67,7 @@ import type { ICompletedTurnEventStore } from '../db/completedTurnEvents';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IGoogleConnectionStore } from '../db/googleConnectionStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -118,6 +119,7 @@ import { placeOfModelHost } from '../runtime/localModels';
 import { getMailAccountState } from '../runtime/mailAccount';
 import { mailAccountDirectory } from '../runtime/mailConnector';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
+import { sanitizeNamespace, vaultReadNamespaces } from '../runtime/memory/markdownMemoryFiles';
 import type { MemoryClient } from '../runtime/memory/memoryClient';
 import type { TurnToolResult } from '../runtime/memory/memoryNotesSummarize';
 import {
@@ -148,6 +150,14 @@ import { notesFolderServiceDeps, sharedNotesFolderService } from '../runtime/not
 import { mintPeeredTurnId } from '../runtime/peeringIds';
 import type { PersonaTurnContext } from '../runtime/personaCapability';
 import type { PersonaSwitchNotice } from '../runtime/PersonaTurnResourceResolver';
+import {
+  classifyModelFqn,
+  dispatchEligible,
+  grantMatchesRecipient,
+  memoryReadPlanForActor,
+  PrivacyDispatchGuardLLM,
+  resolveTurnForegroundModelFqn,
+} from '../runtime/privacyPolicy';
 import { privateChatExpiry, sessionKeepsNothing } from '../runtime/privateChat';
 import {
   profileLearningForTurn,
@@ -159,7 +169,6 @@ import { validateSandboxFilePath } from '../runtime/sandboxFilePath';
 import type { ScheduleStoreAccess, ScheduleTurnContext } from '../runtime/scheduleCapability';
 import { scheduleAgentChoices } from '../runtime/scheduleTools';
 import {
-  applyTokenFactoryRouting,
   buildGatewayMetadata,
   buildTurnSandbox,
   gatewayMetadataHeaders,
@@ -305,6 +314,7 @@ export interface TurnsRouterDeps {
   /** Tracks in-flight turn event drains so shutdown can wait for them. */
   turnDrains: TurnDrainRegistry;
   resolveModelProviderStore: (c: Context, runAsAgent?: AgentRecord) => IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveMcpServerStore: (c: Context, runAsAgent?: AgentRecord) => IMcpServerWithAuthStore;
   resolveSkillStore: (c: Context) => ISkillStore;
   /** The starter skills a chat can add; absent, no skill tools mount. */
@@ -373,6 +383,7 @@ export type BeginTurnExecutionDeps = Pick<
 > & {
   agentStore: IAgentStore;
   modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   mcpServerStore: IMcpServerWithAuthStore;
   sandboxProviderStore: ISandboxProviderStore;
   skillStore: ISkillStore;
@@ -425,6 +436,7 @@ function createTurnResolver(deps: {
   sandboxProviderResolver: typeof resolveSandboxProvider;
   agentStore: IAgentStore;
   modelProviderStore: IModelProviderStore;
+  modelPrivacyStore: IModelPrivacyStore;
   logger: Logger;
   signal: AbortSignal;
   userRef: string;
@@ -467,6 +479,8 @@ function createTurnResolver(deps: {
   memoryItemTrackingEnabled: boolean;
   /** The person's past-chat search switch for this turn; off, the search tool is not offered. */
   chatSearchEnabled: boolean;
+  /** PRIV-09 mount gate: the effective foreground recipient is designated private. */
+  chatSearchForegroundPrivate: boolean;
   /** Lists the person's personas, so the search keeps to the chats this persona may recall; absent, the tool is not offered. */
   personaStore: Pick<IPersonaStore, 'listPersonas' | 'getPersona'> | undefined;
   spaceStore: ISpaceStore;
@@ -511,6 +525,7 @@ function createTurnResolver(deps: {
     sandboxProviderResolver,
     agentStore,
     modelProviderStore,
+    modelPrivacyStore,
     logger,
     signal,
     userRef,
@@ -537,6 +552,7 @@ function createTurnResolver(deps: {
     memoryRecallEnabled,
     memoryItemTrackingEnabled,
     chatSearchEnabled,
+    chatSearchForegroundPrivate,
     personaStore,
     spaceStore,
     googleConnectionStore,
@@ -566,13 +582,9 @@ function createTurnResolver(deps: {
           name,
           store: modelProviderStore,
         });
-        const routed = applyTokenFactoryRouting({
-          primary: resolved.providerConfig,
-          mode: configuration.TOKEN_FACTORY_MODE,
-          apiKey: configuration.NEBIUS_API_KEY,
-          model: configuration.TOKEN_FACTORY_MODEL,
-          baseUrl: configuration.TOKEN_FACTORY_BASE_URL,
-        });
+        // Token Factory routing is retired (DEC-13): the configured model is
+        // the serving model, so privacy evaluation applies to it directly.
+        const routed = { providerConfig: resolved.providerConfig, fallbackProviderConfig: undefined };
         // Gateway metadata is only meaningful to the TrueFoundry gateway, so it is
         // never sent to Token Factory (a different external party).
         const withMetadataHeaders = (providerConfig: typeof routed.providerConfig) => ({
@@ -583,23 +595,11 @@ function createTurnResolver(deps: {
           },
         });
         const primaryIdentity = modelIdentity({ name, providerConfig: routed.providerConfig });
-        const fallbackConfig = routed.fallbackProviderConfig;
-        const fallbackIdentity =
-          fallbackConfig === undefined ? undefined : modelIdentity({ name, providerConfig: fallbackConfig });
-        // The identity is settled per call, because a call that failed over was answered by the fallback.
-        const buildClient = ({ withFailover, onFailover }: { withFailover: boolean; onFailover: () => void }) => {
-          let served = primaryIdentity;
+        // No routing fallback remains (DEC-13): the configured provider serves the call.
+        const buildClient = (_options: { withFailover: boolean; onFailover: () => void }) => {
+          void _options;
           const client = new VercelAILLM({
             providerConfig: withMetadataHeaders(routed.providerConfig),
-            ...(withFailover && fallbackConfig !== undefined && fallbackIdentity !== undefined
-              ? {
-                  fallbackProviderConfig: withMetadataHeaders(fallbackConfig),
-                  onFallback: () => {
-                    served = fallbackIdentity;
-                    onFailover();
-                  },
-                }
-              : {}),
             logger,
             signal,
             streamTimeout: resolved.streamTimeout,
@@ -610,36 +610,62 @@ function createTurnResolver(deps: {
           return new UsageRecordingLLM({
             llm: client,
             onCall: usage => {
-              modelUsage.record({ role, identity: served, usage });
+              modelUsage.record({ role, identity: primaryIdentity, usage });
             },
           });
         };
         const tokenFactoryRoleOfModel = tokenFactoryRole({
           primaryType: routed.providerConfig.provider.type,
-          fallbackType: fallbackConfig?.provider.type,
+          fallbackType: undefined,
         });
-        const tokenFactoryConfig =
-          tokenFactoryRoleOfModel === 'primary'
-            ? routed.providerConfig
-            : tokenFactoryRoleOfModel === 'fallback'
-              ? fallbackConfig
-              : undefined;
+        const tokenFactoryConfig = tokenFactoryRoleOfModel === 'primary' ? routed.providerConfig : undefined;
         // A new turn on a Token Factory model is refused up front once today's budget is gone; the
         // metered client re-checks before every model call after that.
         if (tokenFactoryRoleOfModel === 'primary') {
           await tokenFactoryBudget.assertWithinCap();
         }
+        const innerClient =
+          tokenFactoryRoleOfModel === undefined || tokenFactoryConfig === undefined
+            ? buildClient({ withFailover: true, onFailover: () => undefined })
+            : new TokenFactoryMeteredLLM({
+                role: tokenFactoryRoleOfModel,
+                modelId: tokenFactoryConfig.model.id,
+                budget: tokenFactoryBudget,
+                logger,
+                build: buildClient,
+              });
+        // Final-send privacy check (PRIV-02/07): re-read sticky state and the
+        // actual destination immediately before each dispatch, so a
+        // reclassification between assembly and send cannot slip through.
+        const authorizeDispatch = async (): Promise<void> => {
+          const record = await sessionStore.getSession({ tenant_id, session_id: sessionId });
+          if (record === undefined) {
+            return;
+          }
+          const classified = await classifyModelFqn({
+            tenant_id,
+            fqn: name,
+            modelProviderStore,
+            modelPrivacyStore,
+          });
+          if (classified === undefined) {
+            return;
+          }
+          let isPrivate = record.privacy_established;
+          if (!isPrivate && classified.classification === 'private' && role === 'chat') {
+            await sessionStore.establishSessionPrivacy({ tenant_id, session_id: sessionId });
+            isPrivate = true;
+          }
+          if (!dispatchEligible({ conversation_private: isPrivate, classification: classified.classification })) {
+            const refusal = new Error(
+              'This chat is private, so it needs a model you marked private. Choose a private model, or start a new chat for an external model.',
+            );
+            refusal.name = 'PrivacyDispatchRefusedError';
+            throw refusal;
+          }
+        };
         return {
-          modelClient:
-            tokenFactoryRoleOfModel === undefined || tokenFactoryConfig === undefined
-              ? buildClient({ withFailover: true, onFailover: () => undefined })
-              : new TokenFactoryMeteredLLM({
-                  role: tokenFactoryRoleOfModel,
-                  modelId: tokenFactoryConfig.model.id,
-                  budget: tokenFactoryBudget,
-                  logger,
-                  build: buildClient,
-                }),
+          modelClient: new PrivacyDispatchGuardLLM({ llm: innerClient, authorize: authorizeDispatch }),
           defaultModelParams: resolved.defaultModelParams,
           // The per-model request limit, keyed by the configured model whatever provider ends
           // up serving it: a step on this model waits for a place before it sends.
@@ -1056,6 +1082,103 @@ function createTurnResolver(deps: {
       sessionId,
       previousTurnId: previousTurnId ?? null,
       keepsNothing: sessionKeepsNothing({ session: session.record }),
+      privacy: {
+        loadConversationPrivate: async () =>
+          (await sessionStore.getSession({ tenant_id, session_id: sessionId }))?.privacy_established ?? false,
+        classifyModel: async fqn =>
+          (
+            await classifyModelFqn({
+              tenant_id,
+              fqn,
+              modelProviderStore,
+              modelPrivacyStore,
+            })
+          )?.classification,
+      },
+      // DR-03: later iterations re-read the current read plan (fresh persona
+      // decisions + foreground designation) and rebuild/withhold gated blocks.
+      revalidateReadPlan: async () => {
+        const personaRecord =
+          deps.personaContext === undefined || personaStore?.getPersona === undefined
+            ? undefined
+            : await personaStore.getPersona({
+                tenant_id,
+                created_by: userRef,
+                id: deps.personaContext.persona_id,
+              });
+        const scope =
+          deps.personaContext === undefined
+            ? undefined
+            : {
+                personaName: deps.personaContext.persona_name,
+                personaId: deps.personaContext.persona_id,
+                generalMemoryGranted: personaRecord?.context_authorization.general_memory.status === 'granted',
+              };
+        const namespaces = (
+          await vaultReadNamespaces({
+            baseDir: configuration.MEMORY_MARKDOWN_DIR,
+            tenantNamespace: tenant_id,
+            scope,
+          })
+        ).map(sanitizeNamespace);
+        const foregroundFqn = await resolveTurnForegroundModelFqn({
+          tenant_id,
+          personaModelName: deps.personaContext?.model_name,
+          sessionAgent: session.record.agent,
+          agentStore,
+        });
+        const classified =
+          foregroundFqn === undefined
+            ? undefined
+            : await classifyModelFqn({
+                tenant_id,
+                fqn: foregroundFqn,
+                modelProviderStore,
+                modelPrivacyStore,
+              });
+        return { namespaces, includeRaw: classified?.classification === 'private' };
+      },
+      // DR-03: LP visibility re-read per iteration (grant + destination stamp).
+      refreshLearnedProfile: async () => {
+        if (deps.personaContext === undefined || personaStore?.getPersona === undefined) {
+          return true;
+        }
+        const record = await personaStore.getPersona({
+          tenant_id,
+          created_by: userRef,
+          id: deps.personaContext.persona_id,
+        });
+        const decision = record?.context_authorization.learned_profile;
+        if (decision?.status !== 'granted') {
+          return false;
+        }
+        const classified = await classifyModelFqn({
+          tenant_id,
+          fqn: deps.personaContext.model_name,
+          modelProviderStore,
+          modelPrivacyStore,
+        });
+        return (
+          classified !== undefined &&
+          grantMatchesRecipient({
+            granted_fingerprint: decision.destination_fingerprint,
+            recipient_class_fingerprint: classified.class_fingerprint,
+          })
+        );
+      },
+      // INV-05 screen boundary (owner fork E): only summary-class items with a
+      // known non-private origin session may be POSTed to the screen.
+      screenAuthorize: async metadata => {
+        if (metadata?.['memory_kind'] !== 'summary') {
+          return false;
+        }
+        const originSessionId = metadata['session_id'];
+        if (originSessionId === undefined || originSessionId === '') {
+          return false;
+        }
+        const origin = await sessionStore.getSession({ tenant_id, session_id: originSessionId });
+        return origin !== undefined && !origin.privacy_established;
+      },
       loadRecallExclusions:
         recallExclusionStore === undefined
           ? undefined
@@ -1115,7 +1238,7 @@ function createTurnResolver(deps: {
       budget: tokenFactoryBudget,
       authority: { tenantId: tenant_id, userRef },
     },
-    chatSearchEnabled && personaStore !== undefined
+    chatSearchEnabled && chatSearchForegroundPrivate && personaStore !== undefined
       ? {
           sessionStore,
           personaStore,
@@ -1123,8 +1246,56 @@ function createTurnResolver(deps: {
           scope:
             deps.personaContext === undefined
               ? undefined
-              : { personaName: deps.personaContext.persona_name, personaId: deps.personaContext.persona_id },
+              : {
+                  personaName: deps.personaContext.persona_name,
+                  personaId: deps.personaContext.persona_id,
+                  generalMemoryGranted: deps.personaContext.general_memory_granted === true,
+                },
           authority: { tenantId: tenant_id, userRef },
+          // PRIV-09 per-call recheck: switch still on + foreground still designated private.
+          authorizeSearch: async () => {
+            const enabled = await readChatSearchEnabled({
+              sentinelSettingsStore: deps.sentinelSettingsStore,
+              tenant_id,
+              created_by: userRef,
+              logger,
+            });
+            if (!enabled) {
+              return false;
+            }
+            const foregroundFqn = await resolveTurnForegroundModelFqn({
+              tenant_id,
+              personaModelName: deps.personaContext?.model_name,
+              sessionAgent: session.record.agent,
+              agentStore,
+            });
+            if (foregroundFqn === undefined) {
+              return false;
+            }
+            const classified = await classifyModelFqn({
+              tenant_id,
+              fqn: foregroundFqn,
+              modelProviderStore,
+              modelPrivacyStore,
+            });
+            return classified?.classification === 'private';
+          },
+          // Re-read the persona's current General Memory decision per call (revocation between turns).
+          refreshScope: async () => {
+            if (deps.personaContext === undefined) {
+              return undefined;
+            }
+            const record = await personaStore.getPersona({
+              tenant_id,
+              created_by: userRef,
+              id: deps.personaContext.persona_id,
+            });
+            return {
+              personaName: deps.personaContext.persona_name,
+              personaId: deps.personaContext.persona_id,
+              generalMemoryGranted: record?.context_authorization.general_memory.status === 'granted',
+            };
+          },
         }
       : undefined,
   );
@@ -2035,6 +2206,7 @@ async function beginAcceptedTurnExecution(
         personName: deps.personalizationProfile?.user_name ?? undefined,
         profileLines: deps.personalizationProfile ? personalizationFactLines(deps.personalizationProfile) : undefined,
         assistantName: deps.personaContext?.persona_name ?? deps.personalizationProfile?.assistant_name ?? undefined,
+        privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
       });
       // The person's memory switch, read once per turn like the settings around it.
       const memoryRecallEnabled = await readMemoryRecallSetting({
@@ -2073,7 +2245,34 @@ async function beginAcceptedTurnExecution(
         tokenFactoryBudget: deps.tokenFactoryBudget,
         modelUsage,
         logger: deps.logger,
+        privacy: {
+          personaStore: deps.personaStore ?? {
+            getPersona: () => Promise.resolve(undefined),
+          },
+          sessionStore: deps.sessionStore,
+          modelPrivacyStore: deps.modelPrivacyStore,
+        },
+        mainModelName: session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined,
       });
+      const chatSearchForegroundPrivate = await (async (): Promise<boolean> => {
+        const fqn = await resolveTurnForegroundModelFqn({
+          tenant_id,
+          personaModelName: deps.personaContext?.model_name,
+          sessionAgent: session.record.agent,
+          agentStore: deps.agentStore,
+        });
+        return (
+          fqn !== undefined &&
+          (
+            await classifyModelFqn({
+              tenant_id,
+              fqn,
+              modelProviderStore: deps.modelProviderStore,
+              modelPrivacyStore: deps.modelPrivacyStore,
+            })
+          )?.classification === 'private'
+        );
+      })();
       const resolver = createTurnResolver({
         mcpCatalog: deps.mcpCatalog,
         chatDeletionStore: deps.chatDeletionStore,
@@ -2084,6 +2283,7 @@ async function beginAcceptedTurnExecution(
         sandboxProviderResolver: deps.sandboxProviderResolver ?? resolveSandboxProvider,
         agentStore: deps.agentStore,
         modelProviderStore: deps.modelProviderStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
         repositoryStore: deps.repositoryStore,
         sentinelSettingsStore: deps.sentinelSettingsStore,
         sessionStore: deps.sessionStore,
@@ -2116,6 +2316,7 @@ async function beginAcceptedTurnExecution(
         memoryRecallEnabled,
         memoryItemTrackingEnabled,
         chatSearchEnabled,
+        chatSearchForegroundPrivate,
         personaStore: deps.personaStore,
         clientTimezone: deps.clientTimezone,
         spokenReply: deps.spokenReply,
@@ -2187,6 +2388,8 @@ async function beginAcceptedTurnExecution(
           timeZone: deps.clientTimezone,
           memorySummarize,
           personaModelName: deps.personaContext?.model_name,
+          personaActive: deps.personaContext !== undefined,
+          privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
           agentStore: deps.agentStore,
           globalSettingsStore: deps.globalSettingsStore,
           modelProviderStore: deps.modelProviderStore,
@@ -2217,6 +2420,7 @@ async function beginAcceptedTurnExecution(
           userText: extractUserMessageText(input ?? []),
           titlePrefix: params.session_title_prefix ?? '',
           logger: deps.logger,
+          modelPrivacyStore: deps.modelPrivacyStore,
         });
 
   await armTurnExecution({ turnDrains: deps.turnDrains, sessionId, logger: deps.logger });
@@ -2889,6 +3093,12 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       tokenFactoryBudget: deps.tokenFactoryBudget,
       modelUsage,
       logger: deps.logger,
+      privacy: {
+        personaStore: deps.personaStore,
+        sessionStore: deps.sessionStore,
+        modelPrivacyStore: deps.modelPrivacyStore,
+      },
+      mainModelName: session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined,
     });
     const turnCustom: TurnCustom = {
       persona:
@@ -2904,10 +3114,20 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       library_near_miss: internalSources.libraryNearMiss,
     };
 
-    const vaultScope =
-      persona?.kind === 'persona'
-        ? { personaName: persona.persona.display_name, personaId: persona.persona.id }
-        : undefined;
+    const memoryReadPlan = await memoryReadPlanForActor({
+      tenant_id: requestContext.tenant_id,
+      persona: persona?.kind === 'persona' ? persona.persona : undefined,
+      foregroundFqn:
+        persona?.kind === 'persona'
+          ? persona.persona.model_name
+          : session.record.agent.type === 'inline'
+            ? session.record.agent.spec.model.name
+            : undefined,
+      modelProviderStore,
+      modelPrivacyStore: deps.modelPrivacyStore,
+      memoryDir: configuration.MEMORY_MARKDOWN_DIR,
+    });
+    const vaultScope = memoryReadPlan.vaultScope;
     // The previous turn's retain lives in the vault that turn ran under. Verifying or recovering
     // it through another vault's client would copy that exchange across vaults, so only a turn
     // in the same vault hands its id to memory.
@@ -2918,6 +3138,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       markdownDir: configuration.MEMORY_MARKDOWN_DIR,
       namespace: requestContext.tenant_id,
       vaultScope,
+      includeRaw: memoryReadPlan.includeRaw,
       // Meaning-based recall: the subsystem singleton loads the model once per
       // process and degrades to keyword-only until it is ready, so a missing or
       // slow model download never fails or slows the turn.
@@ -2951,6 +3172,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
         (persona?.kind === 'persona' ? persona.persona.display_name : undefined) ??
         profile?.assistant_name ??
         undefined,
+      privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
     });
 
     // Read off the profile already loaded for the personalization context, so learning left off
@@ -2969,6 +3191,8 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       timeZone,
       memorySummarize,
       personaModelName: persona?.kind === 'persona' ? persona.persona.model_name : undefined,
+      personaActive: persona?.kind === 'persona',
+      privacy: { sessionStore: deps.sessionStore, modelPrivacyStore: deps.modelPrivacyStore },
       agentStore,
       globalSettingsStore: deps.globalSettingsStore,
       modelProviderStore,
@@ -3010,6 +3234,25 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       tenant_id: requestContext.tenant_id,
       logger: deps.logger,
     });
+    const chatSearchForegroundPrivate = await (async (): Promise<boolean> => {
+      const fqn = await resolveTurnForegroundModelFqn({
+        tenant_id: requestContext.tenant_id,
+        personaModelName: persona?.kind === 'persona' ? persona.persona.model_name : undefined,
+        sessionAgent: session.record.agent,
+        agentStore,
+      });
+      return (
+        fqn !== undefined &&
+        (
+          await classifyModelFqn({
+            tenant_id: requestContext.tenant_id,
+            fqn,
+            modelProviderStore,
+            modelPrivacyStore: deps.modelPrivacyStore,
+          })
+        )?.classification === 'private'
+      );
+    })();
     const resolver = createTurnResolver({
       mcpCatalog: deps.mcpCatalog,
       chatDeletionStore: deps.chatDeletionStore,
@@ -3020,6 +3263,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       sandboxProviderResolver: deps.sandboxProviderResolver ?? resolveSandboxProvider,
       agentStore,
       modelProviderStore,
+      modelPrivacyStore: deps.modelPrivacyStore,
       logger: deps.logger,
       signal: abortController.signal,
       userRef,
@@ -3046,6 +3290,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       memoryRecallEnabled,
       memoryItemTrackingEnabled,
       chatSearchEnabled,
+      chatSearchForegroundPrivate,
       personaStore: deps.personaStore,
       spaceStore: deps.spaceStore,
       googleConnectionStore: deps.googleConnectionStore,
@@ -3489,6 +3734,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
                 userText: extractUserMessageText(body.input),
                 titlePrefix: '',
                 logger: deps.logger,
+                modelPrivacyStore: deps.modelPrivacyStore,
               });
         const drainInput = {
           trackedStream,

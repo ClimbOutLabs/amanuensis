@@ -71,6 +71,7 @@ async function createChat({
     custom: null,
     is_incognito: privateExpiresAt !== null,
     private_expires_at: privateExpiresAt,
+    privacy_established: false,
   });
 }
 

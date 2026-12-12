@@ -330,6 +330,14 @@ export const CreateModelProviderRequestSchema = z
 export const UpdateModelProviderRequestSchema = z
   .object({
     manifest: ModelProviderManifestSchema,
+    confirm_designation_loss: z
+      .boolean()
+      .optional()
+      .describe('True when the user confirmed losing private designations this save would invalidate.'),
+    safeguard_revision: z
+      .string()
+      .optional()
+      .describe('Revision returned with the safeguard list; required with confirm_designation_loss.'),
   })
   .strict()
   .openapi('UpdateModelProviderRequest');
@@ -364,6 +372,12 @@ export const AvailableModelSchema = z
     model_id: z.string().describe('Upstream, provider-specific identifier sent to the provider API.'),
     provider: AvailableModelProviderSchema,
     properties: ModelPropertiesSchema,
+    privacy_designated_private: z
+      .boolean()
+      .optional()
+      .describe(
+        'True only when the user has designated this model private for its current destination. Absent means false.',
+      ),
   })
   .strict()
   .openapi('AvailableModel');
@@ -373,6 +387,73 @@ export const ListAvailableModelsResponseSchema = z
     data: z.array(AvailableModelSchema),
   })
   .openapi('ListAvailableModelsResponse');
+
+/** One model's privacy designation state (PRIV-01). */
+export const ModelPrivacyDesignationSchema = z
+  .object({
+    provider_name: z.string().min(1).describe('Configured provider name; first segment of the model FQN.'),
+    model_id: z.string().min(1).describe('Upstream model identifier within the provider.'),
+    privacy_designated_private: z
+      .boolean()
+      .describe('True when the user has designated this model private for its current destination.'),
+    destination_fingerprint: z.string().describe('Fingerprint of the destination this designation was confirmed for.'),
+  })
+  .strict()
+  .openapi('ModelPrivacyDesignation');
+
+export const UpdateModelPrivacyRequestSchema = z
+  .object({
+    provider_name: z.string().min(1).describe('Configured provider name.'),
+    model_id: z.string().min(1).describe('Upstream model identifier within the provider.'),
+    designated_private: z.boolean().describe('Whether the user designates this model private.'),
+    confirmed: z
+      .boolean()
+      .optional()
+      .describe('True when the user confirmed the shown safeguard list for this exact change.'),
+    safeguard_revision: z
+      .string()
+      .optional()
+      .describe('Revision returned with the safeguard list; required with confirmed when safeguards apply.'),
+  })
+  .strict()
+  .openapi('UpdateModelPrivacyRequest');
+
+export const GetModelPrivacyResponseSchema = z
+  .object({
+    data: ModelPrivacyDesignationSchema,
+  })
+  .openapi('GetModelPrivacyResponse');
+
+/** One persona affected by a designation safeguard (PRIV-04). */
+export const PrivacySafeguardPersonaSchema = z
+  .object({
+    persona_id: z.string().min(1),
+    display_name: z.string().min(1),
+    general_memory: z.enum(['unconfigured', 'denied', 'granted']),
+    learned_profile: z.enum(['unconfigured', 'denied', 'granted']),
+    shared_vaults: z.array(z.string()),
+  })
+  .strict()
+  .openapi('PrivacySafeguardPersona');
+
+/** 409 body when a designation change needs the PRIV-04 safeguard first. */
+export const PrivacySafeguardResponseSchema = z
+  .object({
+    error: z
+      .object({
+        message: z.string(),
+        code: z.string(),
+        safeguard_revision: z.string().optional(),
+        affected_personas: z.array(PrivacySafeguardPersonaSchema).optional(),
+      })
+      .strict(),
+  })
+  .strict()
+  .openapi('PrivacySafeguardResponse');
+
+export type ModelPrivacyDesignation = z.infer<typeof ModelPrivacyDesignationSchema>;
+export type UpdateModelPrivacyRequest = z.infer<typeof UpdateModelPrivacyRequestSchema>;
+export type PrivacySafeguardPersona = z.infer<typeof PrivacySafeguardPersonaSchema>;
 
 export type ModelProviderManifest = z.infer<typeof ModelProviderManifestSchema>;
 export type ConfiguredModelProvider = z.infer<typeof ConfiguredModelProviderSchema>;

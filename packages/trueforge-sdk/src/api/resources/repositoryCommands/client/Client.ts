@@ -241,16 +241,7 @@ export class RepositoryCommandsClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 default:
                     throw new errors.TrueForgeError({
                         statusCode: _response.error.statusCode,
@@ -365,16 +356,7 @@ export class RepositoryCommandsClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 default:
                     throw new errors.TrueForgeError({
                         statusCode: _response.error.statusCode,

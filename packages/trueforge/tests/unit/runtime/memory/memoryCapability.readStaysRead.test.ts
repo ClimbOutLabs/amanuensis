@@ -167,7 +167,7 @@ describe('what is recalled from memory keeps its side', () => {
   it('keeps the two sides for notes saved in the Markdown store, which writes a source line only on what was read', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'read-stays-read-store-'));
     try {
-      const client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant-1' });
+      const client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant-1', includeRaw: true });
       const timestamp = new Date().toISOString();
       await client.retain({
         items: [

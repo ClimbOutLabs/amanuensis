@@ -2,6 +2,41 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type FC, type ReactNode } from 'react';
 
+/** One recorded context-access decision for a persona (CTX-02). */
+export type PersonaContextDecisionStatus = 'unconfigured' | 'denied' | 'granted';
+
+/** One source's decision plus the destination fingerprint a grant was confirmed for. */
+export type PersonaContextSourceDecision = {
+  status: PersonaContextDecisionStatus;
+  destination_fingerprint: string | null;
+};
+
+/** The two independent context-access decisions every persona carries (CTX-02). */
+export type PersonaContextAuthorization = {
+  general_memory: PersonaContextSourceDecision;
+  learned_profile: PersonaContextSourceDecision;
+};
+
+/** What a grant dialog shows: recent actual examples per source, plus the revision a grant write must present. */
+export type PersonaDisclosureExamples = {
+  general_memory: string[];
+  learned_profile: string[];
+  own_memories: string[];
+  shared_vaults: { namespace: string; examples: string[] }[];
+  disclosure_revision: string;
+  /** Set when a vault namespace was supplied; binds that exact proposed grant for sharing writes. */
+  vault_grant_revision?: string | null | undefined;
+};
+
+/** One context-access write: the changed decisions plus the revision the client saw. */
+export type UpdatePersonaContextAuthorization = {
+  general_memory?: PersonaContextDecisionStatus | undefined;
+  learned_profile?: PersonaContextDecisionStatus | undefined;
+  confirmed?: boolean | undefined;
+  disclosure_revision?: string | undefined;
+  expected_authorization_revision: number;
+};
+
 /** Identity, role, and model binding for one configured persona. */
 export type Persona = {
   id: string;
@@ -13,6 +48,13 @@ export type Persona = {
   mail_accounts?: string[] | undefined;
   /** Calendar accounts this persona may use, by email address; absent means every connected account. */
   calendar_accounts?: string[] | undefined;
+  /**
+   * Recorded General Memory / Learned Profile decisions. Absent from hosts that do not
+   * carry them yet; the settings card then reads both as unconfigured.
+   */
+  context_authorization?: PersonaContextAuthorization | undefined;
+  /** Compare-and-commit revision for context-authorization writes; absent reads as 0. */
+  authorization_revision?: number | undefined;
 };
 
 export type PersonaDraft = Omit<Persona, 'id'>;
@@ -32,8 +74,23 @@ export type SessionPersona = {
 export type PersonaApi = {
   listPersonas: () => Promise<Persona[]>;
   createPersona: (draft: PersonaDraft) => Promise<Persona>;
-  updatePersona: (id: string, draft: PersonaDraft) => Promise<Persona>;
+  updatePersona: (
+    id: string,
+    draft: PersonaDraft,
+    options?: { confirmContextDisclosure?: boolean | undefined } | undefined,
+  ) => Promise<Persona>;
   deletePersona: (id: string) => Promise<void>;
+  /**
+   * Recent actual examples for grant dialogs, retrieved for local display only.
+   * Optional: hosts without the disclosure endpoint leave it out and the settings
+   * card says the examples cannot be shown.
+   */
+  getPersonaDisclosureExamples?: (
+    personaId: string,
+    vaultNamespace?: string | undefined,
+  ) => Promise<PersonaDisclosureExamples>;
+  /** Records one or both context-access decisions (CTX-02). Optional for hosts without the endpoint. */
+  updatePersonaContextAuthorization?: (personaId: string, input: UpdatePersonaContextAuthorization) => Promise<Persona>;
   getSessionPersona: (sessionId: string) => Promise<SessionPersona | null>;
   setSessionPersona: (sessionId: string, personaId: string | null) => Promise<SessionPersona | null>;
   listPersonaKnowledge: (personaId: string) => Promise<PersonaKnowledgeDocument[]>;
@@ -102,8 +159,14 @@ type PersonaContextValue = {
   loading: boolean;
   loadError: string | null;
   createPersona: (draft: PersonaDraft) => Promise<Persona>;
-  updatePersona: (id: string, draft: PersonaDraft) => Promise<Persona>;
+  updatePersona: (
+    id: string,
+    draft: PersonaDraft,
+    options?: { confirmContextDisclosure?: boolean | undefined } | undefined,
+  ) => Promise<Persona>;
   deletePersona: (id: string) => Promise<void>;
+  getPersonaDisclosureExamples?: PersonaApi['getPersonaDisclosureExamples'];
+  updatePersonaContextAuthorization?: PersonaApi['updatePersonaContextAuthorization'];
   getSessionPersona: (sessionId: string) => Promise<SessionPersona | null>;
   setSessionPersona: (sessionId: string, personaId: string | null) => Promise<SessionPersona | null>;
   listPersonaKnowledge: (personaId: string) => Promise<PersonaKnowledgeDocument[]>;
@@ -150,8 +213,24 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
   );
 
   const updatePersona = useCallback(
-    async (id: string, draft: PersonaDraft) => {
-      const updated = await api.updatePersona(id, draft);
+    async (id: string, draft: PersonaDraft, options?: { confirmContextDisclosure?: boolean | undefined }) => {
+      const updated =
+        options?.confirmContextDisclosure === true
+          ? await api.updatePersona(id, draft, options)
+          : await api.updatePersona(id, draft);
+      await reload();
+      return updated;
+    },
+    [api, reload],
+  );
+
+  const getPersonaDisclosureExamples = api.getPersonaDisclosureExamples;
+  const updatePersonaContextAuthorization = useCallback(
+    async (personaId: string, input: UpdatePersonaContextAuthorization) => {
+      if (api.updatePersonaContextAuthorization === undefined) {
+        throw new Error('This server does not support persona context choices.');
+      }
+      const updated = await api.updatePersonaContextAuthorization(personaId, input);
       await reload();
       return updated;
     },
@@ -190,6 +269,8 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
       createPersona,
       updatePersona,
       deletePersona,
+      getPersonaDisclosureExamples,
+      updatePersonaContextAuthorization,
       getSessionPersona,
       setSessionPersona,
       listPersonaKnowledge,
@@ -205,6 +286,8 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
       createPersona,
       updatePersona,
       deletePersona,
+      getPersonaDisclosureExamples,
+      updatePersonaContextAuthorization,
       getSessionPersona,
       setSessionPersona,
       listPersonaKnowledge,

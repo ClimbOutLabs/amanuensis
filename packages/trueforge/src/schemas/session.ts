@@ -78,6 +78,10 @@ export const UpdateSessionRequestSchema = z
       .boolean()
       .optional()
       .describe('Set only when a chat is created. A value that differs from the chat is refused.'),
+    privacy_established: z
+      .boolean()
+      .optional()
+      .describe('Server-established when a chat becomes private. A value that differs from the chat is refused.'),
   })
   .strict()
   .openapi('UpdateSessionRequest');

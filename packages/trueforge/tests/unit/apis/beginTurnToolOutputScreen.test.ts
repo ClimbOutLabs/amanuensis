@@ -5,6 +5,7 @@ import {
   type TurnStreamingEvent,
 } from '@truefoundry/trueforge-core/agent-session';
 import { createLogger } from 'winston';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 
 import { TENANT_ID } from '../../../src/apis/sessions';
 import { beginTurnExecution } from '../../../src/apis/turns';
@@ -142,6 +143,7 @@ describe('beginTurnExecution tool-output screen wiring', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const record = await sessionStore.getSession({ tenant_id: TENANT_ID, session_id: 's1' });
     if (record === undefined) {
@@ -188,6 +190,7 @@ describe('beginTurnExecution tool-output screen wiring', () => {
         tokenStore,
         agentStore: new SqliteAgentStore(db),
         modelProviderStore: new SqliteModelProviderStore(db),
+        modelPrivacyStore: new ModelPrivacyStore(db),
         mcpServerStore: new McpServerWithAuthStore({
           store: new SqliteMcpServerStore(db),
           tokenStore,

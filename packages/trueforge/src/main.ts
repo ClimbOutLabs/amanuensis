@@ -120,6 +120,7 @@ import type { ILocalUserStore } from './db/localUserStore';
 import type { IMcpServerStore, IMcpServerWithAuthStore } from './db/mcpServerStore';
 import { McpServerWithAuthStore } from './db/McpServerWithAuthStore';
 import type { IMcpToolGrantStore } from './db/mcpToolGrantStore';
+import { ModelPrivacyStore, type IModelPrivacyStore } from './db/modelPrivacyStore';
 import type { IModelProviderStore } from './db/modelProviderStore';
 import { NoticingStore, type INoticingStore } from './db/noticingStore';
 import type { IPersonalizationStore } from './db/personalizationStore';
@@ -167,6 +168,7 @@ import { CHAT_IMAGE_RETENTION_DAYS } from './runtime/chatImages/limits';
 import { createImageReencoder } from './runtime/chatImages/reencodeInSandbox';
 import { ChatSearchIndexer } from './runtime/chatSearchIndexing';
 import { recoverAbandonedCommandExecutions } from './runtime/commandExecutionRecovery';
+import { resolveDefaultChatModel } from './runtime/defaultChatModel';
 import { designateTavilyAtBoot, seedDefaultSearchProviderAtBoot } from './runtime/defaultSearchProvider';
 import { createDeliveryService, type DeliveryService } from './runtime/delivery/deliveryService';
 import { createTelegramSender } from './runtime/delivery/telegramSender';
@@ -192,6 +194,7 @@ import { createReminderReach } from './runtime/noticing/reminderReach';
 import { createSidecarNoticingSources } from './runtime/noticing/sidecarSources';
 import { createOutboundSecretSource } from './runtime/outboundSecrets';
 import { seedOwnerNameAtBoot } from './runtime/ownerName';
+import { classifyModelFqn, reconcileDesignations, stampLegacyVaultGrants } from './runtime/privacyPolicy';
 import { createSentinelServices } from './runtime/sentinelServices';
 import { getSharedRunCodeService } from './runtime/sessionResources';
 import { createTelegramSendQueue } from './runtime/telegram/telegramSendQueue';
@@ -285,6 +288,7 @@ interface ServerPersistence<TTransaction> {
   goalStore: IGoalStore<TTransaction>;
   reachSettingsStore: IReachSettingsStore;
   personTimezoneStore: IPersonTimezoneStore;
+  modelPrivacyStore: IModelPrivacyStore;
   textContactStore: ITextContactStore;
   phoneCallStore: IPhoneCallStore;
   noticingStore: INoticingStore;
@@ -536,6 +540,7 @@ async function createStandalonePersistence(options: {
     goalStore: createGoalStoreAdapter({ store: new GoalStore(db), db }),
     reachSettingsStore: new ReachSettingsStore(db),
     personTimezoneStore: new PersonTimezoneStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
     textContactStore: new TextContactStore(db),
     phoneCallStore: new PhoneCallStore(db),
     noticingStore: new NoticingStore(db),
@@ -731,6 +736,7 @@ async function createDistributedPersistence(options: {
     goalStore: createGoalStoreAdapter({ store: new GoalStore(db), db }),
     reachSettingsStore: new ReachSettingsStore(db),
     personTimezoneStore: new PersonTimezoneStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
     textContactStore: new TextContactStore(db),
     phoneCallStore: new PhoneCallStore(db),
     noticingStore: new NoticingStore(db),
@@ -783,6 +789,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     goalStore,
     reachSettingsStore,
     personTimezoneStore,
+    modelPrivacyStore,
     textContactStore,
     phoneCallStore,
     noticingStore,
@@ -795,9 +802,33 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
   } = persistence;
 
   const modelCatalog = ModelCatalog.load();
+  // Stamp legacy vault grants with current destination fingerprints (DR-02); a failure
+  // leaves them unstamped-but-valid and is logged, never blocking boot.
+  await stampLegacyVaultGrants({
+    tenant_id: TENANT_ID,
+    baseDir: configuration.MEMORY_MARKDOWN_DIR,
+    personaStore,
+    modelProviderStore,
+    modelPrivacyStore,
+  }).catch((error: unknown) => {
+    logger.warn('Legacy vault grant stamping failed; grants remain valid unstamped', extractErrorLogFields(error));
+  });
   // The env-managed Token Factory provider and default model are written before the first request,
   // so no Settings step is needed. TrueFoundry mode lists providers from TrueFoundry instead.
   if (!isTrueFoundryModeEnabled(configuration)) {
+    // Pre-clean against the destinations stored before this boot's env write, so a
+    // crash after a previous boot's env change cannot leave a stale row a later
+    // boot (or save) back to the old destination would revive (DR-08 round 3).
+    // A failed reconciliation aborts boot rather than serving with stale rows a later
+    // save back to the old destination could revive (DR-08 round 4).
+    await withTransaction(transaction =>
+      reconcileDesignations({
+        tenant_id: TENANT_ID,
+        modelProviderStore,
+        modelPrivacyStore,
+        transaction,
+      }),
+    );
     const outcome = await ensureEnvManagedTokenFactoryProvider({
       store: modelProviderStore,
       tenant_id: TENANT_ID,
@@ -816,6 +847,16 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
         logger,
       });
     }
+    // Boot destination changes invalidate designations at write time (PRIV-01);
+    // failure aborts boot for the same reason as the pre-clean above.
+    await withTransaction(transaction =>
+      reconcileDesignations({
+        tenant_id: TENANT_ID,
+        modelProviderStore,
+        modelPrivacyStore,
+        transaction,
+      }),
+    );
   }
   const mcpCatalog = McpCatalog.load(configuration.MCP_CATALOG_PATH);
   // Runs before the default seed, so an instance set to Tavily never also gets the Parallel connector as its provider.
@@ -997,6 +1038,25 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     },
     chats: createCallChats({
       sessionStore,
+      classifyCallModel: async owner => {
+        const modelProviderStore = persistence.resolveModelProviderStore(ownerContext(owner));
+        const fqn = await resolveDefaultChatModel({
+          tenantId: owner.tenant_id,
+          modelProviderStore,
+          globalSettingsStore,
+          logger,
+        });
+        if (fqn === undefined) {
+          return undefined;
+        }
+        const classified = await classifyModelFqn({
+          tenant_id: owner.tenant_id,
+          fqn,
+          modelProviderStore,
+          modelPrivacyStore: persistence.modelPrivacyStore,
+        });
+        return classified?.classification;
+      },
       sessions: () => {
         if (callDeps.sessions === undefined) {
           throw new Error('Chats are not ready yet.');
@@ -1213,6 +1273,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
   const nightlyMemoryJob = startNightlyMemoryJob({
     personaStore,
     modelProviderStore,
+    modelPrivacyStore,
     globalSettingsStore,
     tokenFactoryBudget,
     logger,
@@ -1241,6 +1302,7 @@ async function createServerRuntime<TTransaction>(persistence: ServerPersistence<
     sandboxProviderStore,
     personalizationStore,
     personaStore,
+    modelPrivacyStore,
     modelProviderStore,
     spaceStore,
     repositoryStore,

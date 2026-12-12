@@ -42,6 +42,7 @@ import {
 import { UNNAMED_ASSISTANT } from '../runtime/chatAssistant';
 import { resolveDefaultChatModel } from '../runtime/defaultChatModel';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
+import { classifyModelFqn, memoryReadPlanForActor } from '../runtime/privacyPolicy';
 import {
   createTelegramRefusalThrottle,
   processTelegramUpdate,
@@ -206,13 +207,21 @@ async function startTelegramTurn<TTransaction>(params: {
       ? await deps.agentStore.getAgent({ tenant_id, id: session.record.agent.id })
       : undefined;
   // Memory wiring mirrors the chat route: without a client the turn retains nothing.
+  const memoryReadPlan = await memoryReadPlanForActor({
+    tenant_id,
+    persona: answeringPersona,
+    foregroundFqn:
+      answeringPersona?.model_name ??
+      (session.record.agent.type === 'inline' ? session.record.agent.spec.model.name : undefined),
+    modelProviderStore: deps.resolveModelProviderStore(c, agent),
+    modelPrivacyStore: deps.modelPrivacyStore,
+    memoryDir: configuration.MEMORY_MARKDOWN_DIR,
+  });
   const memoryClient = createMemoryClient({
     markdownDir: configuration.MEMORY_MARKDOWN_DIR,
     namespace: tenant_id,
-    vaultScope:
-      answeringPersona === undefined
-        ? undefined
-        : { personaName: answeringPersona.display_name, personaId: answeringPersona.id },
+    vaultScope: memoryReadPlan.vaultScope,
+    includeRaw: memoryReadPlan.includeRaw,
     embeddings: configuration.MEMORY_EMBEDDINGS_ENABLED
       ? {
           modelDir: configuration.MEMORY_EMBEDDINGS_MODEL_DIR,
@@ -237,6 +246,7 @@ async function startTelegramTurn<TTransaction>(params: {
       eventSubscriptions: deps.eventSubscriptions,
       agentStore: deps.agentStore,
       modelProviderStore: deps.resolveModelProviderStore(c, agent),
+      modelPrivacyStore: deps.modelPrivacyStore,
       mcpServerStore: deps.resolveMcpServerStore(c, agent),
       sandboxProviderStore: deps.resolveSandboxProviderStore(c),
       skillStore: deps.resolveSkillStore(c),
@@ -402,7 +412,25 @@ export function createTelegramChatControlsPort<TTransaction>(params: {
       }
       const session = await chat(connection);
       const spec = inlineSpec(session);
+      // One-way conversation privacy (PRIV-02), same rule as the app's model picker.
+      const classified = await classifyModelFqn({
+        tenant_id: connection.tenant_id,
+        fqn: name,
+        modelProviderStore: deps.resolveModelProviderStore(c),
+        modelPrivacyStore: deps.modelPrivacyStore,
+      });
+      if (session.record.privacy_established && classified?.classification !== 'private') {
+        throw new Error(
+          'This chat is private, so it cannot move to an external model. Choose a model you marked private, or start a new chat for an external model.',
+        );
+      }
       await saveSpec(session, { ...spec, model: { ...spec.model, name } });
+      if (classified?.classification === 'private' && !session.record.privacy_established) {
+        await deps.sessionStore.establishSessionPrivacy({
+          tenant_id: connection.tenant_id,
+          session_id: session.session_id,
+        });
+      }
       return modelLabel(name);
     },
     async personas(connection) {

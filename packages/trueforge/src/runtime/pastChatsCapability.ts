@@ -30,7 +30,7 @@ export const PAST_CHATS_SERVER_ID = 'past_chats';
 export const SEARCH_PAST_CHATS_TOOL_NAME = 'search_past_chats';
 
 const SEARCH_PAST_CHATS_DESCRIPTION =
-  "Search the signed-in person's own earlier chats for the words in the query, in the chats this assistant may remember (its own, the main assistant's, and those shared with it), and return up to 8 matches with each chat's title, date, a short snippet and its chat id. Use it when the person asks what was decided, said or planned in an earlier chat. The chat happening now is never included. Dates are optional: from_date and to_date narrow the search to messages sent in that range.";
+  "Search the signed-in person's own earlier chats for the words in the query, in the chats this assistant may remember (its own, the main assistant's when granted, and those shared with it), and return up to 8 matches with each chat's date, a short snippet and its chat id. Use it when the person asks what was decided, said or planned in an earlier chat. The chat happening now is never included. Dates are optional: from_date and to_date narrow the search to messages sent in that range.";
 
 /** What decides which earlier chats a turn may search. */
 export interface PastChatsReaders {
@@ -40,6 +40,14 @@ export interface PastChatsReaders {
   memoryDir: string;
   /** The persona answering the turn; absent for the main assistant. */
   scope: VaultScope | undefined;
+  /**
+   * PRIV-09 per-call recheck: the search switch is still on and the effective
+   * foreground recipient is still designated private. Absent, the mount-time
+   * decision stands (test seams only; production always supplies it).
+   */
+  authorizeSearch?: (() => Promise<boolean>) | undefined;
+  /** Re-reads the answering persona's current decisions (revocation between turns of one chat). */
+  refreshScope?: (() => Promise<VaultScope | undefined>) | undefined;
 }
 
 /** Present only while the person has the past-chat search switch on; absent leaves the tool out entirely. */
@@ -79,11 +87,18 @@ class PastChatsTool extends LocalToolMCP {
   private async search(input: SearchPastChatsInput): Promise<CallToolResponse> {
     const { sessionStore, personaStore, memoryDir, scope, authority } = this.options;
     try {
-      const personaIds = await searchablePersonaIds({
+      if (this.options.authorizeSearch !== undefined && !(await this.options.authorizeSearch())) {
+        return toolResultResponse({
+          text: 'Past-chat search is available only while the search switch is on and the answering model is marked private. Choose a model you marked private, or turn past-chat search on in Settings.',
+          isError: true,
+        });
+      }
+      const effectiveScope = this.options.refreshScope === undefined ? scope : await this.options.refreshScope();
+      const { persona_ids: personaIds, include_main_assistant: includeMainAssistant } = await searchablePersonaIds({
         memoryDir,
         tenantId: authority.tenantId,
         userRef: authority.userRef,
-        scope,
+        scope: effectiveScope,
         personaStore,
       });
       const hits = await searchPastChats({
@@ -92,6 +107,7 @@ class PastChatsTool extends LocalToolMCP {
         userRef: authority.userRef,
         currentSessionId: authority.currentSessionId,
         personaIds,
+        includeMainAssistant,
         input,
       });
       return toolResultResponse({ text: renderPastChatsText(hits) });

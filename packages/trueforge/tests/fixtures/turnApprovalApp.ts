@@ -17,6 +17,7 @@ import { STANDALONE_REQUEST_CONTEXT, type RequestContext } from '../../src/auth/
 import { McpCatalog } from '../../src/catalog/McpCatalog';
 import { McpServerWithAuthStore } from '../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../src/db/modelPrivacyStore';
 import { SqliteAgentStore } from '../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { createSqliteDb } from '../../src/db/sqlite/client';
 import { SqliteGlobalSettingsStore } from '../../src/db/sqlite/global-settings-store/SqliteGlobalSettingsStore';
@@ -271,6 +272,7 @@ export async function buildApp(
       turnDrains: new TurnDrainRegistry(),
       tokenStore,
       resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+      modelPrivacyStore: new ModelPrivacyStore(db),
       resolveMcpServerStore: () =>
         new McpServerWithAuthStore({ store: new SqliteMcpServerStore(db), tokenStore, clientName: 'test-client' }),
       resolveSkillStore: () => new SqliteSkillStore(db),

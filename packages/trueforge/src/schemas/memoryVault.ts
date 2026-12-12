@@ -13,6 +13,10 @@ export const MemoryVaultEntrySchema = z
     text: z.string(),
     timestamp: z.string(),
     persona: z.string().nullable(),
+    memory_kind: z
+      .enum(['raw', 'summary', 'unknown'])
+      .optional()
+      .describe('OD-5 kind: raw retained exchange, summary/derived fact, or unknown legacy text.'),
   })
   .openapi('MemoryVaultEntry');
 
@@ -78,6 +82,10 @@ export const MemoryVaultImportEntrySchema = z
   .object({
     text: z.string().trim().min(1).max(32768),
     timestamp: z.string().optional(),
+    memory_kind: z
+      .enum(['raw', 'summary', 'unknown'])
+      .optional()
+      .describe('Kind from the source vault export; absent is classified at import, unknown fails closed to raw.'),
   })
   .openapi('MemoryVaultImportEntry');
 
@@ -115,6 +123,11 @@ export const ImportMemoryVaultResponseSchema = z
 export const MemoryVaultSharingSchema = z
   .object({
     shares: z.record(z.string(), z.array(z.string())),
+    revision: z.number().int().min(0).optional().describe('Compare-and-commit revision; increases on every write.'),
+    grant_fingerprints: z
+      .record(z.string(), z.record(z.string(), z.string()))
+      .optional()
+      .describe('Destination fingerprints stamped per grantee and vault namespace at grant time.'),
   })
   .openapi('MemoryVaultSharing');
 
@@ -130,6 +143,19 @@ export const GetMemoryVaultSharingResponseSchema = z
 export const UpdateMemoryVaultSharingRequestSchema = z
   .object({
     shares: z.record(z.string(), z.array(z.string())),
+    expected_revision: z
+      .number()
+      .int()
+      .min(0)
+      .describe('Revision returned by GET sharing; the write lands only if it is still current.'),
+    confirmed: z
+      .boolean()
+      .optional()
+      .describe('True when the user confirmed the disclosure dialog for new external grants.'),
+    disclosure_revision: z
+      .string()
+      .optional()
+      .describe('Revision from the disclosure-examples endpoint for the exact added grants; required with confirmed.'),
   })
   .openapi('UpdateMemoryVaultSharingRequest');
 

@@ -21,7 +21,11 @@ export type CapabilityState = Record<string, JsonValue>;
 
 /** Screens untrusted text that reaches the model outside a tool result, such as text read from an uploaded file. */
 export interface UntrustedTextScreen {
-  screenText(input: { text: string; signal: AbortSignal | undefined }): Promise<ToolOutputScreenDecision>;
+  screenText(input: {
+    text: string;
+    signal: AbortSignal | undefined;
+    payloadKind?: 'tool-output' | 'staged-file' | undefined;
+  }): Promise<ToolOutputScreenDecision>;
 }
 
 export interface AgentCapability {

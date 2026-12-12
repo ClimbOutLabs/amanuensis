@@ -1057,6 +1057,8 @@ describe('MemoryProcessor recall screening', () => {
       sessionId: 's1',
       previousTurnId: null,
       screenClient,
+      // These tests exercise screening verdicts, so the per-item authorizer stands installed.
+      screenAuthorize: async () => true,
       // A clock the test controls, so no host speed can change how much budget the screen sees.
       now: input.now ?? (() => 1_000_000),
     });
@@ -1615,7 +1617,7 @@ describe('MemoryProcessor pages layer', () => {
     expect(event['layers']).toMatchObject({ pages: { loaded: 1, dropped_over_budget: 1 } });
   });
 
-  it("withholds a page the recall screen flags, and never the person's own turn", async () => {
+  it('never POSTs pages to the recall screen (DR-06: page origins are not verifiable per line)', async () => {
     const classify = jest.fn().mockImplementation(async ({ text }: { text: string }) => ({
       ok: true,
       flagged: text.includes('[page:'),
@@ -1649,13 +1651,10 @@ describe('MemoryProcessor pages layer', () => {
       },
       screenClient: makeScreenClient(classify),
     });
-    expect(event['injected_block']).not.toContain('[page:');
+    expect(event['injected_block']).toContain('[page:');
     expect(event['injected_block']).toContain('filed on 14 April');
-    expect(event['layers']).toMatchObject({ pages: { loaded: 0, withheld: 1 } });
-    expect(event['screen']).toMatchObject({
-      withheld: 1,
-      records: [expect.objectContaining({ id: 'page:#0', withheld: true })],
-    });
+    expect(event['layers']).toMatchObject({ pages: { loaded: 1, withheld: 0 } });
+    expect(classify).not.toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining('[page:') }));
   });
 
   it('puts a household contact’s style lines and the household line under one fixed heading after the pages', async () => {
@@ -1850,7 +1849,7 @@ describe('MemoryProcessor pages layer', () => {
     expect(event['injected_block']).not.toContain('Be brief');
   });
 
-  it('keeps the drafting lines of a page the recall screen withholds out of the block', async () => {
+  it('keeps the drafting lines of an unscreened page in the block (pages are never POSTed, DR-06)', async () => {
     const classify = jest.fn().mockImplementation(async ({ text }: { text: string }) => ({
       ok: true,
       flagged: text.includes('[page:'),
@@ -1881,7 +1880,7 @@ describe('MemoryProcessor pages layer', () => {
       },
       screenClient: makeScreenClient(classify),
     });
-    expect(String(event['injected_block'] ?? '')).not.toContain('Be brief');
+    expect(String(event['injected_block'] ?? '')).toContain('Be brief');
   });
 
   it('warns once, without failing the turn, when page files were skipped for their name', async () => {

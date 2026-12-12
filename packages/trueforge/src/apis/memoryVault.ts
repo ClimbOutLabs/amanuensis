@@ -8,10 +8,14 @@
  */
 import { OpenAPIHono, type RouteHandler } from '@hono/zod-openapi';
 import { execFileRunner } from '@truefoundry/trueforge-core/core';
+import type { Context } from 'hono';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'winston';
 import type { ResolveRequestContext } from '../auth/identity';
 import configuration from '../config';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
+import type { IModelProviderStore } from '../db/modelProviderStore';
+import type { IPersonaStore } from '../db/personaStore';
 import {
   deleteMemoryVaultEntryRoute,
   deleteMemoryVaultSummaryStatusRoute,
@@ -27,6 +31,8 @@ import {
 import { localDay } from '../runtime/memory/localDay';
 import { MarkdownMemoryClient } from '../runtime/memory/markdownMemoryClient';
 import {
+  classifyEntryKind,
+  MEMORY_KIND_METADATA_KEY,
   readVaultSharing,
   sanitizeNamespace,
   vaultFilesystemNamespace,
@@ -38,11 +44,20 @@ import {
 import type { RetainItem, MemoryVaultEntry as VaultEntry } from '../runtime/memory/memoryClient';
 import { IMPORTED_ORIGIN, MEMORY_ORIGIN_METADATA_KEY } from '../runtime/memory/memoryOrigin';
 import { createVaultClient } from '../runtime/memory/vaultClient';
+import {
+  classifyModelFqn,
+  trimDisclosureExample,
+  vaultGrantDisclosureRevision,
+  withDisclosureWriteLock,
+} from '../runtime/privacyPolicy';
 import type { MemoryVaultEntry, MemoryVaultSummaryFailureCause } from '../schemas/memoryVault';
 
 export interface MemoryVaultRouterDeps {
   resolveRequestContext: ResolveRequestContext;
   logger: Logger;
+  personaStore: IPersonaStore;
+  modelPrivacyStore: IModelPrivacyStore;
+  resolveModelProviderStore: (c: Context) => IModelProviderStore;
 }
 
 /** Upper bound for one vault request's storage work. */
@@ -53,12 +68,12 @@ const MAX_SHARING_NAMESPACES = 100;
 
 /** The wire shape of an entry: the internal id it was filed under stays on the server. */
 function wireEntry({ id, text, timestamp, persona }: VaultEntry): MemoryVaultEntry {
-  return { id, text, timestamp, persona };
+  return { id, text, timestamp, persona, memory_kind: classifyEntryKind(text) };
 }
 
 /** An exported entry carries its internal id as the closing line, the same shape the daily logs hold. */
 function exportedEntry({ id, text, timestamp, persona, context }: VaultEntry): MemoryVaultEntry {
-  return { id, text: withHiddenContext({ text, context }), timestamp, persona };
+  return { id, text: withHiddenContext({ text, context }), timestamp, persona, memory_kind: classifyEntryKind(text) };
 }
 
 /** Wire label for a vault namespace query value: blank reads as the shared vault. */
@@ -230,11 +245,18 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
         }
       }
       // An imported note is never taken as the person's own words, whatever the file says about itself.
+      // Kind survives the round trip when the export carries it; unproven text fails closed to raw (OD-5).
+      const kind =
+        entry.memory_kind === 'raw' || entry.memory_kind === 'summary'
+          ? entry.memory_kind
+          : classifyEntryKind(entry.text) === 'summary'
+            ? 'summary'
+            : 'raw';
       return {
         content: withoutSourceLines(entry.text),
         timestamp,
         document_id: randomUUID(),
-        metadata: { [MEMORY_ORIGIN_METADATA_KEY]: IMPORTED_ORIGIN },
+        metadata: { [MEMORY_ORIGIN_METADATA_KEY]: IMPORTED_ORIGIN, [MEMORY_KIND_METADATA_KEY]: kind },
       };
     });
     const outcome = await importClient.retain({
@@ -254,7 +276,16 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
       baseDir: configuration.MEMORY_MARKDOWN_DIR,
       tenantNamespace: sanitizeNamespace(requestContext.tenant_id),
     });
-    return c.json({ data: { shares: sharing.shares } }, 200);
+    return c.json(
+      {
+        data: {
+          shares: sharing.shares,
+          revision: sharing.revision ?? 0,
+          grant_fingerprints: sharing.grant_fingerprints ?? {},
+        },
+      },
+      200,
+    );
   };
 
   const putSharingHandler: RouteHandler<typeof putMemoryVaultSharingRoute> = async c => {
@@ -264,13 +295,116 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
     if ('error' in normalized) {
       return c.json({ error: { message: normalized.error } }, 400);
     }
-    const sharing: VaultSharing = { version: 1, shares: normalized.shares };
-    await writeVaultSharing({
-      baseDir: configuration.MEMORY_MARKDOWN_DIR,
-      tenantNamespace: sanitizeNamespace(requestContext.tenant_id),
-      sharing,
+    const tenantNamespace = sanitizeNamespace(requestContext.tenant_id);
+    return await withDisclosureWriteLock(async () => {
+      const current = await readVaultSharing({ baseDir: configuration.MEMORY_MARKDOWN_DIR, tenantNamespace });
+      if (body.expected_revision !== (current.revision ?? 0)) {
+        return c.json(
+          {
+            error: {
+              message:
+                'These sharing settings changed since they were shown. Refresh the sharing settings, review the choices again, then save.',
+              type: 'conflict',
+            },
+          },
+          409,
+        );
+      }
+      const personas = await deps.personaStore.listPersonas({
+        tenant_id: requestContext.tenant_id,
+        created_by: requestContext.subject.id,
+      });
+      const byKey = new Map<string, (typeof personas)[number]>();
+      for (const persona of personas) {
+        byKey.set(persona.id, persona);
+        byKey.set(persona.display_name, persona);
+      }
+      const modelProviderStore = deps.resolveModelProviderStore(c);
+      const added: {
+        key: string;
+        namespace: string;
+        persona: (typeof personas)[number];
+        classFingerprint: string | null;
+        external: boolean;
+      }[] = [];
+      for (const [key, namespaces] of Object.entries(normalized.shares)) {
+        const persona = byKey.get(key);
+        if (persona === undefined) {
+          continue;
+        }
+        for (const namespace of namespaces) {
+          if (!(current.shares[key] ?? []).includes(namespace)) {
+            const classified = await classifyModelFqn({
+              tenant_id: requestContext.tenant_id,
+              fqn: persona.model_name,
+              modelProviderStore,
+              modelPrivacyStore: deps.modelPrivacyStore,
+            });
+            added.push({
+              key,
+              namespace,
+              persona,
+              classFingerprint: classified?.class_fingerprint ?? null,
+              external: classified?.classification !== 'private',
+            });
+          }
+        }
+      }
+      if (added.some(entry => entry.external)) {
+        const client = createVaultClient({ logger: deps.logger, tenantId: requestContext.tenant_id });
+        const withExamples = await Promise.all(
+          added.map(async entry => {
+            const outcome = await client.listEntries({ namespace: entry.namespace, timeoutMs: VAULT_TIMEOUT_MS });
+            return {
+              persona_id: entry.persona.id,
+              namespace: entry.namespace,
+              class_fingerprint: entry.classFingerprint,
+              examples: outcome.ok ? outcome.entries.slice(0, 3).map(item => trimDisclosureExample(item.text)) : [],
+            };
+          }),
+        );
+        if (body.confirmed !== true || body.disclosure_revision !== vaultGrantDisclosureRevision(withExamples)) {
+          const names = [...new Set(added.filter(entry => entry.external).map(entry => entry.persona.display_name))];
+          return c.json(
+            {
+              error: {
+                message: `New sharing for ${names.join(', ')} first needs the disclosure review. Open the sharing settings, review the examples, confirm, then save again.`,
+                type: 'conflict',
+              },
+            },
+            409,
+          );
+        }
+      }
+      const stamps: Record<string, Record<string, string>> = structuredClone(current.grant_fingerprints ?? {});
+      for (const entry of added) {
+        if (entry.classFingerprint !== null) {
+          stamps[entry.persona.id] = { ...(stamps[entry.persona.id] ?? {}), [entry.namespace]: entry.classFingerprint };
+        }
+      }
+      const cleanedStamps: Record<string, Record<string, string>> = {};
+      for (const [key, stampsForKey] of Object.entries(stamps)) {
+        const kept = normalized.shares[key] ?? [];
+        const keptStamps = Object.fromEntries(
+          Object.entries(stampsForKey).filter(([namespace]) => kept.includes(namespace)),
+        );
+        if (Object.keys(keptStamps).length > 0) {
+          cleanedStamps[key] = keptStamps;
+        }
+      }
+      const sharing: VaultSharing = {
+        version: 2,
+        revision: (current.revision ?? 0) + 1,
+        shares: normalized.shares,
+        grant_fingerprints: cleanedStamps,
+      };
+      await writeVaultSharing({
+        baseDir: configuration.MEMORY_MARKDOWN_DIR,
+        tenantNamespace,
+        sharing,
+      });
+      return c.json({ data: { shares: sharing.shares, revision: sharing.revision, grant_fingerprints: stamps } }, 200);
     });
-    return c.json({ data: { shares: sharing.shares } }, 200);
   };
 
   const summaryStatusHandler: RouteHandler<typeof getMemoryVaultSummaryStatusRoute> = async c => {

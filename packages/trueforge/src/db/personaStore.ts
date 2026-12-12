@@ -1,4 +1,10 @@
-import type { Persona, PersonaActivation, PersonaActivationSource, PersonaContent } from '../personas/persona';
+import type {
+  Persona,
+  PersonaActivation,
+  PersonaActivationSource,
+  PersonaContent,
+  PersonaContextAuthorization,
+} from '../personas/persona';
 
 export interface ListPersonasInput {
   tenant_id: string;
@@ -22,6 +28,32 @@ export interface UpdatePersonaInput extends GetPersonaInput, PersonaContent {
 }
 
 export type DeletePersonaInput = GetPersonaInput;
+
+export interface UpdatePersonaContextAuthorizationInput extends GetPersonaInput {
+  updated_by: string;
+  authorization: PersonaContextAuthorization;
+  /** CAS guard: the write lands only when the row is still at this revision. */
+  expected_authorization_revision: number;
+}
+
+/** The persona's context decisions changed between the disclosure shown and this write; nothing was written. */
+export class PersonaAuthorizationRevisionConflictError extends Error {
+  readonly persona_id: string;
+  readonly expected_authorization_revision: number;
+
+  constructor(
+    { persona_id, expected_authorization_revision }: { persona_id: string; expected_authorization_revision: number },
+    options?: ErrorOptions,
+  ) {
+    super(
+      `Persona context choices changed since they were shown (persona ${persona_id}). Review the context access card again, then save.`,
+      options,
+    );
+    this.name = 'PersonaAuthorizationRevisionConflictError';
+    this.persona_id = persona_id;
+    this.expected_authorization_revision = expected_authorization_revision;
+  }
+}
 
 export interface GetSessionPersonaInput {
   tenant_id: string;
@@ -84,6 +116,15 @@ export interface IPersonaStore<TTransaction = never> {
   createPersona(input: CreatePersonaInput, transaction?: TTransaction): Promise<Persona>;
   /** Returns undefined when the persona does not exist for this owner. */
   updatePersona(input: UpdatePersonaInput, transaction?: TTransaction): Promise<Persona | undefined>;
+  /**
+   * Replaces the CTX-02 decisions under a revision CAS. Returns undefined when
+   * the persona does not exist; throws PersonaAuthorizationRevisionConflictError
+   * when the row moved past `expected_authorization_revision`.
+   */
+  updatePersonaContextAuthorization(
+    input: UpdatePersonaContextAuthorizationInput,
+    transaction?: TTransaction,
+  ): Promise<Persona | undefined>;
   deletePersona(input: DeletePersonaInput, transaction?: TTransaction): Promise<void>;
   /** Newest activation for the session, or undefined when the chat never left the default assistant. */
   getSessionPersona(input: GetSessionPersonaInput, transaction?: TTransaction): Promise<PersonaActivation | undefined>;

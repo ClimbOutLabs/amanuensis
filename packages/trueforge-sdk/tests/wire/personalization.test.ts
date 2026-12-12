@@ -296,7 +296,7 @@ describe("PersonalizationClient", () => {
                 voice_guidance: null,
             },
         };
-        const rawResponseBody = { error: { message: "message" } };
+        const rawResponseBody = { key: "value" };
 
         server
             .mockEndpoint()

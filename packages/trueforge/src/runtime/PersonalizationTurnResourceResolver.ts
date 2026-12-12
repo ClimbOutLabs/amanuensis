@@ -12,15 +12,22 @@ import {
 import { personalizationContextCapability } from './personalizationContext';
 
 export function personalizationCapabilitiesForTurn(input: {
-  context: PersonalizationContext | undefined;
+  context: PersonalizationContext | (() => PersonalizationContext | undefined) | undefined;
   isSubAgent: boolean;
   webSearch: WebSearchTurnState;
+  refreshContext?: (() => Promise<void>) | undefined;
 }): AgentCapability[] {
-  const { context, webSearch } = input;
-  if (!context || input.isSubAgent) {
+  const resolved = typeof input.context === 'function' ? input.context() : input.context;
+  if (input.isSubAgent || (resolved === undefined && input.refreshContext === undefined)) {
     return [];
   }
-  return [personalizationContextCapability({ context, webSearch })];
+  return [
+    personalizationContextCapability({
+      context: input.context ?? (() => resolved),
+      webSearch: input.webSearch,
+      refreshContext: input.refreshContext,
+    }),
+  ];
 }
 
 /**
@@ -34,17 +41,24 @@ export function personalizationCapabilitiesForTurn(input: {
 export class PersonalizationTurnResourceResolver extends TurnResourceResolver<TurnCustom> {
   readonly #profile: PersonalizationProfile | undefined;
   readonly #speaker: PersonalizationSpeaker;
-  #context: PersonalizationContext | undefined;
-  #contextRendered = false;
+  #includeLearnedProfile: boolean;
+  readonly #refreshLearnedProfile: (() => Promise<boolean>) | undefined;
+  readonly #contextByFlag = new Map<boolean, PersonalizationContext | undefined>();
 
   constructor(
     deps: ConstructorParameters<typeof TurnResourceResolver<TurnCustom>>[0],
     profile: PersonalizationProfile | undefined,
-    options: { speaker: PersonalizationSpeaker },
+    options: {
+      speaker: PersonalizationSpeaker;
+      includeLearnedProfile?: boolean | undefined;
+      refreshLearnedProfile?: (() => Promise<boolean>) | undefined;
+    },
   ) {
     super(deps);
     this.#profile = profile;
     this.#speaker = options.speaker;
+    this.#includeLearnedProfile = options.includeLearnedProfile ?? true;
+    this.#refreshLearnedProfile = options.refreshLearnedProfile;
   }
 
   /**
@@ -53,14 +67,23 @@ export class PersonalizationTurnResourceResolver extends TurnResourceResolver<Tu
    * (root plus any delegated turns) render it at most once.
    */
   protected personalizationContext(): PersonalizationContext | undefined {
-    if (!this.#contextRendered) {
-      this.#contextRendered = true;
-      this.#context =
+    const flag = this.#includeLearnedProfile;
+    if (!this.#contextByFlag.has(flag)) {
+      this.#contextByFlag.set(
+        flag,
         this.#profile === undefined
           ? undefined
-          : buildPersonalizationContext(this.#profile, { speaker: this.#speaker });
+          : buildPersonalizationContext(this.#profile, { speaker: this.#speaker, includeLearnedProfile: flag }),
+      );
     }
-    return this.#context;
+    return this.#contextByFlag.get(flag);
+  }
+
+  /** DR-03: re-reads LP visibility for the next iteration's assembled body. */
+  async refreshLearnedProfileVisibility(): Promise<void> {
+    if (this.#refreshLearnedProfile !== undefined) {
+      this.#includeLearnedProfile = await this.#refreshLearnedProfile();
+    }
   }
 
   override async resolveAgentDefinition(input: Parameters<TurnResourceResolver['resolveAgentDefinition']>[0]) {
@@ -72,11 +95,19 @@ export class PersonalizationTurnResourceResolver extends TurnResourceResolver<Tu
     }
     // Every root thread gets its identity, even with no profile yet; the names come from the profile.
     // Sub-agent threads are handled above, so the render here always serves the root thread.
-    const personalizationCapabilities = personalizationCapabilitiesForTurn({
-      context: this.personalizationContext(),
-      isSubAgent: false,
-      webSearch: this.webSearchTurn,
-    });
+    const personalizationCapabilities =
+      this.#refreshLearnedProfile === undefined
+        ? personalizationCapabilitiesForTurn({
+            context: this.personalizationContext(),
+            isSubAgent: false,
+            webSearch: this.webSearchTurn,
+          })
+        : personalizationCapabilitiesForTurn({
+            context: () => this.personalizationContext(),
+            isSubAgent: false,
+            webSearch: this.webSearchTurn,
+            refreshContext: () => this.refreshLearnedProfileVisibility(),
+          });
     return {
       ...resolved,
       definition: { ...resolved.definition, identity: rootIdentityNames(this.#profile) },

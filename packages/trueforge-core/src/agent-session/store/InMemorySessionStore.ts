@@ -35,6 +35,7 @@ import type {
   CreateTurnInput,
   DeleteSessionFolderInput,
   DeleteSessionInput,
+  EstablishSessionPrivacyInput,
   ExpiredPrivateSession,
   FindChatsBySandboxIdsInput,
   FreezeAndGetTurnInput,
@@ -317,6 +318,7 @@ export class InMemorySessionStore<
       source: input.source !== null ? deepCopy(input.source) : null,
       is_incognito: input.is_incognito,
       private_expires_at: input.private_expires_at === null ? null : new Date(input.private_expires_at),
+      privacy_established: input.privacy_established,
       created_at: now,
       updated_at: now,
       last_activity_timestamp_ms: Date.now(),
@@ -354,6 +356,15 @@ export class InMemorySessionStore<
     stored.record.updated_at = new Date(input.updated_at);
     stored.record.last_activity_timestamp_ms = input.last_activity_timestamp_ms;
     stored.record.metrics = deepCopy(input.metrics);
+  }
+
+  async establishSessionPrivacy(input: EstablishSessionPrivacyInput): Promise<SessionRecord<TSessionCustom>> {
+    const stored = this.sessions.get(sessionKey(input.session_id));
+    if (stored?.record.tenant_id !== input.tenant_id) {
+      throw new SessionNotFoundError(input.session_id);
+    }
+    stored.record.privacy_established = true;
+    return deepCopy(stored.record);
   }
 
   async setPrivateExpiry(input: SetPrivateExpiryInput): Promise<void> {
@@ -454,6 +465,14 @@ export class InMemorySessionStore<
         continue;
       }
       for (const [turnId, turn] of byTurn) {
+        if (
+          personaIds !== undefined &&
+          input.personas.kind === 'only' &&
+          !input.personas.include_main_assistant &&
+          turn.persona_id === null
+        ) {
+          continue;
+        }
         if (turn.persona_id !== null && personaIds !== undefined && !personaIds.has(turn.persona_id)) {
           continue;
         }

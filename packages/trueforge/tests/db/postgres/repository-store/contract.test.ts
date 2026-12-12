@@ -42,6 +42,7 @@ describePg('PostgresRepositoryStore', () => {
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
           agent_id: null,
           agent_name: null,
           agent_spec: sql`'{"model":{"name":"local/test"},"instructions":"test"}'::jsonb`,

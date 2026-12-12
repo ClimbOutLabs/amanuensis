@@ -178,6 +178,7 @@ export function runStoreContractSuite<
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
   }
 
@@ -330,6 +331,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const session = mustGet(await store.getSession({ tenant_id: tenant, session_id: 'created-by-session' }));
       expect(session.created_by_subject).toEqual({
@@ -403,6 +405,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await seedSession(store);
 
@@ -441,6 +444,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       await expect(
@@ -568,6 +572,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       expect(mustGet(await store.getSession({ tenant_id: tenant, session_id: sessionId })).metadata).toEqual(metadata);
@@ -586,6 +591,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       await store.updateSession({
@@ -633,6 +639,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.updateSession({
         tenant_id: tenant,
@@ -678,6 +685,7 @@ export function runStoreContractSuite<
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         }),
       ).rejects.toBeInstanceOf(SessionStoreConflictError);
     });
@@ -702,6 +710,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const byId = await store.getSession({ tenant_id: tenant, session_id: sessionId });
       expect(mustGet(byId).external_id).toBe('run-1');
@@ -724,6 +733,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       // Specifically the external-id arm, not just any conflict: get-or-create
       // treats this rejection as its normal repeat-call path.
@@ -739,6 +749,7 @@ export function runStoreContractSuite<
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         }),
       ).rejects.toBeInstanceOf(SessionExternalIdConflictError);
 
@@ -753,6 +764,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -765,6 +777,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -777,6 +790,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
     });
 
@@ -793,6 +807,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const first = await store.getSessionByExternalId({ tenant_id: tenant, external_id: 'run-1' });
       await new Promise(r => setTimeout(r, 5));
@@ -819,6 +834,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: input.private_expires_at !== null,
         private_expires_at: input.private_expires_at,
+        privacy_established: false,
       });
     }
 
@@ -866,10 +882,22 @@ export function runStoreContractSuite<
         source: null,
       };
       await expect(
-        store.createSession({ ...base, session_id: 'a', is_incognito: true, private_expires_at: null }),
+        store.createSession({
+          ...base,
+          session_id: 'a',
+          is_incognito: true,
+          private_expires_at: null,
+          privacy_established: false,
+        }),
       ).rejects.toBeInstanceOf(SessionStoreInvariantError);
       await expect(
-        store.createSession({ ...base, session_id: 'b', is_incognito: false, private_expires_at: new Date() }),
+        store.createSession({
+          ...base,
+          session_id: 'b',
+          is_incognito: false,
+          private_expires_at: new Date(),
+          privacy_established: false,
+        }),
       ).rejects.toBeInstanceOf(SessionStoreInvariantError);
     });
 
@@ -905,6 +933,23 @@ export function runStoreContractSuite<
       ).rejects.toBeInstanceOf(SessionStoreNotFoundError);
       const normal = mustGet(await store.getSession({ tenant_id: tenant, session_id: 'normal-1' }));
       expect(normal.private_expires_at).toBeNull();
+    });
+
+    it('establishes conversation privacy one-way and idempotently, without counting as activity', async () => {
+      const store = createStore();
+      await seedChat(store, { session_id: 'normal-1', private_expires_at: null });
+      const before = mustGet(await store.getSession({ tenant_id: tenant, session_id: 'normal-1' }));
+      expect(before.privacy_established).toBe(false);
+      const established = await store.establishSessionPrivacy({ tenant_id: tenant, session_id: 'normal-1' });
+      expect(established.privacy_established).toBe(true);
+      const again = await store.establishSessionPrivacy({ tenant_id: tenant, session_id: 'normal-1' });
+      expect(again.privacy_established).toBe(true);
+      const after = mustGet(await store.getSession({ tenant_id: tenant, session_id: 'normal-1' }));
+      expect(after.privacy_established).toBe(true);
+      expect(after.last_activity_timestamp_ms).toBe(before.last_activity_timestamp_ms);
+      await expect(
+        store.establishSessionPrivacy({ tenant_id: tenant, session_id: missingSessionId }),
+      ).rejects.toBeInstanceOf(SessionStoreNotFoundError);
     });
 
     it('lists only private chats past their expiry, soonest first, across tenants, up to the limit', async () => {
@@ -947,6 +992,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: privateChat,
         private_expires_at: privateChat ? new Date(Date.now() + 3_600_000) : null,
+        privacy_established: false,
       });
       let previous: string | null = null;
       for (const [index, sandboxId] of input.turns.entries()) {
@@ -1025,6 +1071,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       await store.createTurn(
@@ -1223,6 +1270,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createTurn(makeCreateTurnInput({ sessionId: nested, turnId: 'turn-1' }));
       const nestedKeys = { session_id: nested, turn_id: 'turn-1' };
@@ -1443,6 +1491,7 @@ export function runStoreContractSuite<
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         });
         await new Promise(r => setTimeout(r, 2));
       }
@@ -1462,6 +1511,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const desc = await store.listSessions({
@@ -1668,6 +1718,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1680,6 +1731,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1692,6 +1744,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1704,6 +1757,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const listArgs = {
@@ -1748,6 +1802,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1760,6 +1815,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1772,6 +1828,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1784,6 +1841,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const aliceOnly = await store.listSessions({
@@ -1890,6 +1948,7 @@ export function runStoreContractSuite<
         source: scheduleSource,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1902,6 +1961,7 @@ export function runStoreContractSuite<
         source: { type: 'schedule', id: 'sched-2', run_id: 'run-2' },
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createSession({
         tenant_id: tenant,
@@ -1914,6 +1974,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const byId = mustGet(await store.getSession({ tenant_id: tenant, session_id: 'from-schedule' }));
@@ -2001,6 +2062,7 @@ export function runStoreContractSuite<
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         });
         await new Promise(r => setTimeout(r, 2));
         await store.setSessionFolder({
@@ -2025,6 +2087,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       const base = {
@@ -2087,6 +2150,7 @@ export function runStoreContractSuite<
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         });
         await new Promise(r => setTimeout(r, 2));
         if (folderId !== null) {
@@ -4506,6 +4570,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const sessionOf = (turnId: string): string => (turnId.endsWith('replica-a') ? sessionId : otherSessionId);
       for (const turnId of ['turn-a.replica-a', 'turn-b.replica-b']) {
@@ -4761,6 +4826,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
 
       await store.recordApprovalDismissal({
@@ -4797,7 +4863,7 @@ export function runStoreContractSuite<
         tenant_id: tenant,
         query: 'ferry',
         created_by_subject_id: createdBy,
-        personas: { kind: 'only', persona_ids: [] },
+        personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
         exclude_session_id: null,
         from: null,
         to: null,
@@ -4818,6 +4884,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
     }
 
@@ -5094,12 +5161,18 @@ export function runStoreContractSuite<
       const sharedOnly = await store.searchChatHistory(searchInput({ query: 'ferry note home' }));
       expect(sharedOnly).toEqual([]);
       const asHome = await store.searchChatHistory(
-        searchInput({ query: 'home ferry', personas: { kind: 'only', persona_ids: ['home'] } }),
+        searchInput({
+          query: 'home ferry',
+          personas: { kind: 'only', persona_ids: ['home'], include_main_assistant: true },
+        }),
       );
       expect(asHome.map(hit => hit.snippet)).toEqual(['Home ferry note']);
       await expect(
         store.searchChatHistory(
-          searchInput({ query: 'work ferry', personas: { kind: 'only', persona_ids: ['home'] } }),
+          searchInput({
+            query: 'work ferry',
+            personas: { kind: 'only', persona_ids: ['home'], include_main_assistant: true },
+          }),
         ),
       ).resolves.toEqual([]);
       const mainOnly = await store.searchChatHistory(searchInput({ query: 'ferry' }));
@@ -5752,6 +5825,7 @@ export function runStoreContractSuite<
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await store.createTurn(makeCreateTurnInput({ sessionId: otherSessionId, turnId: 'other-1' }));
       await store.appendToEvents({

@@ -32,6 +32,7 @@ import type {
   CreateTurnInput,
   DeleteSessionFolderInput,
   DeleteSessionInput,
+  EstablishSessionPrivacyInput,
   ExpiredPrivateSession,
   FindChatsBySandboxIdsInput,
   FreezeAndGetTurnInput,
@@ -129,6 +130,7 @@ import {
 import {
   createSession as createSessionQuery,
   deleteSession as deleteSessionQuery,
+  establishSessionPrivacy as establishSessionPrivacyQuery,
   findChatsBySandboxIds as findChatsBySandboxIdsQuery,
   getOwnedIds as getOwnedIdsQuery,
   getSessionByExternalId as getSessionByExternalIdQuery,
@@ -215,6 +217,10 @@ export class PostgresSessionStore implements ISessionStore<SessionCustom, TurnCu
 
   setPrivateExpiry(input: SetPrivateExpiryInput): Promise<void> {
     return setPrivateExpiryQuery(this.db, input);
+  }
+
+  establishSessionPrivacy(input: EstablishSessionPrivacyInput): Promise<SessionRecord<SessionCustom>> {
+    return establishSessionPrivacyQuery(this.db, input);
   }
 
   listExpiredPrivateSessions(input: ListExpiredPrivateSessionsInput): Promise<ExpiredPrivateSession[]> {
@@ -571,6 +577,7 @@ export class PostgresSessionStore implements ISessionStore<SessionCustom, TurnCu
           external_id: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: session.privacy_established ?? false,
           metrics: json({ total_duration_ms: 0, total_turns: turns.length }),
           last_activity_timestamp_ms: session.last_activity_timestamp_ms,
           created_at: new Date(session.created_at),

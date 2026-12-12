@@ -692,6 +692,10 @@
             "description": "Fully qualified name `provider_name/model_name`, e.g. \"openai/gpt-5-6-sol\". Unique within a tenant.",
             "type": "string"
           },
+          "privacy_designated_private": {
+            "description": "True only when the user has designated this model private for its current destination. Absent means false.",
+            "type": "boolean"
+          },
           "properties": {
             "$ref": "#/components/schemas/ModelProperties"
           },
@@ -4118,6 +4122,17 @@
         ],
         "type": "object"
       },
+      "GetModelPrivacyResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ModelPrivacyDesignation"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "GetModelProviderCatalogResponse": {
         "properties": {
           "data": {
@@ -4180,6 +4195,17 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/PersonaContext"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "GetPersonaDisclosureExamplesResponse": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PersonaDisclosureExamples"
           }
         },
         "required": [
@@ -5808,6 +5834,10 @@
               "string",
               "null"
             ]
+          },
+          "privacy_established": {
+            "description": "Conversation privacy recorded by the source system; absent means not established.",
+            "type": "boolean"
           },
           "session_id": {
             "minLength": 1,
@@ -8557,6 +8587,15 @@
           "id": {
             "type": "string"
           },
+          "memory_kind": {
+            "description": "OD-5 kind: raw retained exchange, summary/derived fact, or unknown legacy text.",
+            "enum": [
+              "raw",
+              "summary",
+              "unknown"
+            ],
+            "type": "string"
+          },
           "persona": {
             "type": [
               "string",
@@ -8602,6 +8641,15 @@
       },
       "MemoryVaultImportEntry": {
         "properties": {
+          "memory_kind": {
+            "description": "Kind from the source vault export; absent is classified at import, unknown fails closed to raw.",
+            "enum": [
+              "raw",
+              "summary",
+              "unknown"
+            ],
+            "type": "string"
+          },
           "text": {
             "maxLength": 32768,
             "minLength": 1,
@@ -8731,6 +8779,21 @@
       },
       "MemoryVaultSharing": {
         "properties": {
+          "grant_fingerprints": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "description": "Destination fingerprints stamped per grantee and vault namespace at grant time.",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Compare-and-commit revision; increases on every write.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "shares": {
             "additionalProperties": {
               "items": {
@@ -9072,6 +9135,36 @@
             "type": "number"
           }
         },
+        "type": "object"
+      },
+      "ModelPrivacyDesignation": {
+        "additionalProperties": false,
+        "properties": {
+          "destination_fingerprint": {
+            "description": "Fingerprint of the destination this designation was confirmed for.",
+            "type": "string"
+          },
+          "model_id": {
+            "description": "Upstream model identifier within the provider.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "privacy_designated_private": {
+            "description": "True when the user has designated this model private for its current destination.",
+            "type": "boolean"
+          },
+          "provider_name": {
+            "description": "Configured provider name; first segment of the model FQN.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_name",
+          "model_id",
+          "privacy_designated_private",
+          "destination_fingerprint"
+        ],
         "type": "object"
       },
       "ModelProperties": {
@@ -9672,6 +9765,11 @@
             "maxItems": 8,
             "type": "array"
           },
+          "authorization_revision": {
+            "description": "Revision for context-authorization compare-and-commit writes.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "calendar_accounts": {
             "description": "Calendar accounts this persona may use, by email address. Omitted means every connected account.",
             "items": {
@@ -9681,6 +9779,9 @@
             },
             "maxItems": 16,
             "type": "array"
+          },
+          "context_authorization": {
+            "$ref": "#/components/schemas/PersonaContextAuthorization"
           },
           "created_at": {
             "format": "date-time",
@@ -9742,7 +9843,9 @@
           "created_by",
           "created_at",
           "updated_at",
-          "updated_by"
+          "updated_by",
+          "context_authorization",
+          "authorization_revision"
         ],
         "type": "object"
       },
@@ -9908,6 +10011,124 @@
           "persona_name",
           "model_name",
           "injected_context"
+        ],
+        "type": "object"
+      },
+      "PersonaContextAuthorization": {
+        "additionalProperties": false,
+        "properties": {
+          "general_memory": {
+            "$ref": "#/components/schemas/PersonaContextSourceDecision"
+          },
+          "learned_profile": {
+            "$ref": "#/components/schemas/PersonaContextSourceDecision"
+          }
+        },
+        "required": [
+          "general_memory",
+          "learned_profile"
+        ],
+        "type": "object"
+      },
+      "PersonaContextDecisionStatus": {
+        "description": "One persona context-access decision (CTX-02).",
+        "enum": [
+          "unconfigured",
+          "denied",
+          "granted"
+        ],
+        "type": "string"
+      },
+      "PersonaContextSourceDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "destination_fingerprint": {
+            "description": "Destination fingerprint a grant was confirmed for; null until granted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PersonaContextDecisionStatus"
+          }
+        },
+        "required": [
+          "status",
+          "destination_fingerprint"
+        ],
+        "type": "object"
+      },
+      "PersonaDisclosureExamples": {
+        "additionalProperties": false,
+        "properties": {
+          "disclosure_revision": {
+            "description": "Binds this exact examples set, model, and decisions; grant writes must present it.",
+            "type": "string"
+          },
+          "general_memory": {
+            "description": "Recent actual General Memory entries.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "learned_profile": {
+            "description": "Recent actual Learned Profile lines.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "own_memories": {
+            "description": "Recent actual entries from the persona’s own vault.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "shared_vaults": {
+            "description": "Recent actual entries per granted shared vault.",
+            "items": {
+              "$ref": "#/components/schemas/PersonaDisclosureVaultExamples"
+            },
+            "type": "array"
+          },
+          "vault_grant_revision": {
+            "description": "When vault_namespace was supplied, binds that exact proposed grant; sharing writes must present it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "general_memory",
+          "learned_profile",
+          "own_memories",
+          "shared_vaults",
+          "disclosure_revision"
+        ],
+        "type": "object"
+      },
+      "PersonaDisclosureVaultExamples": {
+        "additionalProperties": false,
+        "properties": {
+          "examples": {
+            "description": "Recent actual entry texts from this vault.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "namespace": {
+            "description": "Wire vault namespace, for example `persona:Name` or a topic vault name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace",
+          "examples"
         ],
         "type": "object"
       },
@@ -10331,6 +10552,83 @@
         ],
         "default": "auto",
         "description": "Defaults to 'auto' (chain to session last turn). Use 'none' for a new root turn."
+      },
+      "PrivacySafeguardPersona": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "general_memory": {
+            "enum": [
+              "unconfigured",
+              "denied",
+              "granted"
+            ],
+            "type": "string"
+          },
+          "learned_profile": {
+            "enum": [
+              "unconfigured",
+              "denied",
+              "granted"
+            ],
+            "type": "string"
+          },
+          "persona_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "shared_vaults": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "persona_id",
+          "display_name",
+          "general_memory",
+          "learned_profile",
+          "shared_vaults"
+        ],
+        "type": "object"
+      },
+      "PrivacySafeguardResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "affected_personas": {
+                "items": {
+                  "$ref": "#/components/schemas/PrivacySafeguardPersona"
+                },
+                "type": "array"
+              },
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "safeguard_revision": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "code"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
       },
       "ProcessTelegramUpdateRequest": {
         "properties": {
@@ -10890,6 +11188,13 @@
           },
           "link": {
             "$ref": "#/components/schemas/DeliveryLink"
+          },
+          "persona_id": {
+            "description": "Persona the originating schedule runs as, when it is persona-bound.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
             "description": "Why this reached the person, in plain words.",
@@ -12475,6 +12780,10 @@
           "metrics": {
             "$ref": "#/components/schemas/SessionMetrics"
           },
+          "privacy_established": {
+            "description": "True once this conversation is privacy-bound: it may use private inference only and can never move to external inference.",
+            "type": "boolean"
+          },
           "private_expires_at": {
             "description": "ISO 8601 time a private chat is deleted if it is not closed first; null for other chats.",
             "type": [
@@ -12511,7 +12820,8 @@
           "metadata",
           "source",
           "is_incognito",
-          "private_expires_at"
+          "private_expires_at",
+          "privacy_established"
         ],
         "type": "object"
       },
@@ -17617,6 +17927,19 @@
       },
       "UpdateMemoryVaultSharingRequest": {
         "properties": {
+          "confirmed": {
+            "description": "True when the user confirmed the disclosure dialog for new external grants.",
+            "type": "boolean"
+          },
+          "disclosure_revision": {
+            "description": "Revision from the disclosure-examples endpoint for the exact added grants; required with confirmed.",
+            "type": "string"
+          },
+          "expected_revision": {
+            "description": "Revision returned by GET sharing; the write lands only if it is still current.",
+            "minimum": 0,
+            "type": "integer"
+          },
           "shares": {
             "additionalProperties": {
               "items": {
@@ -17628,15 +17951,57 @@
           }
         },
         "required": [
-          "shares"
+          "shares",
+          "expected_revision"
+        ],
+        "type": "object"
+      },
+      "UpdateModelPrivacyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "description": "True when the user confirmed the shown safeguard list for this exact change.",
+            "type": "boolean"
+          },
+          "designated_private": {
+            "description": "Whether the user designates this model private.",
+            "type": "boolean"
+          },
+          "model_id": {
+            "description": "Upstream model identifier within the provider.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "provider_name": {
+            "description": "Configured provider name.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "safeguard_revision": {
+            "description": "Revision returned with the safeguard list; required with confirmed when safeguards apply.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider_name",
+          "model_id",
+          "designated_private"
         ],
         "type": "object"
       },
       "UpdateModelProviderRequest": {
         "additionalProperties": false,
         "properties": {
+          "confirm_designation_loss": {
+            "description": "True when the user confirmed losing private designations this save would invalidate.",
+            "type": "boolean"
+          },
           "manifest": {
             "$ref": "#/components/schemas/ModelProviderManifest"
+          },
+          "safeguard_revision": {
+            "description": "Revision returned with the safeguard list; required with confirm_designation_loss.",
+            "type": "string"
           }
         },
         "required": [
@@ -17644,9 +18009,55 @@
         ],
         "type": "object"
       },
+      "UpdatePersonaContextAuthorizationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "description": "True when the user confirmed the disclosure dialog for granting to an external model.",
+            "type": "boolean"
+          },
+          "disclosure_revision": {
+            "description": "Revision returned by the disclosure-examples endpoint; required with confirmed grants to external personas.",
+            "type": "string"
+          },
+          "expected_authorization_revision": {
+            "description": "Revision the client saw; the write lands only if it is still current.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "general_memory": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonaContextDecisionStatus"
+              },
+              {
+                "description": "New General Memory decision; omitted keeps the current one."
+              }
+            ]
+          },
+          "learned_profile": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PersonaContextDecisionStatus"
+              },
+              {
+                "description": "New Learned Profile decision; omitted keeps the current one."
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_authorization_revision"
+        ],
+        "type": "object"
+      },
       "UpdatePersonaRequest": {
         "additionalProperties": false,
         "properties": {
+          "confirm_context_disclosure": {
+            "description": "True when the user confirmed the private-to-external disclosure warning (PRIV-05).",
+            "type": "boolean"
+          },
           "persona": {
             "$ref": "#/components/schemas/PersonaContent"
           }
@@ -17832,6 +18243,10 @@
           },
           "metadata": {
             "$ref": "#/components/schemas/SessionMetadata"
+          },
+          "privacy_established": {
+            "description": "Server-established when a chat becomes private. A value that differs from the chat is refused.",
+            "type": "boolean"
           },
           "title": {
             "description": "New chat title. Trimmed; must be non-empty after trimming.",
@@ -22392,6 +22807,16 @@
             },
             "description": "Authentication required."
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The sharing config changed since it was shown, or a new external grant needs the disclosure confirmation first."
+          },
           "500": {
             "content": {
               "application/json": {
@@ -23240,6 +23665,176 @@
           "personas"
         ],
         "x-fern-sdk-method-name": "get_context"
+      }
+    },
+    "/api/v1/personas/{persona_id}/context-authorization": {
+      "patch": {
+        "description": "Records the General Memory and Learned Profile decisions for one persona (CTX-02). Granting either source to an external persona requires confirmed=true after the disclosure dialog. The write is compare-and-commit on authorization_revision.",
+        "parameters": [
+          {
+            "description": "Stable persona identifier.",
+            "in": "path",
+            "name": "persona_id",
+            "required": true,
+            "schema": {
+              "description": "Stable persona identifier.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePersonaContextAuthorizationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetPersonaResponse"
+                }
+              }
+            },
+            "description": "Updated persona."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request body."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "OIDC is configured and the request has no valid session cookie."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "No such persona for this user."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The persona changed since it was shown. Review the context access card again, then save."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "Granting a source to an external persona needs the disclosure confirmation first."
+          }
+        },
+        "summary": "Record persona context-access decisions",
+        "tags": [
+          "Personas"
+        ],
+        "x-fern-sdk-group-name": [
+          "personas"
+        ],
+        "x-fern-sdk-method-name": "update_context_authorization"
+      }
+    },
+    "/api/v1/personas/{persona_id}/context-disclosure-examples": {
+      "get": {
+        "description": "Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).",
+        "parameters": [
+          {
+            "description": "Stable persona identifier.",
+            "in": "path",
+            "name": "persona_id",
+            "required": true,
+            "schema": {
+              "description": "Stable persona identifier.",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Vault namespace being newly granted; binds its examples into vault_grant_revision.",
+            "in": "query",
+            "name": "vault_namespace",
+            "required": false,
+            "schema": {
+              "description": "Vault namespace being newly granted; binds its examples into vault_grant_revision.",
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetPersonaDisclosureExamplesResponse"
+                }
+              }
+            },
+            "description": "Disclosure examples and revision."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "OIDC is configured and the request has no valid session cookie."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "No such persona for this user."
+          }
+        },
+        "summary": "Recent examples for the context-access card",
+        "tags": [
+          "Personas"
+        ],
+        "x-fern-sdk-group-name": [
+          "personas"
+        ],
+        "x-fern-sdk-method-name": "get_disclosure_examples"
       }
     },
     "/api/v1/personas/{persona_id}/knowledge": {
@@ -29447,11 +30042,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestErrorResponse"
+                  "$ref": "#/components/schemas/PrivacySafeguardResponse"
                 }
               }
             },
-            "description": "The provider is managed by the server environment (`error.code` is `env_managed_provider`)."
+            "description": "The provider is managed by the server environment (`error.code` is `env_managed_provider`), or a safeguard list applies before losing private designations."
           },
           "424": {
             "content": {
@@ -29475,6 +30070,72 @@
         "x-fern-sdk-method-name": "create_or_update"
       }
     },
+    "/api/v1/settings/model-providers/privacy": {
+      "put": {
+        "description": "Records the user declaration that one configured model is private (or removes it), bound to the model’s current destination. Removing a designation used by personas first returns the safeguard list (409) naming each affected persona.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModelPrivacyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GetModelPrivacyResponse"
+                }
+              }
+            },
+            "description": "The recorded designation state."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request body."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "No such provider or model."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySafeguardResponse"
+                }
+              }
+            },
+            "description": "Safeguard list: confirm the exact affected personas to remove this designation."
+          }
+        },
+        "summary": "Designate a model private or external",
+        "tags": [
+          "Models"
+        ],
+        "x-fern-sdk-group-name": [
+          "settings",
+          "modelProviders"
+        ],
+        "x-fern-sdk-method-name": "update_privacy"
+      }
+    },
     "/api/v1/settings/model-providers/{name}": {
       "delete": {
         "parameters": [
@@ -29484,6 +30145,29 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/ResourceName"
+            }
+          },
+          {
+            "description": "True when the user confirmed losing private designations this delete would remove.",
+            "in": "query",
+            "name": "confirm_designation_loss",
+            "required": false,
+            "schema": {
+              "description": "True when the user confirmed losing private designations this delete would remove.",
+              "enum": [
+                "true"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Revision returned with the safeguard list.",
+            "in": "query",
+            "name": "safeguard_revision",
+            "required": false,
+            "schema": {
+              "description": "Revision returned with the safeguard list.",
+              "type": "string"
             }
           }
         ],
@@ -29512,11 +30196,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RequestErrorResponse"
+                  "$ref": "#/components/schemas/PrivacySafeguardResponse"
                 }
               }
             },
-            "description": "The provider is managed by the server environment (`error.code` is `env_managed_provider`)."
+            "description": "The provider is managed by the server environment (`error.code` is `env_managed_provider`), or a safeguard list applies before deleting private designations."
           }
         },
         "summary": "Delete a model provider",

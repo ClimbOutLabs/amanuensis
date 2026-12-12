@@ -50,9 +50,15 @@ export {
 } from './catalogs/connectorCatalog.js';
 export {
   createModelProviderCatalog,
+  privacySafeguardOf,
   toHarnessModelProvider,
   toUiCatalogModelProviderEntry,
   toUiModelProvider,
+  type UiModelCatalogServer,
+  type UiModelPrivacyDesignation,
+  type UiModelPrivacyUpdate,
+  type UiPrivacySafeguard,
+  type UiPrivacySafeguardPersona,
   type UiStreamTimeout,
 } from './catalogs/modelProviderCatalog.js';
 export {

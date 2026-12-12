@@ -402,7 +402,7 @@ describe('markdownMemoryFiles', () => {
   });
 
   describe('vault scope namespaces', () => {
-    const alpha: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id' };
+    const alpha: VaultScope = { personaName: 'Alpha', personaId: 'persona-alpha-id', generalMemoryGranted: true };
 
     it('writes to the shared vault without a scope and to the persona vault with one', () => {
       expect(vaultWriteNamespace({ tenantNamespace: 'tenant-1', scope: undefined })).toBe('tenant-1');
@@ -478,9 +478,9 @@ describe('markdownMemoryFiles', () => {
           'tenant-1__persona_Alpha',
           'tenant-1',
         ]);
+        // CTX-01: without a General Memory grant the shared vault is not in the read set.
         expect(await vaultReadNamespaces({ baseDir: dir, tenantNamespace: 'tenant-1', scope: inherited })).toEqual([
           'tenant-1__persona_constructor',
-          'tenant-1',
         ]);
       } finally {
         await rm(dir, { recursive: true, force: true });

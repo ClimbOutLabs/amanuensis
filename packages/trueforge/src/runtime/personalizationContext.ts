@@ -3,17 +3,38 @@ import type { PersonalizationContext } from '../personalization/profile';
 
 /** Root-only capability: subagent definitions deliberately receive no personal profile. */
 export function personalizationContextCapability(input: {
-  context: PersonalizationContext;
+  context: PersonalizationContext | (() => PersonalizationContext | undefined);
   /** The turn's lookup state: the profile is the person's own, so a link or address in it is theirs to use. */
   webSearch: WebSearchTurnState;
+  /** DR-03: re-reads LP visibility before every iteration; the builder then re-renders from the getter. */
+  refreshContext?: (() => Promise<void>) | undefined;
 }): AgentCapability {
-  const { context, webSearch } = input;
-  recordPersonText({ provenance: webSearch.provenance, text: context.injected_context });
+  const read = (): PersonalizationContext | undefined =>
+    typeof input.context === 'function' ? input.context() : input.context;
+  const initial = read();
+  if (initial !== undefined) {
+    recordPersonText({ provenance: input.webSearch.provenance, text: initial.injected_context });
+  }
   return {
     instructionBuilders: [
       builder => {
-        builder.addSection('personalization-context', context.injected_context, true);
+        const context = read();
+        if (context !== undefined) {
+          builder.addSection('personalization-context', context.injected_context, true);
+        }
       },
     ],
+    ...(input.refreshContext === undefined
+      ? {}
+      : {
+          preLLMProcessors: [
+            {
+              async *processPreLLM() {
+                await input.refreshContext?.();
+                yield* [];
+              },
+            },
+          ],
+        }),
   };
 }

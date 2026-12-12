@@ -82,7 +82,9 @@ export async function searchChatHistory(db: Kysely<Database>, input: SearchChatH
   const personaFilter =
     input.personas.kind === 'all'
       ? sql``
-      : sql`AND (d.persona_id IS NULL OR d.persona_id IN (SELECT value FROM json_each(${JSON.stringify(input.personas.persona_ids)})))`;
+      : input.personas.include_main_assistant
+        ? sql`AND (d.persona_id IS NULL OR d.persona_id IN (SELECT value FROM json_each(${JSON.stringify(input.personas.persona_ids)})))`
+        : sql`AND d.persona_id IN (SELECT value FROM json_each(${JSON.stringify(input.personas.persona_ids)}))`;
   const rows = await sql<ChatSearchRow>`
     WITH matched AS (
       SELECT

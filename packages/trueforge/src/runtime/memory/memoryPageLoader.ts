@@ -36,6 +36,8 @@ const MAX_WORD_CANDIDATES = 4;
 
 export interface LoadedPage {
   vaultDir: string;
+  /** Sanitized vault namespace the page was loaded from; empty when the caller did not supply namespaces. */
+  namespace: string;
   kind: PageKind;
   slug: string;
   title: string;
@@ -561,6 +563,8 @@ function groupByPage<
  */
 export async function loadPagesForMessage(input: {
   vaultDirs: readonly string[];
+  /** Namespace aligned with `vaultDirs` by index; stamped onto loaded pages for grant revalidation. */
+  vaultNamespaces?: readonly string[] | undefined;
   /** The one vault this scope writes; only its name cache is saved to disk. */
   writeVaultDir: string;
   message: string;
@@ -655,6 +659,7 @@ export async function loadPagesForMessage(input: {
     hasDraftingFrame ||= drafting.length > 0;
     pages.push({
       vaultDir: candidate.vaultDir,
+      namespace: input.vaultNamespaces?.[candidate.vaultIndex] ?? '',
       kind: candidate.match.kind,
       slug: candidate.match.slug,
       title: singleLine(candidate.match.title),
@@ -700,6 +705,7 @@ export async function loadPagesForMessage(input: {
     usedTokens += estimatedTokens;
     pages.push({
       vaultDir: hit.vaultDir,
+      namespace: input.vaultNamespaces?.[input.vaultDirs.indexOf(hit.vaultDir)] ?? '',
       kind: hit.kind,
       slug: hit.slug,
       title: singleLine(hit.title),
@@ -750,6 +756,7 @@ export async function loadPagesForMessage(input: {
       usedTokens += estimatedTokens;
       pages.push({
         vaultDir: candidate.vaultDir,
+        namespace: input.vaultNamespaces?.[input.vaultDirs.indexOf(candidate.vaultDir)] ?? '',
         kind: candidate.kind,
         slug: candidate.slug,
         title: singleLine(candidate.title),

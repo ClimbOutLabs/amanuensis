@@ -27,6 +27,7 @@ import type { KnowledgeEmbedder } from '../../../src/dataImport/knowledgeImport'
 import { EXPIRED_APPROVAL_NOTICE } from '../../../src/dataImport/sessionRestore';
 import { DeliveryStore } from '../../../src/db/deliveryStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import { ReachSettingsStore } from '../../../src/db/reachSettingsStore';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
@@ -112,6 +113,7 @@ async function makeInstance(label: string): Promise<Instance> {
     turnArtifactStore: new SqliteTurnArtifactStore(db),
     mcpServerStore: new SqliteMcpServerStore(db),
     modelProviderStore: new SqliteModelProviderStore(db),
+    modelPrivacyStore: new ModelPrivacyStore(db),
   };
   const embeddedTexts: string[] = [];
   return {
@@ -151,6 +153,7 @@ function importDeps(instance: Instance): DataImportDeps<Tx> {
     textContactStore: instance.stores.textContactStore,
     mcpServerStore: instance.stores.mcpServerStore,
     modelProviderStore: instance.stores.modelProviderStore,
+    modelPrivacyStore: instance.stores.modelPrivacyStore,
     agentStore: instance.stores.agentStore,
     mcpCatalog: McpCatalog.loadShipped(),
     withTransaction: callback => instance.db.transaction().execute(callback),
@@ -246,6 +249,8 @@ describe('runDataImport', () => {
           "  • 'Approve for this chat' choices do not carry over.",
           '  • Your permission history came along, with 3 past choices in it.',
           '  • 1 item from your feed came along.',
+          "  • Chef's model (test-provider/test-model) is not on this Aman. Chef keeps that setting and cannot answer until you point it at a model here in persona settings.",
+          "  • Researcher's model (test-provider/test-model) is not on this Aman. Researcher keeps that setting and cannot answer until you point it at a model here in persona settings.",
           '  • Not brought over: connector sign-ins and your own skills.',
           '    Sign in to your connectors again.',
           '  • Permissions start fresh, so each tool will ask again.',
@@ -741,20 +746,24 @@ describe('model providers and the name that come over', () => {
     }
   });
 
-  it('moves a persona whose model did not come over to a model that is here', async () => {
+  it('keeps a persona on its archived model when that model did not come over, and says so', async () => {
     const { source, archive } = await seededArchive();
     const target = await makeInstance('target-persona-switch');
     try {
       const withOpenAi = await withProviders(archive, [openAiEntry]);
       const result = await runDataImport(importDeps(target), importRequest(withOpenAi));
 
+      // Owner decision B: no substitute model is assigned; the archived name stays verbatim.
       const personas = await target.stores.personaStore.listPersonas({ tenant_id: TENANT, created_by: 'bob' });
-      expect(personas.map(persona => persona.model_name)).toEqual(['openai/gpt-test', 'openai/gpt-test']);
+      expect(personas.map(persona => persona.model_name)).toEqual([
+        'test-provider/test-model',
+        'test-provider/test-model',
+      ]);
       expect(result.summary).toContain(
-        'Researcher was set to a model that is not on this Aman, so it now uses openai/gpt-test.',
+        "Researcher's model (test-provider/test-model) is not on this Aman. Researcher keeps that setting and cannot answer until you point it at a model here in persona settings.",
       );
       expect(result.summary).toContain(
-        'Chef was set to a model that is not on this Aman, so it now uses openai/gpt-test.',
+        "Chef's model (test-provider/test-model) is not on this Aman. Chef keeps that setting and cannot answer until you point it at a model here in persona settings.",
       );
     } finally {
       await source.close();
@@ -1085,6 +1094,7 @@ describe('export and import round trip', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await source.stores.sessionStore.createTurn(
         makeCreateTurnInput({
@@ -1871,6 +1881,7 @@ describe('runDataImport refuses an instance that is not fresh', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const error = await importError(target, archive);
       expect(error).toMatchObject({ status: 409 });
@@ -2099,6 +2110,7 @@ describe('runDataImport failure handling', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       await sql`CREATE TRIGGER import_fail_space_update BEFORE UPDATE ON space BEGIN SELECT RAISE(ABORT, 'injected failure'); END`.execute(
         target.db,
@@ -2216,6 +2228,7 @@ describe('runDataImport failure handling', () => {
         source: null,
         is_incognito: false,
         private_expires_at: null,
+        privacy_established: false,
       });
       const error = await importError(target, archive);
       expect(error).toMatchObject({ status: 409 });
@@ -2754,6 +2767,7 @@ describe('runDataImport at scale', () => {
           source: null,
           is_incognito: false,
           private_expires_at: null,
+          privacy_established: false,
         });
         await inMemory.createTurn(
           makeCreateTurnInput({
@@ -4316,6 +4330,7 @@ async function seedLongChat(
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   let previousTurnId: string | undefined;
   for (let index = 0; index < turns; index += 1) {
@@ -4628,6 +4643,7 @@ async function seedEditedFirstMessageChat(instance: Instance): Promise<void> {
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   const turns = [
     { turnId: 'edited-turn-1', previousTurnId: undefined, question: 'Plan a walk', answer: 'Sure.' },
@@ -5823,6 +5839,7 @@ describe('runDataImport and private chats', () => {
         source: null,
         is_incognito: true,
         private_expires_at: new Date(Date.now() + 60_000),
+        privacy_established: false,
       });
 
       const archive = await exportArchive(source);

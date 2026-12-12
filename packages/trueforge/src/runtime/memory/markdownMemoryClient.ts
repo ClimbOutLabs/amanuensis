@@ -37,6 +37,7 @@ import {
   DOCUMENT_ID_METADATA_KEY,
   REPLACE_DOCUMENT_METADATA_KEY,
   appendVaultTombstone,
+  classifyEntryKind,
   clearSummaryPending,
   entryKeywordText,
   entryMetadata,
@@ -64,6 +65,7 @@ import {
   withOriginalHiddenMarkers,
   withoutHiddenMarkers,
   withoutSourceLines,
+  type MemoryEntryKind,
   type NamespaceScan,
   type SummaryPendingMark,
   type VaultScope,
@@ -113,6 +115,8 @@ export interface MarkdownMemoryClientConfig {
    * With a persona: its own vault, the shared vault, and vaults shared with it.
    */
   vaultScope?: VaultScope | undefined;
+  /** OD-5: include raw retained exchanges in recall. Absent/false keeps them back. */
+  includeRaw?: boolean | undefined;
   /**
    * Meaning-based recall. When omitted, recall is keyword-only. Subsystems are
    * process-wide singletons shared across client instances (see `getEmbeddingSubsystem`).
@@ -205,6 +209,7 @@ export class MarkdownMemoryClient implements MemoryClient {
   private readonly baseDir: string;
   private readonly namespace: string;
   private readonly vaultScope: VaultScope | undefined;
+  readonly includeRaw: boolean;
   /** The one vault `retain` appends to; also owns this client's retain operation ids. */
   private readonly writeNamespace: string;
   private readonly embeddings: EmbeddingSubsystemResolver | undefined;
@@ -213,6 +218,7 @@ export class MarkdownMemoryClient implements MemoryClient {
     this.baseDir = input.baseDir;
     this.namespace = sanitizeNamespace(input.namespace);
     this.vaultScope = input.vaultScope;
+    this.includeRaw = input.includeRaw === true;
     this.writeNamespace = sanitizeNamespace(
       vaultWriteNamespace({ tenantNamespace: this.namespace, scope: input.vaultScope }),
     );
@@ -259,7 +265,7 @@ export class MarkdownMemoryClient implements MemoryClient {
         tenantNamespace: this.namespace,
         scope: this.vaultScope,
       });
-      const vaults = await Promise.all(
+      const scannedVaults = await Promise.all(
         readable.map(async namespace => ({
           namespace: sanitizeNamespace(namespace),
           scan: await scanNamespaceEntries({
@@ -273,6 +279,22 @@ export class MarkdownMemoryClient implements MemoryClient {
           }),
         })),
       );
+      // OD-5: raw and unknown entries reach only a designated-private recipient;
+      // summaries and derived facts follow the grants in vaultReadNamespaces.
+      const vaults = scannedVaults.map(({ namespace, scan }) =>
+        this.includeRaw
+          ? { namespace, scan }
+          : {
+              namespace,
+              scan: {
+                curated:
+                  scan.curated !== undefined && classifyEntryKind(scan.curated, { legacyDailyLog: true }) === 'summary'
+                    ? scan.curated
+                    : undefined,
+                entries: scan.entries.filter(entry => entry.kind === 'summary'),
+              },
+            },
+      );
 
       // Curated memory first: it is the model's own long-term store.
       for (const { namespace, scan } of vaults) {
@@ -281,7 +303,10 @@ export class MarkdownMemoryClient implements MemoryClient {
           take({
             id: `md:${namespace}:MEMORY.md`,
             text: withoutSourceLines(scan.curated).trim(),
-            metadata: entryMetadata(scan.curated),
+            metadata: {
+              ...entryMetadata(scan.curated),
+              memory_kind: classifyEntryKind(scan.curated, { legacyDailyLog: true }),
+            },
           });
         }
       }
@@ -320,7 +345,7 @@ export class MarkdownMemoryClient implements MemoryClient {
           id: item.id,
           text: entryRecallText(item.text),
           ...(occurredAt !== undefined && { occurred_start: occurredAt }),
-          metadata: entryMetadata(item.text),
+          metadata: { ...entryMetadata(item.text), memory_kind: item.kind },
         });
         if (!ok) {
           break;
@@ -349,10 +374,10 @@ export class MarkdownMemoryClient implements MemoryClient {
   }): Promise<RankedMemory[]> {
     const { gate } = input;
     if (gate.state === 'judged' && gate.judgedNamespaces.has(input.namespace)) {
-      const texts = new Map(input.scan.entries.map(entry => [entry.id, entry.text]));
+      const byId = new Map(input.scan.entries.map(entry => [entry.id, entry]));
       const chosen = gate.notes.flatMap(({ id }): RankedMemory[] => {
-        const text = texts.get(id);
-        return text === undefined ? [] : [{ id, text }];
+        const entry = byId.get(id);
+        return entry === undefined ? [] : [{ id, text: entry.text, kind: entry.kind }];
       });
       return rankNamedPeopleFirst({ candidates: chosen, message: input.query });
     }
@@ -366,7 +391,11 @@ export class MarkdownMemoryClient implements MemoryClient {
       .map(entry => ({ entry, score: scoreEntry(words, entryKeywordText(entry.text)) }))
       .filter(candidate => candidate.score > 0)
       .sort((a, b) => b.score - a.score || b.entry.file.localeCompare(a.entry.file));
-    const keywordRanked = scored.map(candidate => ({ id: candidate.entry.id, text: candidate.entry.text }));
+    const keywordRanked = scored.map(candidate => ({
+      id: candidate.entry.id,
+      text: candidate.entry.text,
+      kind: candidate.entry.kind,
+    }));
 
     // Meaning-based rank fuses with (never replaces) the keyword ranking. When the
     // vector leg cannot contribute, this resolves undefined and ranking stays
@@ -378,7 +407,7 @@ export class MarkdownMemoryClient implements MemoryClient {
       const fused = await embeddings.fusedRank({
         query: input.query,
         keywordHits: keywordRanked,
-        entryTexts: new Map(entries.map(entry => [entry.id, entry.text])),
+        entryTexts: new Map(entries.map(entry => [entry.id, { text: entry.text, kind: entry.kind }])),
         excludeIds,
         timeoutMs: input.timeoutMs,
       });
@@ -446,7 +475,7 @@ export class MarkdownMemoryClient implements MemoryClient {
           list.push(item);
         }
       }
-      const indexed: { id: string; text: string }[] = [];
+      const indexed: { id: string; text: string; kind: MemoryEntryKind }[] = [];
       // Looked up before the append so a retry after a half-finished attempt finds, and hides, the
       // copy that attempt wrote as well as the original: one entry remains.
       const replaced = await this.liveDocumentEntryIds(
@@ -472,7 +501,7 @@ export class MarkdownMemoryClient implements MemoryClient {
           const blocks = items.map((item, offset) => {
             const text = formatRetainEntry(item);
             const id = `md:${this.writeNamespace}:${day}.md#${String(existing + offset)}`;
-            indexed.push({ id, text });
+            indexed.push({ id, text, kind: classifyEntryKind(text, { legacyDailyLog: true }) });
             return text;
           });
           // Each block ends with a newline and blocks are blank-line separated,
@@ -671,6 +700,7 @@ export class MarkdownMemoryClient implements MemoryClient {
     const { gate, exclusions, ...rest } = params;
     return loadPagesForMessage({
       vaultDirs: vaults.map(vault => vault.dir),
+      vaultNamespaces: vaults.map(vault => sanitizeNamespace(vault.namespace)),
       writeVaultDir: this.namespaceDir(),
       gate: gate ?? (await this.meaningGate({ message: params.message })),
       skipLine:
@@ -807,7 +837,9 @@ export class MarkdownMemoryClient implements MemoryClient {
       const embeddings = this.embeddings?.(target.filesystemNamespace);
       embeddings?.ensureWarmed();
       const stored = withOriginalHiddenMarkers({ original: target.text, edited: clean });
-      embeddings?.indexNewEntries([{ id: params.entryId, text: stored }]);
+      embeddings?.indexNewEntries([
+        { id: params.entryId, text: stored, kind: classifyEntryKind(stored, { legacyDailyLog: true }) },
+      ]);
       return {
         ok: true,
         entry: {

@@ -5,7 +5,12 @@ import type { AgentCapability, UntrustedTextScreen } from '../AgentCapability';
 import type { AgentThreadExecutionContext } from '../AgentContextProcessor';
 import type { ToolResponseProcessor, ToolResponseProcessorResult } from '../ToolResponseProcessor';
 export interface ToolOutputScreenClassifier {
-  classify(input: { text: string; timeoutMs: number }): Promise<ToolOutputScreenClassification>;
+  classify(input: {
+    text: string;
+    timeoutMs: number;
+    /** Host-verified payload class; the classifier boundary authorizes each class separately. */
+    payloadKind: 'tool-output' | 'staged-file';
+  }): Promise<ToolOutputScreenClassification>;
 }
 
 const EXECUTED_DISPOSITIONS = new Set(['executed_ok', 'executed_nonzero', 'outcome_unknown']);
@@ -62,13 +67,21 @@ class ToolOutputScreenProcessor implements ToolResponseProcessor, UntrustedTextS
     return {};
   }
 
-  async screenText(input: { text: string; signal: AbortSignal | undefined }): Promise<ToolOutputScreenDecision> {
+  async screenText(input: {
+    text: string;
+    signal: AbortSignal | undefined;
+    payloadKind?: 'tool-output' | 'staged-file' | undefined;
+  }): Promise<ToolOutputScreenDecision> {
     if (input.signal?.aborted === true) {
       return { status: 'unknown', action: 'withheld', reason_code: 'screen_cancelled' };
     }
     let classification: ToolOutputScreenClassification;
     try {
-      classification = await this.classifier.classify({ text: input.text, timeoutMs: this.timeoutMs });
+      classification = await this.classifier.classify({
+        text: input.text,
+        timeoutMs: this.timeoutMs,
+        payloadKind: input.payloadKind ?? 'tool-output',
+      });
     } catch {
       return { status: 'unknown', action: 'withheld', reason_code: 'screen_internal_error' };
     }
@@ -110,10 +123,12 @@ class ToolOutputScreenProcessor implements ToolResponseProcessor, UntrustedTextS
 export function toolOutputScreen(input: {
   classifier: ToolOutputScreenClassifier;
   timeoutMs: number;
+  /** False leaves staged-file ingestion unscreened (host policy: only tool outputs are screened). */
+  screenStagedFiles?: boolean | undefined;
 }): AgentCapability {
   const processor = new ToolOutputScreenProcessor(input);
   return {
     toolResponseProcessors: [processor],
-    untrustedTextScreens: [processor],
+    ...(input.screenStagedFiles === false ? {} : { untrustedTextScreens: [processor] }),
   };
 }

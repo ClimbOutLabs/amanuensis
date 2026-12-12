@@ -49,6 +49,7 @@ function chatRecord(
     custom: null,
     is_incognito: privateChat,
     private_expires_at: privateChat ? new Date('2026-10-02T00:00:00.000Z') : null,
+    privacy_established: false,
   };
 }
 

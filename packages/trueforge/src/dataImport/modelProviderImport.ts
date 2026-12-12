@@ -7,6 +7,7 @@
  * same name (the one the environment keeps, above all) keeps its key and
  * any models the export does not name.
  */
+import { destinationClassFingerprint, modelDestinationFingerprint } from '../db/modelPrivacyStore';
 import type { ModelProviderRecord } from '../db/modelProviderStore';
 import { WELL_KNOWN_PROVIDER_BASE_URLS, type ModelProviderManifest } from '../schemas/modelProvider';
 import type { ImportModelProviderRecord } from './importSchemas';
@@ -24,14 +25,13 @@ export interface ModelProviderImportPlan {
   writes: PlannedModelProvider[];
   /** Every model name a persona can point at after the import, as `provider/model`. */
   availableModels: string[];
-  /** The model a persona is moved to when its own is not available after the import. */
-  fallbackModel: string | undefined;
 }
 
-/** A persona whose model did not survive the import, and the model it runs on instead. */
-export interface PersonaModelSwitch {
+/** A persona whose archived model is not available after the import; it keeps that model name verbatim (owner decision B). */
+export interface UnavailablePersonaModel {
   personaId: string;
   personaName: string;
+  /** The archived model name the persona keeps; turns refuse visibly until it exists here. */
   modelName: string;
 }
 
@@ -80,8 +80,6 @@ function onDefaultAddress(manifest: ModelProviderManifest): ModelProviderManifes
 export function planModelProviderImport(input: {
   imported: readonly ImportModelProviderRecord[];
   existing: readonly ModelProviderRecord[];
-  /** The instance's default model once the import's settings land; the instance's own value wins. */
-  defaultModel: string | undefined;
   /**
    * True when this instance's providers are managed elsewhere (TrueFoundry),
    * so none can be written here. Nothing is planned for writing, and personas
@@ -112,33 +110,110 @@ export function planModelProviderImport(input: {
       availableModels.push(`${name}/${model.name}`);
     }
   }
-  const fallbackModel =
-    input.defaultModel !== undefined && availableModels.includes(input.defaultModel)
-      ? input.defaultModel
-      : availableModels[0];
-  return { writes, availableModels, fallbackModel };
+  return { writes, availableModels };
 }
 
 /**
- * Personas whose model is not available after the import move to the
- * fallback model, so no persona is left pointing at a model that is not
- * here. With no model available at all there is nothing to move to, and the
- * persona keeps the name it had.
+ * Personas whose archived model is not available after the import. The import
+ * never substitutes another model (owner decision B): the persona keeps its
+ * archived model name verbatim, its turns refuse visibly while the model is
+ * missing, and the summary tells the person to point it at a model here.
  */
-export function planPersonaModelSwitches(input: {
+/**
+ * Destination fingerprint of one model under its final manifest. Pure, so the dry run
+ * and the real import compute the same establishment verdict.
+ */
+export function destinationFingerprintOf(input: {
+  manifest: ModelProviderManifest;
+  modelId: string;
+}): string | undefined {
+  const model = input.manifest.models.find(candidate => candidate.model_id === input.modelId);
+  if (model === undefined) {
+    return undefined;
+  }
+  return modelDestinationFingerprint({
+    provider_type: input.manifest.type,
+    base_url: input.manifest.base_url,
+    model_id: model.model_id,
+  });
+}
+
+/**
+ * Re-stamps restored sharing grants (DR-08). A grant is established only when its
+ * grantee persona was restored, its model exists under the final manifests, and the
+ * archived stamp still matches the class fingerprint at that destination. Anything
+ * else is preserved but withheld (empty stamp): a later boot never upgrades it, and
+ * recall treats it as invalid until the person re-confirms the grant.
+ */
+export function planSharingRestore(input: {
+  archivedShares: Readonly<Record<string, readonly string[]>>;
+  archivedStamps: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  personas: readonly { id: string; display_name: string; model_name: string | null }[];
+  finalManifests: ReadonlyMap<string, ModelProviderManifest>;
+  /** Destination fingerprint a restored or existing designation binds this model to, when designated private. */
+  designatedFingerprintFor: (input: {
+    providerName: string;
+    manifest: ModelProviderManifest;
+    modelId: string;
+  }) => string | undefined;
+}): { stamps: Record<string, Record<string, string>>; withheldCount: number } {
+  const byKey = new Map<string, { id: string; display_name: string; model_name: string | null }>();
+  for (const persona of input.personas) {
+    byKey.set(persona.id, persona);
+    byKey.set(persona.display_name, persona);
+  }
+  const stamps: Record<string, Record<string, string>> = {};
+  let withheldCount = 0;
+  for (const [key, namespaces] of Object.entries(input.archivedShares)) {
+    const persona = byKey.get(key);
+    let classFingerprint: string | undefined;
+    if (persona !== undefined && persona.model_name !== null) {
+      const slash = persona.model_name.indexOf('/');
+      const providerName = slash < 0 ? '' : persona.model_name.slice(0, slash);
+      const modelName = slash < 0 ? '' : persona.model_name.slice(slash + 1);
+      const manifest = input.finalManifests.get(providerName);
+      const model = manifest?.models.find(candidate => candidate.name === modelName);
+      if (manifest !== undefined && model !== undefined) {
+        const designated = input.designatedFingerprintFor({ providerName, manifest, modelId: model.model_id });
+        classFingerprint = destinationClassFingerprint({
+          destination_fingerprint: modelDestinationFingerprint({
+            provider_type: manifest.type,
+            base_url: manifest.base_url,
+            model_id: model.model_id,
+          }),
+          designated_private: designated !== undefined,
+        });
+      }
+    }
+    stamps[key] = {};
+    for (const namespace of namespaces) {
+      const archivedStamp = input.archivedStamps[key]?.[namespace];
+      if (classFingerprint !== undefined && archivedStamp !== undefined && archivedStamp === classFingerprint) {
+        stamps[key][namespace] = classFingerprint;
+      } else {
+        stamps[key][namespace] = '';
+        withheldCount += 1;
+      }
+    }
+  }
+  return { stamps, withheldCount };
+}
+
+export function planUnavailablePersonaModels(input: {
   personas: readonly { id: string; display_name: string; model_name: string | null }[];
   plan: ModelProviderImportPlan;
-}): PersonaModelSwitch[] {
+}): UnavailablePersonaModel[] {
   const available = new Set(input.plan.availableModels);
-  const switches: PersonaModelSwitch[] = [];
+  const unavailable: UnavailablePersonaModel[] = [];
   for (const persona of input.personas) {
     if (persona.model_name === null || available.has(persona.model_name)) {
       continue;
     }
-    if (input.plan.fallbackModel === undefined) {
-      continue;
-    }
-    switches.push({ personaId: persona.id, personaName: persona.display_name, modelName: input.plan.fallbackModel });
+    unavailable.push({
+      personaId: persona.id,
+      personaName: persona.display_name,
+      modelName: persona.model_name,
+    });
   }
-  return switches;
+  return unavailable;
 }

@@ -136,6 +136,7 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
     personaKnowledgeHits?: readonly PersonaKnowledgeHit[],
     switchNotice?: PersonaSwitchNotice,
     guideSearch?: GuideSearchTurnContext,
+    refreshLearnedProfile?: () => Promise<boolean>,
   ) {
     // The configured persona owns assistant identity and voice while active, so
     // the deployment personalization is projected without its identity fields
@@ -143,7 +144,12 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
     // caller-supplied flag — decides this once per turn, so a thin persona
     // definition can never lose to the deployment identity through a forgotten
     // or mis-set option.
-    super(deps, profile, { speaker: persona === undefined ? 'default_assistant' : 'persona' });
+    super(deps, profile, {
+      speaker: persona === undefined ? 'default_assistant' : 'persona',
+      // LP-03: a persona receives the Learned Profile only by explicit grant.
+      includeLearnedProfile: persona === undefined ? true : persona.learned_profile_granted === true,
+      refreshLearnedProfile,
+    });
     this.#persona = persona;
     this.#personaKnowledgeBlock = personaKnowledgeBlock;
     this.sanitizeAssistantTextForContext = text =>
@@ -153,10 +159,17 @@ export class PersonaTurnResourceResolver extends PersonalizationTurnResourceReso
       const repaired = repairAssistantMessageContent(output.content, hits);
       const base = repaired === output.content ? output : { ...output, content: repaired };
       const guarded = guardSwitchClaim({ output: base, log: this.switches });
-      return guarded ?? (base === output ? undefined : base);
+      const result = guarded ?? (base === output ? undefined : base);
+      const appended = this.appendFinalOutputNotices(result ?? output);
+      return appended === (result ?? output) ? result : appended;
     };
     this.#switchNotice = switchNotice;
     this.#guideSearch = guideSearch;
+  }
+
+  /** Host subclasses append deterministic notices (e.g. privacy omissions) to the final reply. */
+  protected appendFinalOutputNotices(output: ModelMessageEvent): ModelMessageEvent {
+    return output;
   }
 
   override async resolveAgentDefinition(

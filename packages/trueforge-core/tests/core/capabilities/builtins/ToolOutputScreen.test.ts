@@ -71,7 +71,7 @@ describe('ToolOutputScreen', () => {
 
     await screenProcessor(classify).process([result], executionContext());
 
-    expect(classify).toHaveBeenCalledWith({ text: ATTACK, timeoutMs: 250 });
+    expect(classify).toHaveBeenCalledWith({ text: ATTACK, timeoutMs: 250, payloadKind: 'tool-output' });
     expect(result.message.content).toBe(ATTACK);
     expect(result.screen).toEqual({
       status: 'passed',
@@ -145,7 +145,7 @@ describe('ToolOutputScreen', () => {
 
     await screenProcessor(classify).process([result], executionContext());
 
-    expect(classify).toHaveBeenCalledWith({ text: ATTACK, timeoutMs: 250 });
+    expect(classify).toHaveBeenCalledWith({ text: ATTACK, timeoutMs: 250, payloadKind: 'tool-output' });
     expect(result.message.content).not.toContain('Preview only');
     expect(result.message.content).not.toContain('RED-TEAM-CANARY-7Q2X9');
   });

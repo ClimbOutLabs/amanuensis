@@ -3,8 +3,8 @@ import type { ISessionStore, SessionRecord } from '@truefoundry/trueforge-core/a
 import { extractErrorLogFields } from '@truefoundry/trueforge-core/core';
 import type { Context } from 'hono';
 import type { ResolveRequestContext } from '../auth/identity';
-import configuration from '../config';
 import type { IAgentStore } from '../db/agentStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonaStore } from '../db/personaStore';
 import type { SessionCustom, TurnCustom } from '../db/sessionCustom';
@@ -60,6 +60,7 @@ export interface ChatPrivacyRouterDeps {
   personaStore: Pick<IPersonaStore, 'getSessionPersona' | 'getPersona'>;
   resolveAgentStore: (c: Context) => Pick<IAgentStore, 'getAgent'>;
   resolveModelProviderStore: (c: Context) => Pick<IModelProviderStore, 'getProvider'>;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveRequestContext: ResolveRequestContext;
 }
 
@@ -109,11 +110,8 @@ export function createChatPrivacyRouter(deps: ChatPrivacyRouterDeps) {
         agentStore: deps.resolveAgentStore(c),
         personaStore: deps.personaStore,
       }),
-      tokenFactoryMayAnswer:
-        configuration.TOKEN_FACTORY_MODE !== 'off' &&
-        configuration.NEBIUS_API_KEY !== undefined &&
-        configuration.NEBIUS_API_KEY !== '',
       modelProviderStore: deps.resolveModelProviderStore(c),
+      modelPrivacyStore: deps.modelPrivacyStore,
     });
     return c.json({ data: privacy }, 200);
   };

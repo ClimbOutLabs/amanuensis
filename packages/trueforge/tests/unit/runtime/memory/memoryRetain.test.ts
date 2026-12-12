@@ -28,7 +28,7 @@ describe('buildRetainItem', () => {
       timestamp: '2026-08-30T12:00:00.000Z',
       document_id: 'aman-s1-t1',
       // The origin the caller gives is the one stamped.
-      metadata: { session_id: 's1', turn_id: 't1', source: 'aman-chat', origin: 'user_stated' },
+      metadata: { session_id: 's1', turn_id: 't1', source: 'aman-chat', origin: 'user_stated', memory_kind: 'raw' },
     });
   });
 
@@ -128,7 +128,7 @@ describe('submitRetain', () => {
         content: 'User: hi',
         timestamp: '2026-08-30T12:00:00.000Z',
         document_id: 'aman-s1-t1',
-        metadata: { session_id: 's1', turn_id: 't1', source: 'aman-chat', origin: 'user_stated' },
+        metadata: { session_id: 's1', turn_id: 't1', source: 'aman-chat', origin: 'user_stated', memory_kind: 'raw' },
       },
       {
         content: "From the assistant's reply, Aug 30: hello\n\n<!-- note: assistant_response 2026-08-30 -->",
@@ -141,6 +141,7 @@ describe('submitRetain', () => {
           origin: 'tool_ingested',
           note_source: 'assistant_response',
           note_date: '2026-08-30',
+          memory_kind: 'raw',
         },
       },
     ]);

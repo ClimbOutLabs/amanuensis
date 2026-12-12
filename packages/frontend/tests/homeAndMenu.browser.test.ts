@@ -263,6 +263,23 @@ test(
             }),
           });
           assert.ok(created.ok, `the agent was created (${String(created.status)})`);
+          // CTX-03 gate: record both context decisions (denied) before the persona may answer.
+          const createdBody: unknown = await created.json();
+          const personaId =
+            typeof createdBody === 'object' && createdBody !== null && 'data' in createdBody
+              ? Reflect.get(Reflect.get(createdBody, 'data') ?? {}, 'id')
+              : undefined;
+          assert.ok(typeof personaId === 'string', 'the created agent has an id');
+          const decisions = await api.request(`/api/v1/personas/${personaId}/context-authorization`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              general_memory: 'denied',
+              learned_profile: 'denied',
+              expected_authorization_revision: 0,
+            }),
+          });
+          assert.ok(decisions.ok, `the agent's context choices were recorded (${String(decisions.status)})`);
           const pickContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
           const pickPage = await pickContext.newPage();
           await pickPage.goto(`${origin}/`, { waitUntil: 'domcontentloaded', timeout: RENDER_TIMEOUT_MS });

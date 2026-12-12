@@ -41,6 +41,7 @@ import type { ICompletedTurnEventStore } from '../db/completedTurnEvents';
 import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IGoogleConnectionStore } from '../db/googleConnectionStore';
 import type { IMcpServerWithAuthStore } from '../db/mcpServerStore';
+import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonalizationStore } from '../db/personalizationStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -89,6 +90,7 @@ import type { DeliveryService } from '../runtime/delivery/deliveryService';
 import type { EventSubscriptionRegistry } from '../runtime/event-subscription';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
 import type { ReminderReach } from '../runtime/noticing/reminderReach';
+import { memoryReadPlanForActor } from '../runtime/privacyPolicy';
 import { deliverReminder } from '../runtime/reminderDelivery';
 import { scheduleToolsOf, specWithTools } from '../runtime/scheduleTools';
 import { resolveSandboxProvider, validateAgentSpec } from '../runtime/sessionResources';
@@ -116,6 +118,7 @@ export interface ScheduleTurnExecutionDeps<TTransaction> {
   eventSubscriptions: EventSubscriptionRegistry<TurnStreamingEvent>;
   logger: Logger;
   resolveModelProviderStore: (c: Context, runAsAgent?: AgentRecord) => IModelProviderStore<TTransaction>;
+  modelPrivacyStore: IModelPrivacyStore;
   resolveMcpServerStore: (c: Context, runAsAgent?: AgentRecord) => IMcpServerWithAuthStore<TTransaction>;
   resolveSandboxProviderStore: (c: Context) => ISandboxProviderStore<TTransaction>;
   /** Full store (not just `resolveTurnSkills`): a scheduled run resolves git skills exactly like a chat turn. */
@@ -261,13 +264,19 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
   });
   // Memory wiring mirrors the chat route: without a client the turn retains nothing, so
   // a scheduled agent's turns are never summarized and never reach the Memories page.
+  const memoryReadPlan = await memoryReadPlanForActor({
+    tenant_id: item.schedule.tenant_id,
+    persona: prepared.persona,
+    foregroundFqn: prepared.persona?.model_name ?? prepared.agent.manifest.model.name,
+    modelProviderStore: deps.resolveModelProviderStore(c, prepared.agent),
+    modelPrivacyStore: deps.modelPrivacyStore,
+    memoryDir: configuration.MEMORY_MARKDOWN_DIR,
+  });
   const memoryClient = createMemoryClient({
     markdownDir: configuration.MEMORY_MARKDOWN_DIR,
     namespace: item.schedule.tenant_id,
-    vaultScope:
-      prepared.persona === undefined
-        ? undefined
-        : { personaName: prepared.persona.display_name, personaId: prepared.persona.id },
+    vaultScope: memoryReadPlan.vaultScope,
+    includeRaw: memoryReadPlan.includeRaw,
     // Same meaning-based recall wiring as the chat route: one subsystem singleton per
     // vault, degrading to keyword-only until the model is ready.
     embeddings: configuration.MEMORY_EMBEDDINGS_ENABLED
@@ -305,6 +314,7 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
       eventSubscriptions: deps.eventSubscriptions,
       agentStore: deps.agentStore,
       modelProviderStore: deps.resolveModelProviderStore(c, prepared.agent),
+      modelPrivacyStore: deps.modelPrivacyStore,
       mcpServerStore: deps.resolveMcpServerStore(c, prepared.agent),
       sandboxProviderStore: deps.resolveSandboxProviderStore(c),
       skillStore: deps.resolveSkillStore(c),

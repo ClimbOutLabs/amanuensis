@@ -1,6 +1,8 @@
 # Spec: Email Integration (v1, Gmail only)
 
-**Status:** implemented. This replaces the earlier design, which ran a separate Gmail adapter in a local container behind the connector gate. That approach is superseded and is not built; the adapter folder is kept only for people who added it as a connector, and Aman's own Gmail does not use it.
+**Status: SUPERSEDED — historical engineering evidence only.** This specification is superseded by the approved Email SPEC at `openspec/specs/email/spec.md` (see DEC-11 in `openspec/DECISIONS.md`). The dedicated Gmail integration described here is no longer the supported email integration. This file is preserved as historical engineering evidence. Its statements, including any statement that it was implemented, must not be read as current product commitments or as a claim of implementation compliance with the approved SPEC. The original text below is retained unchanged.
+
+This replaces the earlier design, which ran a separate Gmail adapter in a local container behind the connector gate. That approach is superseded and is not built; the adapter folder is kept only for people who added it as a connector, and Aman's own Gmail does not use it.
 
 ## Problem
 

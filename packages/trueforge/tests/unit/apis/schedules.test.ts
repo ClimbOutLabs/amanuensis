@@ -16,6 +16,7 @@ import { McpCatalog } from '../../../src/catalog/McpCatalog';
 import { ScheduleAgentNotFoundError, startScheduleRun } from '../../../src/controller/scheduleDispatch';
 import { BriefItemCompletionStore } from '../../../src/db/briefItemCompletionStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
@@ -114,6 +115,7 @@ function stubTurnExecutionDeps(
     eventSubscriptions: new EventSubscriptionRegistry<TurnStreamingEvent>(undefined),
     logger: winston.createLogger({ silent: true }),
     resolveModelProviderStore: () => ({}) as never,
+    modelPrivacyStore: new ModelPrivacyStore(db),
     resolveMcpServerStore: () => ({}) as never,
     resolveSkillStore: () => ({ resolveTurnSkills: async () => [] }) as never,
     resolveSandboxProviderStore: () => ({}) as never,
@@ -762,6 +764,11 @@ describe('internal schedule execution', () => {
         created_at: '2026-08-31T00:00:00.000Z',
         updated_at: '2026-08-31T00:00:00.000Z',
         updated_by: 'alice',
+        context_authorization: {
+          general_memory: { status: 'unconfigured', destination_fingerprint: null },
+          learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+        },
+        authorization_revision: 0,
       },
       session_title: 'Daily report · Monday, August 31',
     });
@@ -1115,6 +1122,7 @@ describe('audit rows for schedule firings', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const { schedule, pendingRun } = await built.scheduleStore.createScheduleAndRun({
       tenant_id: 'default',
@@ -1193,6 +1201,7 @@ describe('audit rows for schedule firings', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const { pendingRun } = await built.scheduleStore.createScheduleAndRun({
       tenant_id: 'default',
@@ -1276,6 +1285,7 @@ describe('audit rows for schedule firings', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     const sentinelSettingsStore = new SqliteSentinelSettingsStore(built.db);
     await sentinelSettingsStore.patch({
@@ -1314,7 +1324,7 @@ describe('audit rows for schedule firings', () => {
       query: 'medicine',
       created_by_subject_id: 'alice',
       exclude_session_id: null,
-      personas: { kind: 'only', persona_ids: [] },
+      personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
       from: null,
       to: null,
       limit: 8,

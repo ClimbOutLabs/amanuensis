@@ -227,6 +227,7 @@ describe('Sentinel user settings routes', () => {
       source: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await store.indexChatMessages({
       tenant_id: 'default',
@@ -240,7 +241,7 @@ describe('Sentinel user settings routes', () => {
       query: 'ferry',
       created_by_subject_id: 'searcher',
       exclude_session_id: null,
-      personas: { kind: 'only', persona_ids: [] },
+      personas: { kind: 'only', persona_ids: [], include_main_assistant: true },
       from: null,
       to: null,
       limit: 8,

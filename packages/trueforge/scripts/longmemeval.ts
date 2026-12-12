@@ -22,7 +22,9 @@ const input = z.object({
 async function retrieve(row: z.infer<typeof input>) {
   const baseDir = await mkdtemp(path.join(tmpdir(), 'aman-longmemeval-'));
   try {
-    const client = new MarkdownMemoryClient({ baseDir, namespace: 'benchmark' });
+    // The benchmark retains full exchanges and measures retrieval over them, so its
+    // bare client stands for the owner's own reads, which include raw entries.
+    const client = new MarkdownMemoryClient({ baseDir, namespace: 'benchmark', includeRaw: true });
     const items: RetainItem[] = [];
     for (const [index, session] of row.haystack_sessions.entries()) {
       const date = row.haystack_dates[index];

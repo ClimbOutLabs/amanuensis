@@ -100,6 +100,44 @@ describe('personalization context', () => {
     expect(webSearch.provenance.trusted.addresses.has('sam.rivera@example.com')).toBe(true);
   });
 
+  it('drops the learned profile from later iterations when its grant is revoked mid-turn (DR-03)', async () => {
+    const learned: PersonalizationProfile = { ...profile, learned_profile: '# Learned\n\n- Values kayak trips.' };
+    const complete = { ...learned, digest: personalizationDigest(learned) };
+    let includeLearned = true;
+    const capability = personalizationContextCapability({
+      context: () => buildPersonalizationContext(complete, { includeLearnedProfile: includeLearned }),
+      webSearch: createWebSearchTurnState(),
+      refreshContext: async () => {
+        includeLearned = false;
+      },
+    });
+    const render = (): string => {
+      const builder = InstructionBuilder.createSystemPrompt('root');
+      capability.instructionBuilders?.[0]?.(builder);
+      return builder.build();
+    };
+
+    expect(render()).toContain('Values kayak trips.');
+
+    // The per-iteration refresh runs before the next send; the builder then re-renders without the profile.
+    const processor = capability.preLLMProcessors?.[0];
+    if (processor === undefined) {
+      throw new Error('expected a preLLM processor');
+    }
+    for await (const _event of processor.processPreLLM({
+      threadId: 'main',
+      currentContextUsage: { prompt_tokens: 0, completion_tokens: 0 },
+      context: [],
+    })) {
+      // The refresh processor yields nothing.
+    }
+
+    const after = render();
+    expect(after).not.toContain('Values kayak trips.');
+    expect(after).not.toContain('<learned-profile>');
+    expect(after).toContain('Values privacy.');
+  });
+
   it('renders the learned profile last, with its provenance preamble', () => {
     const learned: PersonalizationProfile = { ...profile, learned_profile: '# Learned\n\n- Values privacy.' };
     const context = buildPersonalizationContext({ ...learned, digest: personalizationDigest(learned) });

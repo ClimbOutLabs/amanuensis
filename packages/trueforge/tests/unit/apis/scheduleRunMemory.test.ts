@@ -27,6 +27,7 @@ import { McpCatalog } from '../../../src/catalog/McpCatalog';
 import configuration from '../../../src/config';
 import { BriefItemCompletionStore } from '../../../src/db/briefItemCompletionStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 import type { IModelProviderStore } from '../../../src/db/modelProviderStore';
 import type { SessionCustom, TurnCustom } from '../../../src/db/sessionCustom';
 import { SqliteAgentStore } from '../../../src/db/sqlite/agent-store/SqliteAgentStore';
@@ -66,6 +67,11 @@ const ZARA: Persona = {
   created_at: '2026-10-01T00:00:00.000Z',
   updated_at: '2026-10-01T00:00:00.000Z',
   updated_by: 'alice',
+  context_authorization: {
+    general_memory: { status: 'unconfigured', destination_fingerprint: null },
+    learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+  },
+  authorization_revision: 0,
   display_name: 'Zara',
   aliases: [],
   instructions: 'Answer as a careful archivist.',
@@ -155,6 +161,7 @@ describe('scheduled run memory wiring', () => {
         eventSubscriptions: new EventSubscriptionRegistry<TurnStreamingEvent>(undefined),
         logger: winston.createLogger({ silent: true }),
         resolveModelProviderStore: () => ({}) as never,
+        modelPrivacyStore: new ModelPrivacyStore(db),
         resolveMcpServerStore: () => ({}) as never,
         resolveSkillStore: () => ({ resolveTurnSkills: async () => [] }) as never,
         resolveSandboxProviderStore: () => ({}) as never,

@@ -10,6 +10,11 @@ import { createMemoryVaultRouter } from '../../../src/apis/memoryVault';
 import type { RequestContext } from '../../../src/auth/identity';
 import { replaceMemoryWithExample } from '../../../src/cli/memoryExample/replace';
 import configuration from '../../../src/config';
+import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
+import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
 import { MarkdownMemoryClient } from '../../../src/runtime/memory/markdownMemoryClient';
 import { USER_STATED_ORIGIN } from '../../../src/runtime/memory/memoryOrigin';
 import { buildRetainItem } from '../../../src/runtime/memory/memoryRetain';
@@ -31,19 +36,29 @@ describe('deleting a memory by the words a chat showed', () => {
   const originalDir = configuration.MEMORY_MARKDOWN_DIR;
   let baseDir: string;
   let app: OpenAPIHono;
+  let db: ReturnType<typeof createSqliteDb>;
 
   beforeEach(async () => {
+    db = createSqliteDb(':memory:');
+    await migrateSqliteToLatest(db);
     baseDir = await mkdtemp(path.join(tmpdir(), 'vault-delete-shown-'));
     configuration.MEMORY_MARKDOWN_DIR = baseDir;
     await replaceMemoryWithExample({ baseDir, namespace: 'default', now: NOW });
     app = new OpenAPIHono();
     app.route(
       '/api/v1/memory/vault',
-      createMemoryVaultRouter({ resolveRequestContext: () => ALICE, logger: winston.createLogger({ silent: true }) }),
+      createMemoryVaultRouter({
+        resolveRequestContext: () => ALICE,
+        logger: winston.createLogger({ silent: true }),
+        personaStore: new SqlitePersonaStore(db),
+        modelPrivacyStore: new ModelPrivacyStore(db),
+        resolveModelProviderStore: () => new SqliteModelProviderStore(db),
+      }),
     );
   });
 
   afterEach(async () => {
+    await db.destroy();
     configuration.MEMORY_MARKDOWN_DIR = originalDir;
     await rm(baseDir, { recursive: true, force: true });
   });

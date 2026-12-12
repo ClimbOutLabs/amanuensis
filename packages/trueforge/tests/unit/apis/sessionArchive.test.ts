@@ -27,6 +27,7 @@ describe('archive chats', () => {
       source: null,
       is_incognito: input.incognito,
       private_expires_at: input.incognito ? new Date(Date.now() + 60_000) : null,
+      privacy_established: false,
     });
   }
 
@@ -81,6 +82,7 @@ describe('archive chats', () => {
       userRef: owner,
       currentSessionId: 'another-chat',
       personaIds: [],
+      includeMainAssistant: true,
       input: { query: 'lighthouse' },
     });
     expect(hits.map(hit => hit.session_id)).toEqual(['chat-1']);

@@ -104,7 +104,6 @@ describe('mergeImportedProvider', () => {
           updated_at: '',
         },
       ],
-      defaultModel: undefined,
       managedElsewhere: false,
     });
     expect(plan.writes).toHaveLength(1);
@@ -125,7 +124,6 @@ describe('mergeImportedProvider', () => {
         },
       ],
       existing: [],
-      defaultModel: undefined,
       managedElsewhere: false,
     });
     expect(plan.writes[0]?.manifest.base_url).toBe('https://api.openai.com/v1');
@@ -146,7 +144,6 @@ describe('mergeImportedProvider', () => {
         },
       ],
       existing: [],
-      defaultModel: undefined,
       managedElsewhere: false,
     });
     expect(plan.writes[0]?.manifest.base_url).toBe('https://llm.example.com/v1');

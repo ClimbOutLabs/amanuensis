@@ -12,6 +12,8 @@ export interface ReminderDelivery {
     kind: "reminder";
     level: TrueForge.DeliveryLevel;
     link: TrueForge.DeliveryLink | null;
+    /** Persona the originating schedule runs as, when it is persona-bound. */
+    personaId?: string | null;
     /** Why this reached the person, in plain words. */
     reason: string;
     /** When the person first saw it on any device, or null while unread. */

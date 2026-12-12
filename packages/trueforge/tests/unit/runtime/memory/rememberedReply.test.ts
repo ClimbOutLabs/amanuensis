@@ -62,7 +62,7 @@ async function recalledInANewChat(input: {
 }): Promise<{ provenance: ChatProvenance; metadata: (Record<string, string> | undefined)[] }> {
   const dir = await mkdtemp(path.join(tmpdir(), 'remembered-reply-'));
   try {
-    const client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant-1' });
+    const client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant-1', includeRaw: true });
     await client.retain({ items: input.items, operationId: 'op-1', timeoutMs: 5000 });
     if (input.edit !== undefined) {
       const listed = await client.listEntries({ namespace: '', timeoutMs: 5000 });

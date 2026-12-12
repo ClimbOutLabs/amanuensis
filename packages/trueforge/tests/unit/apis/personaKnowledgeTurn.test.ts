@@ -98,7 +98,14 @@ async function createPersona(server: ApprovalTestServer, displayName: string): P
     }),
   );
   expect(response.status).toBe(201);
-  return IdResponseSchema.parse(await response.json()).data.id;
+  const id = IdResponseSchema.parse(await response.json()).data.id;
+  // CTX-03 gate: record both context decisions (denied) before any turn may run.
+  const decisions = await server.request(
+    `/api/v1/personas/${id}/context-authorization`,
+    jsonInit({ general_memory: 'denied', learned_profile: 'denied', expected_authorization_revision: 0 }, 'PATCH'),
+  );
+  expect(decisions.status).toBe(200);
+  return id;
 }
 
 async function uploadDocument(server: ApprovalTestServer, personaId: string): Promise<string> {

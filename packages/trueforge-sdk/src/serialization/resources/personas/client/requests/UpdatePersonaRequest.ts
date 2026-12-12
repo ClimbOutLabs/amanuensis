@@ -9,11 +9,16 @@ export const UpdatePersonaRequest: core.serialization.Schema<
     serializers.UpdatePersonaRequest.Raw,
     TrueForge.UpdatePersonaRequest
 > = core.serialization.object({
+    confirmContextDisclosure: core.serialization.property(
+        "confirm_context_disclosure",
+        core.serialization.boolean().optional(),
+    ),
     persona: PersonaContent,
 });
 
 export declare namespace UpdatePersonaRequest {
     export interface Raw {
+        confirm_context_disclosure?: boolean | null;
         persona: PersonaContent.Raw;
     }
 }

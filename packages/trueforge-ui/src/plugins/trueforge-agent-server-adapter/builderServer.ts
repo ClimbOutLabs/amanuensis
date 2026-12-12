@@ -40,6 +40,13 @@ export function modelProviderLogosByName({
   return logos;
 }
 
+/**
+ * A picker row widened with the server's privacy designation. The port type is owned by
+ * `@truefoundry/assistant-ui-runtime`, outside this adapter; the flag rides along only
+ * when the user has designated the model private for its current destination.
+ */
+export type UiModelSelection = ModelSelection & { privacyDesignatedPrivate?: boolean | undefined };
+
 /** Map harness model rows onto the UI picker shape (nested provider + properties + optional logo). */
 export function toModelSelection({
   model,
@@ -47,7 +54,7 @@ export function toModelSelection({
 }: {
   model: TrueForgeApi.AvailableModel;
   logo?: string;
-}): ModelSelection {
+}): UiModelSelection {
   const { contextLength, maxOutputTokens, reasoningEfforts } = model.properties;
   return {
     id: model.modelId,
@@ -61,6 +68,7 @@ export function toModelSelection({
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
       ...(reasoningEfforts === undefined ? {} : { reasoningEfforts: [...reasoningEfforts] }),
     },
+    ...(model.privacyDesignatedPrivate === true ? { privacyDesignatedPrivate: true } : {}),
   };
 }
 

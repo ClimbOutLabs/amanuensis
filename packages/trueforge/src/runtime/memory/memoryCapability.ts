@@ -909,6 +909,8 @@ interface PageEntry {
   text: string;
   drafting: string[];
   holdsOutsideText: boolean;
+  /** Sanitized vault namespace the page was loaded from (grant revalidation). */
+  namespace: string;
   /** Sanitized lines of `text` that are the person's own words. */
   ownLines: string[];
   /** Sanitized lines of `text` that are read content. */
@@ -917,10 +919,6 @@ interface PageEntry {
 
 function pageEntryText(entry: PageEntry): string {
   return [entry.text, ...entry.drafting].join('\n');
-}
-
-function pageScreenRecordId(index: number): string {
-  return `page:#${String(index)}`;
 }
 
 /**
@@ -1050,6 +1048,9 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
   private readonly previousTurnId: string | null;
   /** Undefined when the recall screen is disabled; then recall is lossless and unscreened. */
   private readonly screenClient: ScreenClient | undefined;
+  /** INV-05 screen authorization per recalled item (owner fork E); absent, items stay unscreened (fail closed). */
+  private readonly screenAuthorize:
+    ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
   /** When false, memory recall and retention are disabled by the user for this session. */
   private readonly recallEnabled: boolean;
   /**
@@ -1063,6 +1064,11 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
   /** The turn's search state: the injected block is the person's own data, so a search carrying it asks. */
   private readonly webSearch: WebSearchTurnState | undefined;
   private recalledOutsideText = false;
+  /** Structured cache for final-send revalidation (DR-03): injected items/pages plus the plan key they were assembled under. */
+  private cachedStructured:
+    { items: RecallItem[]; pages: PageEntry[]; today: string; withheld: number; planKey: string } | undefined;
+  private readonly revalidateReadPlan:
+    (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;
   /** True only when summaries are off, so a turn is saved as its full exchange and a vanished one may be rebuilt from the chat. */
   private readonly keepsFullExchange: boolean;
   /** The person's time zone, so a recalled memory's day reads as they lived it. */
@@ -1105,6 +1111,8 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     keepsNothing?: boolean | undefined;
     loadRecallExclusions?: (() => Promise<readonly string[]>) | undefined;
     itemTrackingEnabled?: boolean | undefined;
+    screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
+    revalidateReadPlan?: (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;
   }) {
     this.client = input.client;
     this.config = input.config;
@@ -1112,6 +1120,8 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     this.sessionId = input.sessionId;
     this.previousTurnId = input.previousTurnId;
     this.screenClient = input.screenClient;
+    this.screenAuthorize = input.screenAuthorize;
+    this.revalidateReadPlan = input.revalidateReadPlan;
     this.recallEnabled = input.recallEnabled ?? true;
     this.internalSourceState = input.internalSourceState;
     this.blockWatch = input.blockWatch;
@@ -1177,10 +1187,70 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     return { applyDamping };
   }
 
+  private async currentPlanKey(): Promise<string> {
+    if (this.revalidateReadPlan === undefined) {
+      return '';
+    }
+    try {
+      const plan = await this.revalidateReadPlan();
+      return `${[...plan.namespaces].sort().join('|')}#${plan.includeRaw ? 'raw' : 'summary'}`;
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  /**
+   * DR-03 final-send revalidation: if the read plan changed since assembly
+   * (grant revoked, destination reclassified), rebuild host-added gated
+   * context from the structured cache under the current plan — tracked items
+   * are dropped, since they cannot be re-authorized piecemeal — or withhold
+   * the block entirely when revalidation itself fails.
+   */
+  private async revalidateCachedBlock(): Promise<void> {
+    if (this.revalidateReadPlan === undefined || this.cachedStructured === undefined) {
+      return;
+    }
+    let plan: { namespaces: readonly string[]; includeRaw: boolean };
+    try {
+      plan = await this.revalidateReadPlan();
+    } catch (error) {
+      this.logger.debug('Memory read-plan revalidation failed; withholding the recalled block', {
+        reason: error instanceof Error ? error.message : String(error),
+      });
+      this.cachedBlock = undefined;
+      this.cachedStructured = undefined;
+      return;
+    }
+    const key = `${[...plan.namespaces].sort().join('|')}#${plan.includeRaw ? 'raw' : 'summary'}`;
+    if (key === this.cachedStructured.planKey) {
+      return;
+    }
+    const allowed = new Set(plan.namespaces);
+    const namespaceOf = (id: string): string => (id.startsWith('md:') ? (id.slice(3).split(':')[0] ?? '') : '');
+    const items = this.cachedStructured.items.filter(
+      item => allowed.has(namespaceOf(item.id)) && (plan.includeRaw || item.metadata?.['memory_kind'] === 'summary'),
+    );
+    const pages = this.cachedStructured.pages.filter(page => allowed.has(page.namespace));
+    const formatted = formatMemoryBlock({
+      results: items,
+      budgetTokens: this.config.recallMaxTokens,
+      today: this.cachedStructured.today,
+      withheldItems: this.cachedStructured.withheld,
+      pages,
+      pagesBudgetTokens: this.config.pages.maxTokens,
+    });
+    this.cachedBlock = formatted.block;
+    this.cachedStructured = { ...this.cachedStructured, items, pages, planKey: key };
+  }
+
   async *processPreLLM(
     execution: Readonly<AgentThreadExecutionContext>,
   ): AsyncGenerator<AgentContextProcessorOutput, void, unknown> {
     if (this.ranForThisTurn) {
+      // Final-send revalidation (DR-03): later iterations re-read the current
+      // read plan and rebuild or withhold host-added gated context whose
+      // authority changed since assembly.
+      await this.revalidateCachedBlock();
       return;
     }
     this.ranForThisTurn = true;
@@ -1206,6 +1276,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       this.cachedBlock = undefined;
       this.cachedScreen = undefined;
       this.cachedLayers = undefined;
+      this.cachedStructured = undefined;
     }
     const gateSkip = this.config.preRecallGateEnabled ? classifyPreRecallGate(execution.context) : undefined;
     const stats: RecallStats = !this.recallEnabled
@@ -1469,6 +1540,13 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     // Injected even when every line was withheld or dropped: the stats line then honestly notes
     // the withholding instead of the block silently vanishing.
     this.cachedBlock = tracked === undefined ? formatted.block : `${tracked.block}\n${formatted.block}`;
+    this.cachedStructured = {
+      items: screening.injectedItems,
+      pages: screening.injectedPages,
+      today,
+      withheld: screening.withheld,
+      planKey: await this.currentPlanKey(),
+    };
     const holdsOutsideText =
       screening.injectedItems.some(item => recalledItemSource(item).kind !== 'person') ||
       screening.injectedPages.some(page => page.holdsOutsideText) ||
@@ -1561,6 +1639,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
           holdsOutsideText: page.holdsOutsideText,
           ownLines: page.ownLines.map(sanitizeMemoryLine),
           readLines: page.readLines.map(sanitizeMemoryLine),
+          namespace: page.namespace,
         })),
         stats: { ...loaded.stats, withheld: 0 },
       };
@@ -1691,34 +1770,35 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
     const budgetMs = Math.min(this.config.screen.timeoutMs, Math.max(0, this.config.recallTimeoutMs - recallMs));
     const screenDeadline = this.now() + budgetMs;
 
-    // Items first, then pages: input order is preserved through the pool, so per-kind indices and
-    // the injected order both stay stable.
-    const targets: ScreenTarget[] = [
-      ...items.map((item, index): ScreenTarget => ({
-        kind: 'item',
-        item,
-        id: itemScreenRecordId(index),
-        origin: item.metadata?.[MEMORY_ORIGIN_METADATA_KEY],
-        // The full sanitized line, prefix included, so the classifier judges every stored byte.
-        text: formatItemLine({ item, today }),
-      })),
-      ...pages.map((entry, index): ScreenTarget => ({
-        kind: 'page',
-        id: pageScreenRecordId(index),
-        origin: undefined,
-        // The classifier judges the drafting lines too, so a withheld page never leaves its lines behind.
-        text: pageEntryText(entry),
-        entry,
-      })),
-    ];
+    // INV-05 boundary (owner fork E): only items the host authorizes for the
+    // screen destination are POSTed — summary-class items with known
+    // non-private origin. Ineligible items (and all pages, whose origins are
+    // not verifiable per line) are delivered unscreened to the authorized
+    // foreground recipient and never reach the screen.
+    const unscreened = new Set<RecallItem>();
+    const eligibleItems: { item: RecallItem; index: number }[] = [];
+    for (const [index, item] of items.entries()) {
+      if (!(await this.screenAuthorize?.(item.metadata))) {
+        unscreened.add(item);
+      } else {
+        eligibleItems.push({ item, index });
+      }
+    }
+    const targets: ScreenTarget[] = eligibleItems.map(({ item, index }): ScreenTarget => ({
+      kind: 'item',
+      item,
+      id: itemScreenRecordId(index),
+      origin: item.metadata?.[MEMORY_ORIGIN_METADATA_KEY],
+      // The full sanitized line, prefix included, so the classifier judges every stored byte.
+      text: formatItemLine({ item, today }),
+    }));
 
     const outcomes = await mapWithConcurrency(targets, this.config.screen.maxConcurrency, async target => ({
       target,
       result: await this.safeClassify(target.text, Math.max(0, screenDeadline - this.now())),
     }));
 
-    const injectedItems: RecallItem[] = [];
-    const injectedPages: PageEntry[] = [];
+    const screenedInjected = new Set<RecallItem>();
     const records: MemoryScreenRecord[] = [];
     let withheld = 0;
 
@@ -1736,19 +1816,14 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
         });
         continue;
       }
-      switch (target.kind) {
-        case 'item':
-          injectedItems.push(target.item);
-          break;
-        case 'page':
-          injectedPages.push(target.entry);
-          break;
+      if (target.kind === 'item') {
+        screenedInjected.add(target.item);
       }
     }
 
     return {
-      injectedItems,
-      injectedPages,
+      injectedItems: items.filter(item => unscreened.has(item) || screenedInjected.has(item)),
+      injectedPages: pages,
       withheld,
       records,
       ran: true,
@@ -1771,7 +1846,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
       };
     }
     try {
-      return await screenClient.classify({ text, timeoutMs: deadlineMs });
+      return await screenClient.classify({ text, timeoutMs: deadlineMs, payloadKind: 'memory' });
     } catch (error) {
       return {
         ok: false,
@@ -1982,6 +2057,8 @@ function resolveScreenClient(input: {
     url: input.config.screen.url,
     authToken: input.config.screen.authToken,
     threshold: input.config.screen.threshold,
+    // Backstop at the common POST boundary: this client serves memory items only.
+    authorizePayload: ({ payloadKind }) => Promise.resolve(payloadKind === 'memory'),
   });
 }
 
@@ -2020,11 +2097,17 @@ export function memoryCapability(input: {
   loadRecallExclusions?: (() => Promise<readonly string[]>) | undefined;
   /** Whether the tracked open items are supplied ahead of the diary block this turn. Default: on. */
   itemTrackingEnabled?: boolean | undefined;
+  /** INV-05 per-item screen authorization (owner fork E); absent, nothing is screened (fail closed). */
+  screenAuthorize?: ((metadata: Readonly<Record<string, string>> | undefined) => Promise<boolean>) | undefined;
+  /** DR-03: re-reads the current memory read plan on later iterations of the same turn. */
+  revalidateReadPlan?: (() => Promise<{ namespaces: readonly string[]; includeRaw: boolean }>) | undefined;
 }): AgentCapability {
   const processor = new MemoryProcessor({
     ...input,
     blockWatch: input.pageToolsWatch,
     screenClient: resolveScreenClient(input),
+    screenAuthorize: input.screenAuthorize,
+    revalidateReadPlan: input.revalidateReadPlan,
   });
   return {
     preLLMProcessors: [processor],

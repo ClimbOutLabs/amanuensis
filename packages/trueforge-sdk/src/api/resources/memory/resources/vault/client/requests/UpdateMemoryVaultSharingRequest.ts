@@ -3,11 +3,18 @@
 /**
  * @example
  *     {
+ *         expectedRevision: 1,
  *         shares: {
  *             "key": ["value"]
  *         }
  *     }
  */
 export interface UpdateMemoryVaultSharingRequest {
+    /** True when the user confirmed the disclosure dialog for new external grants. */
+    confirmed?: boolean;
+    /** Revision from the disclosure-examples endpoint for the exact added grants; required with confirmed. */
+    disclosureRevision?: string;
+    /** Revision returned by GET sharing; the write lands only if it is still current. */
+    expectedRevision: number;
     shares: Record<string, string[]>;
 }

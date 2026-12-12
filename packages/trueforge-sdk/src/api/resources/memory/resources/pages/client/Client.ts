@@ -129,16 +129,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -268,16 +259,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -410,16 +392,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -560,16 +533,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -724,16 +688,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -874,16 +829,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -1029,16 +975,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -1193,16 +1130,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
@@ -1346,16 +1274,7 @@ export class PagesClient {
                         _response.rawResponse,
                     );
                 case 409:
-                    throw new TrueForge.ConflictError(
-                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
-                            unrecognizedObjectKeys: "passthrough",
-                            allowUnrecognizedUnionMembers: true,
-                            allowUnrecognizedEnumValues: true,
-                            skipValidation: true,
-                            breadcrumbsPrefix: ["response"],
-                        }),
-                        _response.rawResponse,
-                    );
+                    throw new TrueForge.ConflictError(_response.error.body, _response.rawResponse);
                 case 500:
                     throw new TrueForge.InternalServerError(
                         serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {

@@ -160,6 +160,20 @@ describe('export secret scrubbing', () => {
     expect(scrubber.redactionCount()).toBe(1);
   });
 
+  it('keeps a persona context authorization record intact for import', () => {
+    const scrubber = createExportScrubber([]);
+    const record = {
+      id: 'p-zara',
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'a'.repeat(64) },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+      authorization_revision: 3,
+    };
+    expect(scrubber.json(record)).toEqual(record);
+    expect(scrubber.redactionCount()).toBe(0);
+  });
+
   it('removes the body of a PEM private key through its END line, keeping the text around it', () => {
     const body = 'MIIEowIBAAKCAQEAu1SU1LfVLPHCozMxH2Mo4lgOEePzNm0tRgeLezV6ffAt0gun';
     // Banners are assembled so no literal in this file looks like a real key.

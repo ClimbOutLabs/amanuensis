@@ -54,7 +54,31 @@ async function createPersona(
   if (response.status !== 201) {
     throw new Error(`persona create failed (${String(response.status)}): ${JSON.stringify(body)}`);
   }
-  return z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
+  const id = z.object({ data: z.object({ id: z.string() }).loose() }).parse(body).data.id;
+  // CTX-03 gate: a new persona starts unconfigured, so record both decisions
+  // before any turn may run (granted here; denial is covered by gate tests).
+  const examplesResponse = await server.request(`/api/v1/personas/${id}/context-disclosure-examples`);
+  const examplesBody: unknown = await examplesResponse.json();
+  const disclosureRevision = z
+    .object({ data: z.object({ disclosure_revision: z.string() }).loose() })
+    .parse(examplesBody).data.disclosure_revision;
+  const decisions = await server.request(
+    `/api/v1/personas/${id}/context-authorization`,
+    jsonInit(
+      {
+        general_memory: 'granted',
+        learned_profile: 'granted',
+        confirmed: true,
+        disclosure_revision: disclosureRevision,
+        expected_authorization_revision: 0,
+      },
+      'PATCH',
+    ),
+  );
+  if (decisions.status !== 200) {
+    throw new Error(`persona context decisions failed (${String(decisions.status)}): ${await decisions.text()}`);
+  }
+  return id;
 }
 
 async function setPersonalization(
@@ -540,8 +564,10 @@ describe('persona switching inside one conversation', () => {
           `/api/v1/sessions/${sessionId}/turns`,
           jsonInit({ input: [{ type: 'user.message', content: 'Keira, check this.' }], stream: false }),
         );
-        expect(response.status).toBe(409);
-        // The persona was gone before admission finished; the answer model never ran.
+        // The persona was gone before admission finished; the privacy gate's
+        // persona re-read fails closed (422) before the admission freshness
+        // check, and the answer model never ran.
+        expect(response.status).toBe(422);
         expect(server.model.requests()).toHaveLength(before);
       } finally {
         freshness.mockRestore();

@@ -18,6 +18,7 @@ import type {
   ChatBySandboxId,
   CreateSessionInput,
   DeleteSessionInput,
+  EstablishSessionPrivacyInput,
   ExpiredPrivateSession,
   FindChatsBySandboxIdsInput,
   GetOwnedIdsInput,
@@ -90,6 +91,7 @@ function mapRowToSessionRecord(row: {
   external_id: string | null;
   is_incognito: boolean;
   private_expires_at: Date | null;
+  privacy_established: boolean;
   custom: Record<string, unknown> | null;
   metadata: SessionMetadata;
   metrics: SessionMetrics;
@@ -119,6 +121,7 @@ function mapRowToSessionRecord(row: {
     external_id: row.external_id,
     is_incognito: row.is_incognito,
     private_expires_at: row.private_expires_at,
+    privacy_established: row.privacy_established,
     custom: parseSessionCustom(row.custom),
     metadata: parseSessionMetadata(row.metadata),
     metrics: row.metrics,
@@ -156,6 +159,7 @@ export async function createSession(db: Kysely<Database>, input: CreateSessionIn
         external_id: input.external_id,
         is_incognito: input.is_incognito,
         private_expires_at: input.private_expires_at,
+        privacy_established: input.privacy_established,
         metrics: json({
           total_duration_ms: 0,
           total_turns: 0,
@@ -214,6 +218,23 @@ export async function deleteSession(db: Kysely<Database>, input: DeleteSessionIn
     .where('tenant_id', '=', input.tenant_id)
     .where('session_id', '=', input.session_id)
     .execute();
+}
+
+export async function establishSessionPrivacy(
+  db: Kysely<Database>,
+  input: EstablishSessionPrivacyInput,
+): Promise<ProtoSessionRecord> {
+  await db
+    .updateTable('session')
+    .set({ privacy_established: true })
+    .where('tenant_id', '=', input.tenant_id)
+    .where('session_id', '=', input.session_id)
+    .execute();
+  const record = await getSession(db, input);
+  if (record === undefined) {
+    throw new SessionNotFoundError(input.session_id);
+  }
+  return record;
 }
 
 export async function setPrivateExpiry(db: Kysely<Database>, input: SetPrivateExpiryInput): Promise<void> {

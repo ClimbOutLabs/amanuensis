@@ -84,7 +84,7 @@ describe('turn memory with findings and reply notes', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'memory-notes-'));
-    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant' });
+    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant', includeRaw: true });
     scripted.person = '{"facts": []}';
     scripted.notes = '{"findings": [], "responses": []}';
   });

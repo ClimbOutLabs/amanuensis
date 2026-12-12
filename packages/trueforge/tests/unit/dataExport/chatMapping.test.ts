@@ -26,6 +26,7 @@ async function buildSession() {
     source: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
   await store.createTurn(
     makeCreateTurnInput({

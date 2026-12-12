@@ -26,6 +26,7 @@ import type { IModelProviderStore } from '../../db/modelProviderStore';
 import type { ModelProperties, ReasoningEffort } from '../../schemas/modelProvider';
 import { readMemoryHelperModel } from '../memoryHelperModelSettings';
 import { modelIdentity, type TurnModelUsage } from '../modelUsage';
+import { PrivacyDispatchGuardLLM } from '../privacyPolicy';
 import { getModelDetails } from '../sessionResources';
 import { meterHelperLlm, type TokenFactoryBudget } from '../tokenFactoryBudget';
 import { localDay } from './localDay';
@@ -863,6 +864,7 @@ export async function askSummaryModel({
   isReadable,
   maxOutputTokens = SUMMARIZE_MAX_OUTPUT_TOKENS,
   logger,
+  authorize,
 }: {
   messages: { role: 'system' | 'user'; content: string }[];
   modelFqn: string;
@@ -871,6 +873,8 @@ export async function askSummaryModel({
   isReadable: (reply: string) => boolean;
   maxOutputTokens?: number | undefined;
   logger: Logger;
+  /** Final-send privacy check (PRIV-03/07); runs before every attempt's call, retry included. */
+  authorize?: (() => Promise<void>) | undefined;
 }): Promise<HelperModelAnswer> {
   // One attempt over one client: the call, its cut-off retry, and the reading of the reply. Both attempts
   // run this same shape, so a retried attempt behaves exactly like a first one.
@@ -898,7 +902,10 @@ export async function askSummaryModel({
     withSummarizeSlot(async (): Promise<SummaryAttempt> => {
       let llm: ILLM;
       try {
-        llm = await resolveLlm(modelFqn);
+        llm =
+          authorize === undefined
+            ? await resolveLlm(modelFqn)
+            : new PrivacyDispatchGuardLLM({ llm: await resolveLlm(modelFqn), authorize });
       } catch (error) {
         return { kind: 'unresolved', reason: error instanceof Error ? error.message : String(error) };
       }
@@ -1014,6 +1021,8 @@ export async function summarizeTurnContent(params: {
   onItemFlags?: ((flags: readonly ItemFlag[]) => void) | undefined;
   /** Test seam; production leaves it unset and resolves a VercelAILLM over the configured provider. */
   resolveLlm?: ((modelFqn: string) => Promise<ILLM>) | undefined;
+  /** PRIV-03/07 rung eligibility rechecked at send; false refuses the dispatch. */
+  authorizeSummaryDispatch?: ((modelFqn: string) => Promise<boolean>) | undefined;
 }): Promise<SummarizeTurnResult> {
   const { summarizationModelFqn, logger, vaultDir } = params;
   // A long turn keeps its start and its end, and the model is told that the middle is missing.
@@ -1052,6 +1061,18 @@ export async function summarizeTurnContent(params: {
     resolveLlm: params.resolveLlm ?? summaryLlmResolver(params),
     isReadable: reply => parseSummaryReply(reply).kind !== 'unreadable',
     logger,
+    authorize:
+      params.authorizeSummaryDispatch === undefined
+        ? undefined
+        : async () => {
+            if (!(await params.authorizeSummaryDispatch?.(summarizationModelFqn))) {
+              const refusal = new Error(
+                'This chat is private, so its memory summary needs a model you marked private.',
+              );
+              refusal.name = 'PrivacyDispatchRefusedError';
+              throw refusal;
+            }
+          },
   });
   if (answer.status === 'failed') {
     return { status: 'failed', reason: answer.reason, fallback: answer.fallback };

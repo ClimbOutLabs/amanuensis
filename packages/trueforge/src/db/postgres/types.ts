@@ -55,6 +55,7 @@ import type {
 } from '../goalStore';
 import type { LocalUserTable } from '../localUserStore';
 import type { OAuthClient, OAuthPendingAuthorizationData, OAuthServer, OAuthToken } from '../mcpServerStore';
+import type { ModelPrivacyDesignationTable } from '../modelPrivacyStore';
 import type { NoticingCheckpointTable, NoticingEventTable, ReachLeaseTable } from '../noticingStore';
 import type { PersonTimezoneTable } from '../personTimezoneStore';
 import type { PhoneCallTable } from '../phoneCallStore';
@@ -149,6 +150,8 @@ export interface SessionTable {
   external_id: string | null;
   /** A private chat, fixed at create. */
   is_incognito: boolean;
+  /** One-way conversation privacy (PRIV-02); distinct from is_incognito. */
+  privacy_established: boolean;
   /** When a private chat is deleted; null exactly when `is_incognito` is false (`session_private_expiry_check`). */
   private_expires_at: Date | null;
   /** top: caller-owned opaque extension; never mixed with store state */
@@ -836,6 +839,12 @@ export interface PersonaTable {
   aliases: JSONColumnType<string[], string[] | string, string[] | string>;
   instructions: string;
   model_name: string;
+  context_authorization: JSONColumnType<
+    import('../../personas/persona').PersonaContextAuthorization,
+    import('../../personas/persona').PersonaContextAuthorization | string,
+    import('../../personas/persona').PersonaContextAuthorization | string
+  >;
+  authorization_revision: number;
   created_at: Date;
   updated_at: Date;
   updated_by: string;
@@ -1069,6 +1078,7 @@ export interface Database {
   thread_context_log: ThreadContextLogTable;
   thread_capability_state: ThreadCapabilityStateTable;
   model_provider: ModelProviderTable;
+  model_privacy_designation: ModelPrivacyDesignationTable;
   skill: SkillTable;
   sandbox_provider: SandboxProviderTable;
   agent: AgentTable;

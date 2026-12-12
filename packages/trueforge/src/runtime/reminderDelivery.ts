@@ -100,6 +100,7 @@ export async function deliverReminder(params: {
         kind: 'reminder',
         level: decision.delivered,
         text: feedText(what),
+        ...(schedule.persona_id === null ? {} : { persona_id: schedule.persona_id }),
         reason: joinReasons([reason, ...decision.steps]),
         link: chatId === null ? null : { type: 'chat', session_id: chatId },
         created_at: now,

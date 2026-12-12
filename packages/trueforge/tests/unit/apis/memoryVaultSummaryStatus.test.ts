@@ -13,6 +13,11 @@ import { z } from 'zod';
 import { createMemoryVaultRouter } from '../../../src/apis/memoryVault';
 import type { RequestContext } from '../../../src/auth/identity';
 import configuration from '../../../src/config';
+import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
+import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
 import { MarkdownMemoryClient } from '../../../src/runtime/memory/markdownMemoryClient';
 
 const ALICE: RequestContext = {
@@ -35,8 +40,11 @@ describe('memory vault summary status', () => {
   const originalDir = configuration.MEMORY_MARKDOWN_DIR;
   let baseDir: string;
   let app: OpenAPIHono;
+  let db: ReturnType<typeof createSqliteDb>;
 
   beforeEach(async () => {
+    db = createSqliteDb(':memory:');
+    await migrateSqliteToLatest(db);
     baseDir = await mkdtemp(join(tmpdir(), 'vault-summary-status-'));
     configuration.MEMORY_MARKDOWN_DIR = baseDir;
     app = new OpenAPIHono();
@@ -45,11 +53,15 @@ describe('memory vault summary status', () => {
       createMemoryVaultRouter({
         resolveRequestContext: () => ALICE,
         logger: winston.createLogger({ silent: true }),
+        personaStore: new SqlitePersonaStore(db),
+        modelPrivacyStore: new ModelPrivacyStore(db),
+        resolveModelProviderStore: () => new SqliteModelProviderStore(db),
       }),
     );
   });
 
   afterEach(async () => {
+    await db.destroy();
     configuration.MEMORY_MARKDOWN_DIR = originalDir;
     await rm(baseDir, { recursive: true, force: true });
   });

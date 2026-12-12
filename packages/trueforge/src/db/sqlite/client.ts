@@ -204,6 +204,7 @@ const JSON_RESULT_COLUMNS = new Set([
   'approval_refusals',
   'task_checklist',
   'aliases',
+  'context_authorization',
   'implementation_plan_grant',
   'created_by_subject',
   'source',

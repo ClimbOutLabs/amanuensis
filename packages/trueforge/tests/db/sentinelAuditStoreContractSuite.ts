@@ -47,6 +47,7 @@ async function createChat(env: SentinelAuditStoreContractEnv, sessionId: string)
     custom: null,
     is_incognito: false,
     private_expires_at: null,
+    privacy_established: false,
   });
 }
 
@@ -142,6 +143,7 @@ export function runSentinelAuditStoreContractSuite(getEnv: () => SentinelAuditSt
       custom: null,
       is_incognito: false,
       private_expires_at: null,
+      privacy_established: false,
     });
     await env.sessions.updateSession({
       tenant_id: 't1',

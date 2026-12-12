@@ -15,10 +15,26 @@ const MemoryVaultEntrySchema = z.object({
 /** Per-persona sharing config: which vault namespaces each persona may read. */
 const MemoryVaultSharingSchema = z.object({
   shares: z.record(z.string(), z.array(z.string())),
+  revision: z.number().optional(),
+  grant_fingerprints: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
 export type MemoryVaultEntry = z.infer<typeof MemoryVaultEntrySchema>;
-export type MemoryVaultSharing = z.infer<typeof MemoryVaultSharingSchema>;
+export type MemoryVaultSharing = {
+  shares: Record<string, string[]>;
+  /** Compare-and-commit revision; increases on every write. Absent from older servers. */
+  revision?: number | undefined;
+  /** Destination fingerprints stamped per grantee and vault namespace at grant time. */
+  grantFingerprints?: Record<string, Record<string, string>> | undefined;
+};
+
+/** One sharing write: the full shares map plus the revision the client saw. */
+export type UpdateMemoryVaultSharing = {
+  shares: Record<string, string[]>;
+  expectedRevision: number;
+  confirmed?: boolean | undefined;
+  disclosureRevision?: string | undefined;
+};
 
 /** One older note the person may mark as their own words. */
 export type MemoryVaultReviewNote = {
@@ -80,7 +96,7 @@ export interface MemoryVaultCatalog {
     entries: Array<{ text: string; timestamp?: string }>;
   }): Promise<{ namespace: string; imported: number }>;
   getSharing(): Promise<MemoryVaultSharing>;
-  updateSharing(sharing: MemoryVaultSharing): Promise<MemoryVaultSharing>;
+  updateSharing(sharing: UpdateMemoryVaultSharing): Promise<MemoryVaultSharing>;
   /** Older notes the person may mark as their own. A server without them leaves these out. */
   listReviewNotes?(options: { namespace?: string; cursor?: string }): Promise<MemoryVaultReviewList>;
   markReviewNotes?(options: { namespace?: string; entryIds: string[] }): Promise<MemoryVaultReviewResult>;
@@ -123,7 +139,12 @@ function parseSharing(body: unknown): MemoryVaultSharing {
   if (!parsed.success) {
     throw new Error('The server returned an unexpected memory payload');
   }
-  return parsed.data.data;
+  const data = parsed.data.data;
+  return {
+    shares: data.shares,
+    ...(data.revision === undefined ? {} : { revision: data.revision }),
+    ...(data.grant_fingerprints === undefined ? {} : { grantFingerprints: data.grant_fingerprints }),
+  };
 }
 
 /**
@@ -250,7 +271,18 @@ export function createMemoryVaultCatalog(options: CreateTrueForgeClientOptions =
       };
     },
     getSharing: () => request('GET', '/api/v1/memory/vault/sharing', undefined, parseSharing),
-    updateSharing: sharing => request('PUT', '/api/v1/memory/vault/sharing', sharing, parseSharing),
+    updateSharing: sharing =>
+      request(
+        'PUT',
+        '/api/v1/memory/vault/sharing',
+        {
+          shares: sharing.shares,
+          expected_revision: sharing.expectedRevision,
+          ...(sharing.confirmed === undefined ? {} : { confirmed: sharing.confirmed }),
+          ...(sharing.disclosureRevision === undefined ? {} : { disclosure_revision: sharing.disclosureRevision }),
+        },
+        parseSharing,
+      ),
   };
 }
 

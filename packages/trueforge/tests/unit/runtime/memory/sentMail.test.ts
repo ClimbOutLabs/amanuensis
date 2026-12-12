@@ -220,7 +220,7 @@ describe('a sent message in memory', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'sent-mail-'));
-    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant' });
+    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant', includeRaw: true });
   });
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -408,7 +408,7 @@ describe('saving sent messages safely', () => {
 
   beforeEach(async () => {
     dir = await mkdtemp(path.join(tmpdir(), 'sent-mail-safe-'));
-    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant' });
+    client = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant', includeRaw: true });
   });
   afterEach(async () => {
     jest.restoreAllMocks();
@@ -478,7 +478,12 @@ describe('saving sent messages safely', () => {
     });
     jest.spyOn(subsystem, 'ensureWarmed').mockImplementation(() => undefined);
     const indexed = jest.spyOn(subsystem, 'indexNewEntries').mockImplementation(() => undefined);
-    const target = new MarkdownMemoryClient({ baseDir: dir, namespace: 'tenant', embeddings: () => subsystem });
+    const target = new MarkdownMemoryClient({
+      baseDir: dir,
+      namespace: 'tenant',
+      embeddings: () => subsystem,
+      includeRaw: true,
+    });
     await Promise.all([
       save({ target, callId: 'a', body: 'First.' }),
       save({ target, callId: 'b', body: 'Second.' }),

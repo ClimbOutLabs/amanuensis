@@ -20,7 +20,7 @@ import type { TokenFactoryBudget } from '../tokenFactoryBudget';
 import { withoutAbilityNotes } from './assistantAbilityNotes';
 import { appendHandledNote } from './handledNotes';
 import { localDay } from './localDay';
-import { normalizedEntryBody, SESSION_ID_METADATA_KEY } from './markdownMemoryFiles';
+import { MEMORY_KIND_METADATA_KEY, normalizedEntryBody, SESSION_ID_METADATA_KEY } from './markdownMemoryFiles';
 import { trackMemoryBackgroundWork } from './memoryBackgroundWork';
 import type { MemoryClient, RetainItem, WrittenEntry } from './memoryClient';
 import { isOperationCompletedStatus, isOperationFailedStatus } from './memoryClient';
@@ -113,6 +113,8 @@ export function buildRetainItem(params: BuildRetainItemParams): RetainItem | und
       turn_id: params.turnId,
       source: 'aman-chat',
       [MEMORY_ORIGIN_METADATA_KEY]: params.origin,
+      // OD-5: verbatim exchange vs summarized facts, tagged at write time.
+      [MEMORY_KIND_METADATA_KEY]: params.memoryText === undefined ? 'raw' : 'summary',
     },
   };
   return item;
@@ -149,6 +151,13 @@ export interface SummarizeTurnContext {
   profileLines?: readonly string[] | undefined;
   /** Test seam; production leaves it unset and resolves a model client over the configured provider. */
   resolveLlm?: ((modelFqn: string) => Promise<ILLM>) | undefined;
+  /**
+   * PRIV-03/07 rung eligibility rechecked at send time: resolves true when the
+   * rung model may process this (possibly private) turn's exchange right now.
+   */
+  authorizeSummaryDispatch?: ((modelFqn: string) => Promise<boolean>) | undefined;
+  /** Nightly tidy only: whether raw entries may be shown to the chosen sorter model (OD-5). */
+  includeRaw?: boolean | undefined;
 }
 
 /** A line as compared for the profile guard: case, surrounding space, and a leading bullet do not count. */
@@ -456,6 +465,7 @@ async function decideNotes({
     modelUsage: summarize.modelUsage,
     logger: params.logger,
     resolveLlm: summarize.resolveLlm,
+    authorizeSummaryDispatch: summarize.authorizeSummaryDispatch,
     itemLines: items?.lines,
     onItemFlags:
       items === undefined
@@ -524,6 +534,7 @@ async function decidePersonFacts(params: SubmitRetainParams, items?: TurnItemCon
       profileLines: params.profileLearning?.knownLines,
       vaultDir: params.client.pagesWriteDir?.(),
       resolveLlm: summarize.resolveLlm,
+      authorizeSummaryDispatch: summarize.authorizeSummaryDispatch,
       itemLines: items?.lines,
       onItemFlags:
         items === undefined
@@ -689,9 +700,12 @@ function logTurnMemoryNotSaved(
 function noteRetainItems({
   params,
   notes,
+  kind,
 }: {
   params: SubmitRetainParams;
   notes: readonly LabeledNote[];
+  /** OD-5 kind for every note in this group: raw only for a turn kept in full. */
+  kind: 'raw' | 'summary';
 }): RetainItem[] {
   const bySource = new Map<MemoryNoteSource, LabeledNote[]>();
   for (const note of notes) {
@@ -715,6 +729,7 @@ function noteRetainItems({
         note: { source: first.source, date: first.date, text },
         documentId: `aman-${params.sessionId}-${params.turnId}-note-${String(index)}`,
         chatReadNothing: params.chatReadNothing === true && params.origin === USER_STATED_ORIGIN,
+        kind,
       }),
     );
     index += 1;
@@ -730,6 +745,7 @@ export function noteRetainItem({
   note,
   documentId,
   chatReadNothing,
+  kind = 'summary',
 }: {
   sessionId: string;
   turnId: string;
@@ -738,6 +754,8 @@ export function noteRetainItem({
   documentId: string;
   /** Whether the chat had read nothing from outside when this note was made; it counts only on a reply note. */
   chatReadNothing: boolean;
+  /** OD-5 kind; raw only for a turn kept in full. */
+  kind?: 'raw' | 'summary' | undefined;
 }): RetainItem {
   return {
     content: noteRetainContent({ text: note.text, source: note.source, date: note.date }),
@@ -750,6 +768,7 @@ export function noteRetainItem({
       [MEMORY_ORIGIN_METADATA_KEY]: TOOL_INGESTED_ORIGIN,
       [NOTE_SOURCE_METADATA_KEY]: note.source,
       [NOTE_DATE_METADATA_KEY]: note.date,
+      [MEMORY_KIND_METADATA_KEY]: kind,
       ...(chatReadNothing && note.source === ASSISTANT_RESPONSE_SOURCE
         ? { [REPLY_READ_NOTHING_METADATA_KEY]: 'true' }
         : {}),
@@ -880,7 +899,11 @@ async function attemptRetainSubmission(
     await params.client.completeOperation?.(retainOperationId({ sessionId: params.sessionId, turnId: params.turnId }));
     return 'skipped';
   }
-  const noteItems = noteRetainItems({ params, notes: memory.notes });
+  const noteItems = noteRetainItems({
+    params,
+    notes: memory.notes,
+    kind: memory.kind === 'exchange' ? 'raw' : 'summary',
+  });
   const personItem =
     memory.kind === 'notes'
       ? undefined

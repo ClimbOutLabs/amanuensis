@@ -9,7 +9,9 @@ describe("VaultClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
-        const rawResponseBody = { data: [{ id: "id", persona: "persona", text: "text", timestamp: "timestamp" }] };
+        const rawResponseBody = {
+            data: [{ id: "id", memory_kind: "raw", persona: "persona", text: "text", timestamp: "timestamp" }],
+        };
 
         server
             .mockEndpoint()
@@ -24,6 +26,7 @@ describe("VaultClient", () => {
             data: [
                 {
                     id: "id",
+                    memoryKind: "raw",
                     persona: "persona",
                     text: "text",
                     timestamp: "timestamp",
@@ -615,7 +618,9 @@ describe("VaultClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
-        const rawResponseBody = { data: { shares: { key: ["value"] } } };
+        const rawResponseBody = {
+            data: { grant_fingerprints: { key: { key: "value" } }, revision: 1, shares: { key: ["value"] } },
+        };
 
         server
             .mockEndpoint()
@@ -628,6 +633,12 @@ describe("VaultClient", () => {
         const response = await client.memory.vault.getSharing();
         expect(response).toEqual({
             data: {
+                grantFingerprints: {
+                    key: {
+                        key: "value",
+                    },
+                },
+                revision: 1,
                 shares: {
                     key: ["value"],
                 },
@@ -676,8 +687,10 @@ describe("VaultClient", () => {
     test("update_sharing (1)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
-        const rawRequestBody = { shares: { key: ["value"] } };
-        const rawResponseBody = { data: { shares: { key: ["value"] } } };
+        const rawRequestBody = { expected_revision: 1, shares: { key: ["value"] } };
+        const rawResponseBody = {
+            data: { grant_fingerprints: { key: { key: "value" } }, revision: 1, shares: { key: ["value"] } },
+        };
 
         server
             .mockEndpoint()
@@ -689,12 +702,19 @@ describe("VaultClient", () => {
             .build();
 
         const response = await client.memory.vault.updateSharing({
+            expectedRevision: 1,
             shares: {
                 key: ["value"],
             },
         });
         expect(response).toEqual({
             data: {
+                grantFingerprints: {
+                    key: {
+                        key: "value",
+                    },
+                },
+                revision: 1,
                 shares: {
                     key: ["value"],
                 },
@@ -705,7 +725,7 @@ describe("VaultClient", () => {
     test("update_sharing (2)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
-        const rawRequestBody = { shares: { shares: ["shares", "shares"] } };
+        const rawRequestBody = { expected_revision: 1, shares: { shares: ["shares", "shares"] } };
         const rawResponseBody = { error: { message: "message" } };
 
         server
@@ -719,6 +739,7 @@ describe("VaultClient", () => {
 
         await expect(async () => {
             return await client.memory.vault.updateSharing({
+                expectedRevision: 1,
                 shares: {
                     shares: ["shares", "shares"],
                 },
@@ -729,7 +750,7 @@ describe("VaultClient", () => {
     test("update_sharing (3)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
-        const rawRequestBody = { shares: { shares: ["shares", "shares"] } };
+        const rawRequestBody = { expected_revision: 1, shares: { shares: ["shares", "shares"] } };
         const rawResponseBody = { error: { message: "message" } };
 
         server
@@ -743,6 +764,7 @@ describe("VaultClient", () => {
 
         await expect(async () => {
             return await client.memory.vault.updateSharing({
+                expectedRevision: 1,
                 shares: {
                     shares: ["shares", "shares"],
                 },
@@ -753,7 +775,32 @@ describe("VaultClient", () => {
     test("update_sharing (4)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
-        const rawRequestBody = { shares: { shares: ["shares", "shares"] } };
+        const rawRequestBody = { expected_revision: 1, shares: { shares: ["shares", "shares"] } };
+        const rawResponseBody = { key: "value" };
+
+        server
+            .mockEndpoint()
+            .put("/api/v1/memory/vault/sharing")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(409)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.memory.vault.updateSharing({
+                expectedRevision: 1,
+                shares: {
+                    shares: ["shares", "shares"],
+                },
+            });
+        }).rejects.toThrow(TrueForgeTypes.ConflictError);
+    });
+
+    test("update_sharing (5)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_revision: 1, shares: { shares: ["shares", "shares"] } };
         const rawResponseBody = { error: { message: "message" } };
 
         server
@@ -767,6 +814,7 @@ describe("VaultClient", () => {
 
         await expect(async () => {
             return await client.memory.vault.updateSharing({
+                expectedRevision: 1,
                 shares: {
                     shares: ["shares", "shares"],
                 },
@@ -942,7 +990,9 @@ describe("VaultClient", () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
         const rawRequestBody = { text: "text" };
-        const rawResponseBody = { data: { id: "id", persona: "persona", text: "text", timestamp: "timestamp" } };
+        const rawResponseBody = {
+            data: { id: "id", memory_kind: "raw", persona: "persona", text: "text", timestamp: "timestamp" },
+        };
 
         server
             .mockEndpoint()
@@ -959,6 +1009,7 @@ describe("VaultClient", () => {
         expect(response).toEqual({
             data: {
                 id: "id",
+                memoryKind: "raw",
                 persona: "persona",
                 text: "text",
                 timestamp: "timestamp",

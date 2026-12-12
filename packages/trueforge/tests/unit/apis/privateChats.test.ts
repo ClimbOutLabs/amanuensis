@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
 
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { AgentSpecSchema, Sessions } from '@truefoundry/trueforge-core/agent-session';
@@ -98,6 +99,7 @@ describe('private chats over HTTP', () => {
       sentinelAuditStore: new SentinelAuditStore(db),
       activeTurns: new ActiveTurnRegistry(),
       resolveModelProviderStore: () => modelProviderStore,
+      modelPrivacyStore: new ModelPrivacyStore(db),
       resolveMcpServerStore: () => mcpServerStore,
       resolveSkillStore: () => skillStore,
       resolveAgentStore: () => agentStore,
@@ -117,6 +119,7 @@ describe('private chats over HTTP', () => {
         personaStore: new SqlitePersonaStore(db),
         resolveAgentStore: () => agentStore,
         resolveModelProviderStore: () => modelProviderStore,
+        modelPrivacyStore: new ModelPrivacyStore(db),
         resolveRequestContext: () => caller,
       }),
     );

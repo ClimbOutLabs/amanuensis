@@ -676,6 +676,8 @@ export async function summarizeTurnNotes(params: {
   onItemFlags?: ((flags: readonly ItemFlag[]) => void) | undefined;
   /** Test seam; production resolves a model over the configured provider. */
   resolveLlm?: ((modelFqn: string) => Promise<ILLM>) | undefined;
+  /** PRIV-03/07 rung eligibility rechecked at send; false refuses the dispatch. */
+  authorizeSummaryDispatch?: ((modelFqn: string) => Promise<boolean>) | undefined;
 }): Promise<TurnNote[]> {
   const { summarizationModelFqn, logger } = params;
   const results = boundedToolResults(params.results);
@@ -702,6 +704,16 @@ export async function summarizeTurnNotes(params: {
     resolveLlm: params.resolveLlm ?? summaryLlmResolver(params),
     isReadable: reply => NotesReplySchema.safeParse(extractReplyJson(reply)).success,
     logger,
+    authorize:
+      params.authorizeSummaryDispatch === undefined
+        ? undefined
+        : async () => {
+            if (!(await params.authorizeSummaryDispatch?.(summarizationModelFqn))) {
+              const refusal = new Error('This chat is private, so its memory notes need a model you marked private.');
+              refusal.name = 'PrivacyDispatchRefusedError';
+              throw refusal;
+            }
+          },
   });
   if (answer.status !== 'answered') {
     logger.debug('Memory note summarization failed', { reason: answer.reason });
