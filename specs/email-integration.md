@@ -98,12 +98,13 @@ Any other tool name is refused. A raw send that skips the draft does not exist.
 
 ## Accounts connected with an app password
 
-An account connected with an app password uses the Email connector, whose own tools include a send that writes and sends a message in one call. Aman holds it to the same rule as Gmail: draft, approve, send, approve.
+An account connected with an app password uses the Email connector, whose own tools include a send that writes and sends a message in one call. Saving a draft and sending are separate steps on this connector, and each one asks on its own card. Gmail keeps its own rule above: a Gmail send still goes through a saved draft.
 
-- **A draft comes first.** `save_draft` always asks, with a card that shows the account, the recipients, the subject and the whole text. No standing answer covers it. Approving saves the draft in the account's Drafts folder and sends nothing.
-- **A send needs an approved draft.** `send_email` is refused, with no card, unless its recipients, copies, subject, text and attachments match a draft the user approved and that was saved. The refusal tells the model to save a draft first. A changed message is a new draft.
-- **A send still asks.** A send that matches an approved draft shows the send card with the whole message again. Once the message goes out, that draft cannot be sent a second time.
-- **A forward takes the same two steps.** The connector has no draft form for a forward, so the first card keeps the forward as a draft and sends nothing, and the second card sends it. The card shows the note, the message being forwarded and the names of the files sent with it.
+- **A draft is its own step.** `save_draft` always asks, with a card that shows the account, the recipients, the subject and the whole text. No standing answer covers it. Approving saves the draft in the account's Drafts folder and sends nothing.
+- **A send does not need a draft first.** `send_email` shows the send card with the whole message, whether or not a draft of it was saved. Approving that card sends the message.
+- **What is sent is what the card showed.** The approval is tied to the exact recipients, copies, subject, text and attachments on the send card. A dispatch that differs from the card is refused before anything goes out, and the approval cannot be used again.
+- **A send backed by a draft uses it up.** When a send matches a saved draft the user approved, that draft is used by the send, so the same draft cannot back a second send. A send that fails gives the draft back.
+- **A forward takes two steps.** The connector has no draft form for a forward, so the first card keeps the forward as a draft and sends nothing, and the second card sends it. The card shows the note, the message being forwarded and the names of the files sent with it.
 - **What is remembered.** Aman keeps a fingerprint of each approved draft in a file beside the account's send list, never the addresses or the text. It survives a restart and is dropped after 30 days or once the message is sent.
 
 Tests use synthetic data only.

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { ToolOutputScreenDecision } from '../../schemas/toolOutputScreen';
 import { isRecipientPolicyDenial } from '../email/mailConnector/recipientRefusal';
+import { stampedMailCardStep, storedMailCardStep } from '../email/mailConnector/storedMailCard';
+import { isMailSendToolName } from '../email/mailConnector/toolContract';
 import {
   ImplementationPlanAdmissionBlockedError,
   StructuredEditPreconditionBlockedError,
@@ -1255,6 +1257,53 @@ interface ToolCallExecutionOutcome {
   admissionProvenance: ToolAdmissionProvenance;
 }
 
+/**
+ * The mail step context for a card stored before the step stamp existed, settled from the stored
+ * record alone. Only an approved card is settled this way: an unapproved call is classified
+ * afresh by the tool set and shows its own card. A record that cannot establish what its card
+ * presented is marked unknown, so dispatch asks afresh instead of reading the current draft state.
+ */
+function storedMailCardContext(input: {
+  toolCall: InternalEnrichedToolCall;
+  approved: boolean;
+}): { mail_step: 'keep' | 'send'; mail_draft_backed: boolean } | { mail_step_unknown: true } | Record<string, never> {
+  if (!input.approved) {
+    return {};
+  }
+  const stored = storedMailCardStep(input.toolCall.tool_info);
+  if (stored === undefined) {
+    return {};
+  }
+  if (stored === 'unknown') {
+    return { mail_step_unknown: true };
+  }
+  return { mail_step: stored.mail_step, mail_draft_backed: stored.mail_draft_backed };
+}
+
+/**
+ * The mail step context for a stamped mail send card, validated as one contract by the stamped
+ * card reading: a stamp whose record is missing a field the step depends on, or whose stamp
+ * contradicts the card it stamps, is marked unknown, so dispatch asks afresh instead of running
+ * the stamp with a missing field read as a default. A stamped call on any other tool keeps the
+ * stamp it carries, unchanged.
+ */
+function stampedMailCardContext(input: {
+  toolCall: InternalEnrichedToolCall;
+}): { mail_step: 'keep' | 'send'; mail_draft_backed: boolean } | { mail_step_unknown: true } {
+  const info = input.toolCall.tool_info;
+  if (info.mail_step === undefined) {
+    return { mail_step_unknown: true };
+  }
+  if (!isMailSendToolName(info.original_tool_name)) {
+    return { mail_step: info.mail_step, mail_draft_backed: info.mail_draft_backed === true };
+  }
+  const stamped = stampedMailCardStep(info);
+  if (stamped === undefined || stamped === 'unknown') {
+    return { mail_step_unknown: true };
+  }
+  return { mail_step: stamped.mail_step, mail_draft_backed: stamped.mail_draft_backed };
+}
+
 function admissionForCall(input: {
   toolCallId: string;
   approvalDecisions: ReadonlyMap<string, ApprovalDecision>;
@@ -2043,6 +2092,12 @@ export async function executeToolCalls({
             ...(toolCall.tool_info.browser_element === undefined
               ? {}
               : { browser_element_precondition: toolCall.tool_info.browser_element }),
+            ...(toolCall.tool_info.mail_step === undefined
+              ? storedMailCardContext({
+                  toolCall,
+                  approved: approvalDecisions.get(toolCall.id)?.status === 'allow',
+                })
+              : stampedMailCardContext({ toolCall })),
           },
         );
       };

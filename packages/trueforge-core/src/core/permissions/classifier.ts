@@ -223,7 +223,7 @@ import {
 
 import { CALDAV_SERVER_NAME, isCaldavReadToolName } from '../calendar/caldav/toolContract';
 import { isSkillBlockedHost } from '../connectors/apiServices';
-import { MAIL_DRAFT_FIRST_DETAIL, mailDraftKey } from '../email/mailConnector/approvedDrafts';
+import { mailDraftKey } from '../email/mailConnector/approvedDrafts';
 import { forwardedSubject } from '../email/mailConnector/forwardReview';
 import {
   HOME_ASSISTANT_SERVER_NAME,
@@ -3245,9 +3245,11 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
   // approving adds the addresses to this account's list and saves the draft, and nothing is sent.
   const mailFacts = await mailCardFacts({ action, ctx });
   // A request already too long to show whole keeps its plain listing, which says what was cut.
-  // A message goes out in two steps, each with its own card: the draft first, then the send. A send
-  // that matches no draft the person approved is not a send yet. A new message is refused, because
-  // the draft tool saves it first; a forward has no draft tool, so its first card keeps it as a draft.
+  // Saving a draft and sending are separate steps, each with its own card. A send asks on its own
+  // send card whether or not a draft of it was approved first. A forward has no draft tool, so a
+  // forward with no draft on file is kept as a draft on its first card instead of sending. The card
+  // settles which of the two this call is: the step and the draft backing are stamped on the
+  // decision here, and dispatch runs what the card showed even if the draft state has since changed.
   const draftApproved =
     isHostMailSend(action) &&
     (await ctx.services.mail_approved_drafts.has({
@@ -3255,14 +3257,9 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
       created_by: ctx.created_by,
       key: mailDraftKey({ tool_name: action.tool_name, params: action.canonical_params }),
     }));
-  if (isHostMailSend(action) && !draftApproved && action.tool_name !== MAIL_FORWARD_TOOL_NAME) {
-    return autoDenyDecision({
-      reason: 'draft_first',
-      reason_detail: MAIL_DRAFT_FIRST_DETAIL,
-      sensitive_read: readsPrivateData,
-    });
-  }
-  const draft = isHostMailDraft(action) || (isHostMailSend(action) && !draftApproved);
+  const draft =
+    isHostMailDraft(action) ||
+    (isHostMailSend(action) && action.tool_name === MAIL_FORWARD_TOOL_NAME && !draftApproved);
   const mailMessage = extraction.fields.outbound_truncated ? null : hostMailMessage({ action, draft });
   const newMailRecipients = mailFacts.new_recipients;
   if (newMailRecipients.length > 0) {
@@ -3307,6 +3304,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         ...(draft ? { mail_draft: true } : {}),
       },
       mail_send: !draft,
+      mail_step: draft ? 'keep' : 'send',
+      mail_draft_backed: draftApproved,
       standing_grant_barred: true,
       reason: MAIL_NEW_RECIPIENT_REASON,
       reason_detail: draft
@@ -3322,8 +3321,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
     });
   }
 
-  // A draft through the host's own Email sidecar always asks, as a Gmail draft does: the draft the
-  // person approves here is the only message a later send may carry.
+  // A draft through the host's own Email sidecar always asks, as a Gmail draft does. Saving it
+  // sends nothing; sending is a separate step with its own card.
   if (draft) {
     const { fields } = extraction;
     const plain_what = mailMessage === null ? (extraction.connector_what ?? 'Save this draft?') : 'Save this draft?';
@@ -3344,6 +3343,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         mail_from_choices: mailFacts.choices,
         mail_draft: true,
       },
+      mail_step: 'keep',
+      mail_draft_backed: false,
       standing_grant_barred: true,
       reason: MAIL_DRAFT_REASON,
       reason_detail: 'A mail draft through the Email sidecar always asks.',
@@ -3393,6 +3394,8 @@ async function classifyGenericTool(action: SentinelAction, ctx: ClassifyContext)
         mail_from_choices: mailFacts.choices,
       },
       mail_send: true,
+      mail_step: 'send',
+      mail_draft_backed: draftApproved,
       standing_grant_barred: true,
       reason: MAIL_SEND_REASON,
       reason_detail: 'A mail send through the Email sidecar always asks.',

@@ -3,7 +3,7 @@ import type { Logger } from 'winston';
 import { caldavEventReviewFrom, type CaldavEventReview } from '../calendar/caldav/eventReview';
 import { CALDAV_SERVER_NAME } from '../calendar/caldav/toolContract';
 import { caldavResultForModel } from '../calendar/caldav/toolResults';
-import { MAIL_DRAFT_FIRST_DETAIL, mailDraftKey, type ApprovedMailDraft } from '../email/mailConnector/approvedDrafts';
+import { mailDraftKey, type ApprovedMailDraft } from '../email/mailConnector/approvedDrafts';
 import {
   mailForwardReadArguments,
   mailForwardReviewFrom,
@@ -149,6 +149,8 @@ export function stampSentinelDecision(input: {
   | 'grant_tool_name'
   | 'secret_path_read'
   | 'mail_send'
+  | 'mail_step'
+  | 'mail_draft_backed'
   | 'standing_grant_barred'
   | 'chat_grantable_consequence'
   | 'site_grantable_open'
@@ -170,6 +172,9 @@ export function stampSentinelDecision(input: {
     ...(decision.grant_tool_name === null ? {} : { grant_tool_name: decision.grant_tool_name }),
     ...(decision.secret_path_read ? { secret_path_read: true as const } : {}),
     ...(decision.mail_send ? { mail_send: true as const } : {}),
+    ...(decision.mail_step === null
+      ? {}
+      : { mail_step: decision.mail_step, mail_draft_backed: decision.mail_draft_backed }),
     standing_grant_barred: decision.standing_grant_barred,
     chat_grantable_consequence: decision.chat_grantable_consequence,
     site_grantable_open: decision.site_grantable_open,
@@ -202,12 +207,18 @@ function searchNotRunText(input: { detail: string; unattended: boolean }): strin
 const FORWARD_KEPT_AS_DRAFT =
   'The forward is kept as a draft. Nothing was sent. Tell the person it is ready. When they ask for it to be sent, call forward_email again with exactly the same arguments.';
 
+/** What the model is told when a send backed by a draft lost that draft to another send of the same message. */
+const DRAFT_ALREADY_USED =
+  'Not sent: the draft backing this send was already used by another send of the same message. Ask the person before sending it again.';
+
+/** What the model is told when an approved card predates the step stamp and its record cannot say what it presented. */
+const STALE_MAIL_CARD =
+  'Not sent: the card for this message was saved by an earlier version of Aman, and it does not say whether the send was backed by the draft the person approved. Ask the person again; a new card will show the send as it stands now.';
+
 function autoDenyMessage(decision: TierDecision): string {
   switch (decision.auto_deny) {
     case 'offline_mode':
       return 'Auto-denied: offline mode is on.';
-    case 'draft_first':
-      return `Not sent: ${decision.reason_detail ?? 'the person approves a draft before an email is sent.'}`;
     case 'incomplete_send_card':
       return `Auto-denied: ${decision.reason_detail ?? 'the send cannot be shown in full.'}`;
     case 'unattended_run':
@@ -449,16 +460,26 @@ export class ToolSet implements IToolSet {
       });
     }
 
-    const mailDraft = await this.mailDraftFor(params);
+    const mailDraft = await this.mailDraftFor({ params, context });
+    if (mailDraft?.step === 'ask_again') {
+      // The approved card predates the step stamp and its record cannot say what it presented, so
+      // nothing is dispatched on it: a fresh attempt classifies afresh and shows a new card.
+      return toolResultResponse({ text: JSON.stringify({ error: STALE_MAIL_CARD }), isError: true });
+    }
     if (mailDraft?.step === 'keep') {
       // The card the person just approved was the draft of a forward: nothing is sent on this call.
       await mailDraft.drafts.add(mailDraft.draft);
       return toolResultResponse({ text: FORWARD_KEPT_AS_DRAFT });
     }
-    // A send takes its draft before it goes, so two approvals of the same message cannot both send it.
-    if (mailDraft?.step === 'send' && !(await mailDraft.drafts.take(mailDraft.draft))) {
+    // A send backed by a draft takes that draft before it goes, so two approvals of the same draft
+    // cannot both send it. A send with no draft on file needs none: its own approval card covers it.
+    if (
+      mailDraft?.step === 'send' &&
+      mailDraft.draft_backed &&
+      !(await mailDraft.drafts.take(mailDraft.draft))
+    ) {
       return toolResultResponse({
-        text: JSON.stringify({ error: `Not sent: ${MAIL_DRAFT_FIRST_DETAIL}` }),
+        text: JSON.stringify({ error: DRAFT_ALREADY_USED }),
         isError: true,
       });
     }
@@ -467,7 +488,7 @@ export class ToolSet implements IToolSet {
     try {
       response = await this.dispatchShaped({ params, decision, context });
     } catch (error) {
-      if (mailDraft?.step === 'send') {
+      if (mailDraft?.step === 'send' && mailDraft.draft_backed) {
         await mailDraft.drafts.add(mailDraft.draft);
       }
       throw error;
@@ -727,17 +748,29 @@ export class ToolSet implements IToolSet {
   }
 
   /**
-   * Where an Email call stands in the two steps a message takes. `save` is a draft being saved, `keep` a
-   * forward the person has only approved as a draft, and `send` a message whose draft they approved.
+   * Where an Email call stands. `save` is a draft being saved, `keep` a forward the person has only
+   * approved as a draft, and `send` a message being sent. When the call carries the step its
+   * approval card presented, that step governs: a card that showed a draft stays a draft, and a
+   * card that showed a send backed by a draft stays backed by it, whatever the draft state has
+   * done since the card was shown. A card stored before the step stamp existed carries the step
+   * its own record establishes, settled by the caller from that record; when the record cannot
+   * establish it, the call is `ask_again` and nothing is dispatched on it. A call with no card
+   * step to carry is read from the draft state as it stands: a send is backed by a draft only
+   * when a draft record for its key is on file, and a send with none goes on its own approval card.
    */
-  private async mailDraftFor(params: CallToolRequest['params']): Promise<
+  private async mailDraftFor(input: {
+    params: CallToolRequest['params'];
+    context: ToolInvocationContext | undefined;
+  }): Promise<
     | {
-        step: 'save' | 'keep' | 'send';
+        step: 'save' | 'keep' | 'send' | 'ask_again';
         draft: ApprovedMailDraft;
         drafts: SentinelHostContext['services']['mail_approved_drafts'];
+        draft_backed: boolean;
       }
     | undefined
   > {
+    const { params, context } = input;
     const { sentinel } = this;
     if (!this.firstParty || this.name !== MAIL_CONNECTOR_NAME || sentinel === undefined) {
       return undefined;
@@ -753,14 +786,29 @@ export class ToolSet implements IToolSet {
       key: mailDraftKey({ tool_name: params.name, params: isRecord(params.arguments) ? params.arguments : {} }),
     };
     if (!send) {
-      return { step: 'save', draft, drafts };
+      return { step: 'save', draft, drafts, draft_backed: false };
     }
+    if (context?.mail_step !== undefined) {
+      return {
+        step: context.mail_step,
+        draft,
+        drafts,
+        draft_backed: context.mail_step === 'send' && context.mail_draft_backed === true,
+      };
+    }
+    if (context?.mail_step_unknown === true) {
+      return { step: 'ask_again', draft, drafts, draft_backed: false };
+    }
+    const draft_backed = await drafts.has(draft);
     // Only a forward has no draft tool, so only a forward with no draft on file is kept as one.
-    const keep = params.name === MAIL_FORWARD_TOOL_NAME && !(await drafts.has(draft));
-    return { step: keep ? 'keep' : 'send', draft, drafts };
+    const keep = params.name === MAIL_FORWARD_TOOL_NAME && !draft_backed;
+    return { step: keep ? 'keep' : 'send', draft, drafts, draft_backed };
   }
 
-  /** A saved draft becomes one that may be sent. A send that did not go out gives its draft back. */
+  /**
+   * A saved draft becomes one a send can be backed by. A backed send that did not go out gives its
+   * draft back; a send with no draft behind it leaves no draft record behind either way.
+   */
   private async recordMailDraft(input: {
     mailDraft: Awaited<ReturnType<ToolSet['mailDraftFor']>>;
     response: CallToolResponse;
@@ -774,6 +822,9 @@ export class ToolSet implements IToolSet {
       if (!failed) {
         await mailDraft.drafts.add(mailDraft.draft);
       }
+      return;
+    }
+    if (mailDraft.step !== 'send' || !mailDraft.draft_backed) {
       return;
     }
     const wentOut =

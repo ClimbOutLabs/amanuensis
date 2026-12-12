@@ -46,7 +46,6 @@ export const AUTO_DENY_REASONS = [
   APPROVAL_EXPIRED_REASON_CODE,
   'cannot_describe',
   'destination_unverifiable',
-  'draft_first',
   'incognito_chat',
   'incomplete_send_card',
   'lookup_limit',
@@ -432,6 +431,15 @@ export interface TierDecision {
   secret_path_read: boolean;
   /** True for a send through the host's own Email sidecar. Steering changes the reason, never this, so the send-list step still runs. */
   mail_send: boolean;
+  /**
+   * What the card for a mail call through the host's own Email sidecar presented, settled at classify
+   * time: 'keep' saves the message as a draft and sends nothing, 'send' sends it. Null for every
+   * other call. Dispatch runs this, never a fresh read of the draft state, so the action the person
+   * approved cannot change between the card and the send.
+   */
+  mail_step: 'keep' | 'send' | null;
+  /** True when the card presented a send backed by a draft the person approved earlier; that send must use the draft up, and must not go out without it. */
+  mail_draft_backed: boolean;
   /** True when the classifying branch bars this call from a standing grant across chats. */
   standing_grant_barred: boolean;
   /** True when this consequential call may take a chat grant for the target its card names. */
@@ -485,6 +493,8 @@ export function failClosedDecision(input: { reason_detail: string | null }): Tie
     grant_tool_name: null,
     secret_path_read: false,
     mail_send: false,
+    mail_step: null,
+    mail_draft_backed: false,
     standing_grant_barred: false,
     chat_grantable_consequence: false,
     site_grantable_open: false,
@@ -511,6 +521,8 @@ function baseDecision(): Omit<TierDecision, 'tier' | 'reason' | 'reason_detail'>
     grant_tool_name: null,
     secret_path_read: false,
     mail_send: false,
+    mail_step: null,
+    mail_draft_backed: false,
     standing_grant_barred: false,
     chat_grantable_consequence: false,
     site_grantable_open: false,
@@ -578,6 +590,8 @@ export function tier3Decision(input: {
   grant_tool_name?: string | null | undefined;
   secret_path_read?: boolean | undefined;
   mail_send?: boolean | undefined;
+  mail_step?: 'keep' | 'send' | null | undefined;
+  mail_draft_backed?: boolean | undefined;
   standing_grant_barred?: boolean | undefined;
   chat_grantable_consequence?: boolean | undefined;
   site_grantable_open?: boolean | undefined;
@@ -601,6 +615,8 @@ export function tier3Decision(input: {
     grant_tool_name: input.grant_tool_name ?? null,
     secret_path_read: input.secret_path_read === true,
     mail_send: input.mail_send === true,
+    mail_step: input.mail_step ?? null,
+    mail_draft_backed: input.mail_draft_backed === true,
     standing_grant_barred: input.standing_grant_barred === true,
     chat_grantable_consequence: input.chat_grantable_consequence === true,
     site_grantable_open: input.site_grantable_open === true,
