@@ -1,4 +1,4 @@
-import { RELEASE_SYSTEMS, SETUP_ASSET_NAME, WINDOWS_ASSET_PREFIX } from './assetNames.ts';
+import { RELEASE_SYSTEMS, SETUP_ASSET_NAME, setupAssetName, windowsAssetName } from './assetNames.ts';
 import { sourceIdKeys, type ReleaseManifest, type SourceIds } from './manifest.ts';
 
 // The assembly of one release record from the per-system partial
@@ -53,11 +53,16 @@ export function assembleManifests({
   if (setupHash === undefined) {
     return { problem: `${SETUP_ASSET_NAME} is missing from the partial records.` };
   }
-  const windowsHashes = Object.entries(files)
-    .filter(([name]) => name.startsWith(WINDOWS_ASSET_PREFIX))
-    .map(([, hash]) => hash);
-  if (!windowsHashes.includes(setupHash)) {
-    return { problem: `${SETUP_ASSET_NAME} is not the same program as the Windows build.` };
+  // Each setup copy must be the same program as its architecture's Windows build.
+  for (const arch of ['x64', 'arm64'] as const) {
+    const setupName = setupAssetName(arch);
+    const setupFileHash = setupName === null ? undefined : files[setupName];
+    if (setupName === null || setupFileHash === undefined) {
+      continue;
+    }
+    if (files[windowsAssetName(arch)] !== setupFileHash) {
+      return { problem: `${setupName} is not the same program as the Windows ${arch} build.` };
+    }
   }
   const archives = Object.keys(files).filter(name => name.endsWith('.tar.gz'));
   if (archives.length === 0) {
