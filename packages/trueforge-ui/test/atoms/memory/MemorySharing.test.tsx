@@ -81,7 +81,7 @@ describe('MemorySharing', () => {
     const { container } = renderSharing({});
     expect(
       screen.getByText(
-        'Everything you tell any persona about yourself is shared with all of them. Each persona also keeps its own notes. Choose which other personas’ notes each one can read.',
+        'Each persona keeps its own notes. A persona can read General Memory, the Learned Profile, and other personas’ notes only where you allow it below. Choose what each persona can read. Turning a choice off stops future reading. It cannot take back anything a model already read.',
       ),
     ).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/\bagents?\b|specialist/i);

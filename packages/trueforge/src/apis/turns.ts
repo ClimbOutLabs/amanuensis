@@ -119,7 +119,7 @@ import { placeOfModelHost } from '../runtime/localModels';
 import { getMailAccountState } from '../runtime/mailAccount';
 import { mailAccountDirectory } from '../runtime/mailConnector';
 import { createMemoryClient } from '../runtime/memory/createMemoryClient';
-import { sanitizeNamespace, vaultReadNamespaces } from '../runtime/memory/markdownMemoryFiles';
+import { sanitizeNamespace, vaultReadNamespaces, vaultWriteNamespace } from '../runtime/memory/markdownMemoryFiles';
 import type { MemoryClient } from '../runtime/memory/memoryClient';
 import type { TurnToolResult } from '../runtime/memory/memoryNotesSummarize';
 import {
@@ -634,13 +634,28 @@ function createTurnResolver(deps: {
                 logger,
                 build: buildClient,
               });
+        // Captured at resolve time: the destination this client was built for.
+        // The final-send check compares against it, so a provider or designation
+        // change between assembly and send refuses instead of silently retargeting.
+        const capturedClassified = await classifyModelFqn({
+          tenant_id,
+          fqn: name,
+          modelProviderStore,
+          modelPrivacyStore,
+        }).catch(() => undefined);
         // Final-send privacy check (PRIV-02/07): re-read sticky state and the
         // actual destination immediately before each dispatch, so a
-        // reclassification between assembly and send cannot slip through.
+        // reclassification between assembly and send cannot slip through. An
+        // unresolved check refuses: it is never permission to send.
         const authorizeDispatch = async (): Promise<void> => {
+          const dispatchRefused = (message: string): Error => {
+            const refusal = new Error(message);
+            refusal.name = 'PrivacyDispatchRefusedError';
+            return refusal;
+          };
           const record = await sessionStore.getSession({ tenant_id, session_id: sessionId });
           if (record === undefined) {
-            return;
+            throw dispatchRefused('This chat could not be verified before sending. Nothing was sent. Try again.');
           }
           const classified = await classifyModelFqn({
             tenant_id,
@@ -649,7 +664,17 @@ function createTurnResolver(deps: {
             modelPrivacyStore,
           });
           if (classified === undefined) {
-            return;
+            throw dispatchRefused(
+              'This chat needs a model that can be verified before sending. Nothing was sent. Choose the model again, or start a new chat.',
+            );
+          }
+          if (
+            capturedClassified !== undefined &&
+            classified.class_fingerprint !== capturedClassified.class_fingerprint
+          ) {
+            throw dispatchRefused(
+              'The model destination changed before this could send. Nothing was sent. Review the destination, then try again.',
+            );
           }
           let isPrivate = record.privacy_established;
           if (!isPrivate && classified.classification === 'private' && role === 'chat') {
@@ -657,11 +682,41 @@ function createTurnResolver(deps: {
             isPrivate = true;
           }
           if (!dispatchEligible({ conversation_private: isPrivate, classification: classified.classification })) {
-            const refusal = new Error(
+            throw dispatchRefused(
               'This chat is private, so it needs a model you marked private. Choose a private model, or start a new chat for an external model.',
             );
-            refusal.name = 'PrivacyDispatchRefusedError';
-            throw refusal;
+          }
+          // Source authority at the actual send (CTX-04/V3): the foreground persona
+          // model's General Memory / Learned Profile decisions, re-read now, must
+          // still match the destination receiving this assembled body.
+          if (
+            role === 'chat' &&
+            personaContext?.model_name === name &&
+            personaContext !== undefined &&
+            personaStore?.getPersona !== undefined
+          ) {
+            const current = await personaStore.getPersona({
+              tenant_id,
+              created_by: userRef,
+              id: personaContext.persona_id,
+            });
+            if (current === undefined) {
+              throw dispatchRefused('This persona could not be verified before sending. Nothing was sent. Try again.');
+            }
+            for (const source of ['general_memory', 'learned_profile'] as const) {
+              const decision = current.context_authorization[source];
+              if (
+                decision.status === 'granted' &&
+                !grantMatchesRecipient({
+                  granted_fingerprint: decision.destination_fingerprint,
+                  recipient_class_fingerprint: classified.class_fingerprint,
+                })
+              ) {
+                throw dispatchRefused(
+                  'Context access changed before this could send. Nothing was sent. Review the persona context card, then try again.',
+                );
+              }
+            }
           }
         };
         return {
@@ -1106,37 +1161,58 @@ function createTurnResolver(deps: {
                 created_by: userRef,
                 id: deps.personaContext.persona_id,
               });
-        const scope =
-          deps.personaContext === undefined
-            ? undefined
-            : {
-                personaName: deps.personaContext.persona_name,
-                personaId: deps.personaContext.persona_id,
-                generalMemoryGranted: personaRecord?.context_authorization.general_memory.status === 'granted',
-              };
-        const namespaces = (
-          await vaultReadNamespaces({
-            baseDir: configuration.MEMORY_MARKDOWN_DIR,
-            tenantNamespace: tenant_id,
-            scope,
-          })
-        ).map(sanitizeNamespace);
         const foregroundFqn = await resolveTurnForegroundModelFqn({
           tenant_id,
           personaModelName: deps.personaContext?.model_name,
           sessionAgent: session.record.agent,
           agentStore,
         });
-        const classified =
-          foregroundFqn === undefined
-            ? undefined
-            : await classifyModelFqn({
-                tenant_id,
-                fqn: foregroundFqn,
-                modelProviderStore,
-                modelPrivacyStore,
-              });
-        return { namespaces, includeRaw: classified?.classification === 'private' };
+        // A persona that no longer resolves fails closed: no General Memory,
+        // no valid sharing grants, no raw entries.
+        if (deps.personaContext !== undefined && personaRecord === undefined) {
+          return {
+            namespaces: [
+              sanitizeNamespace(
+                vaultWriteNamespace({
+                  tenantNamespace: tenant_id,
+                  scope: {
+                    personaName: deps.personaContext.persona_name,
+                    personaId: deps.personaContext.persona_id,
+                    generalMemoryGranted: false,
+                    grantValidity: {},
+                  },
+                }),
+              ),
+            ],
+            includeRaw: false,
+            rawNamespaces: [],
+          };
+        }
+        const plan = await memoryReadPlanForActor({
+          tenant_id,
+          persona: personaRecord,
+          foregroundFqn,
+          modelProviderStore,
+          modelPrivacyStore,
+          memoryDir: configuration.MEMORY_MARKDOWN_DIR,
+        });
+        const namespaces = (
+          await vaultReadNamespaces({
+            baseDir: configuration.MEMORY_MARKDOWN_DIR,
+            tenantNamespace: tenant_id,
+            scope: plan.vaultScope,
+            grantValidity: plan.grantValidity,
+          })
+        ).map(sanitizeNamespace);
+        // DEC-24: raw entries stay limited to the recipient's own vault and
+        // explicitly authorized General Memory, never sharing-granted vaults.
+        const rawNamespaces = [
+          sanitizeNamespace(vaultWriteNamespace({ tenantNamespace: tenant_id, scope: plan.vaultScope })),
+          ...(plan.vaultScope === undefined || plan.vaultScope.generalMemoryGranted === true
+            ? [sanitizeNamespace(tenant_id)]
+            : []),
+        ];
+        return { namespaces, includeRaw: plan.includeRaw, rawNamespaces };
       },
       // DR-03: LP visibility re-read per iteration (grant + destination stamp).
       refreshLearnedProfile: async () => {
@@ -1290,11 +1366,30 @@ function createTurnResolver(deps: {
               created_by: userRef,
               id: deps.personaContext.persona_id,
             });
-            return {
-              personaName: deps.personaContext.persona_name,
-              personaId: deps.personaContext.persona_id,
-              generalMemoryGranted: record?.context_authorization.general_memory.status === 'granted',
-            };
+            if (record === undefined) {
+              return {
+                personaName: deps.personaContext.persona_name,
+                personaId: deps.personaContext.persona_id,
+                generalMemoryGranted: false,
+                grantValidity: {},
+              };
+            }
+            const plan = await memoryReadPlanForActor({
+              tenant_id,
+              persona: record,
+              foregroundFqn: deps.personaContext.model_name,
+              modelProviderStore,
+              modelPrivacyStore,
+              memoryDir: configuration.MEMORY_MARKDOWN_DIR,
+            });
+            return (
+              plan.vaultScope ?? {
+                personaName: deps.personaContext.persona_name,
+                personaId: deps.personaContext.persona_id,
+                generalMemoryGranted: false,
+                grantValidity: {},
+              }
+            );
           },
         }
       : undefined,
@@ -3139,6 +3234,7 @@ export function createTurnsRouter(deps: TurnsRouterDeps) {
       namespace: requestContext.tenant_id,
       vaultScope,
       includeRaw: memoryReadPlan.includeRaw,
+      grantValidity: memoryReadPlan.grantValidity,
       // Meaning-based recall: the subsystem singleton loads the model once per
       // process and degrades to keyword-only until it is ready, so a missing or
       // slow model download never fails or slows the turn.

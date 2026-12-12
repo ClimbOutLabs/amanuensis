@@ -1462,6 +1462,8 @@ export async function vaultReadNamespaces(options: {
   baseDir: string;
   tenantNamespace: string;
   scope: VaultScope | undefined;
+  /** Main-assistant grant validity when no persona scope carries one; sharing namespaces require an explicit true. */
+  grantValidity?: Readonly<Record<string, boolean>> | undefined;
 }): Promise<string[]> {
   const { baseDir, tenantNamespace, scope } = options;
   // CTX-01: personas reach the shared vault (General Memory) only by granted
@@ -1476,11 +1478,18 @@ export async function vaultReadNamespaces(options: {
   for (const key of keys) {
     // Own-property check: a persona named like an Object.prototype member must not match.
     const granted = Object.hasOwn(shares, key) ? shares[key] : undefined;
+    const validity = scope?.grantValidity ?? options.grantValidity;
     for (const wireNamespace of granted ?? []) {
-      if (scope?.grantValidity?.[wireNamespace] === false) {
+      if (validity !== undefined && validity[wireNamespace] !== true) {
         continue;
       }
-      namespaces.push(vaultFilesystemNamespace(tenantNamespace, wireNamespace));
+      const resolved = vaultFilesystemNamespace(tenantNamespace, wireNamespace);
+      // General Memory reaches a persona only through its CTX decision, never through a
+      // sharing entry that happens to resolve to the tenant vault (DEC-24/CTX-01).
+      if (scope !== undefined && scope.generalMemoryGranted !== true && resolved === tenantNamespace) {
+        continue;
+      }
+      namespaces.push(resolved);
     }
   }
   const seen = new Set<string>();

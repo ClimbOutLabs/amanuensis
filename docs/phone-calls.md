@@ -42,6 +42,8 @@ After your yes, the message is read out the way your assistant reads any reply, 
 
 Each call is recorded in Activity: when it was and how it ended. What was said on the call is written in a chat called "Phone call", starting once you heard the message. You can carry on in that chat in the app.
 
+If the schedule behind a call belongs to a persona, text tied to that persona reaches the call only when the call model is one you marked private. Otherwise Aman holds that text back and the call still answers. Text held back this way is never saved into your chat history.
+
 The chat keeps the call as a record, with what was said on both sides in quotes. Each part is labelled: "You, or whoever answered" for the person on the phone, and "The phone helper" for the assistant on the call. Your assistant never takes those words as your own request, or as its own promise, because it cannot know who was on the phone. If you have no chat in the app yet, the call still talks with you, but nothing is written to a chat.
 
 ## Set it up

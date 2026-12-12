@@ -77,9 +77,9 @@ function namesInWords(names: readonly string[]): string {
 
 /**
  * Which other personas' notes each persona can read, and whether each persona may use
- * General Memory and the Learned Profile. Everything the person says about themselves
- * is shared with every persona already; this only adds a persona's own notes to
- * another's reading. Each reader is one row that says what it reads in words; its boxes
+ * General Memory and the Learned Profile. Each persona keeps its own notes. What a
+ * persona may read beyond them comes only from the choices made here and on the
+ * persona card. Each reader is one row that says what it reads in words; its boxes
  * open on request, so the screen stays short however many personas there are. Each
  * change saves as it is made. A new grant to an external persona first shows the
  * disclosure dialog with actual examples; cancelling writes nothing.
@@ -357,8 +357,9 @@ export function MemorySharing(props: {
   return (
     <div className="flex flex-col gap-4 font-sans">
       <p className="m-0 text-[0.875rem] text-text-secondary">
-        Everything you tell any persona about yourself is shared with all of them. Each persona also keeps its own
-        notes. Choose which other personas’ notes each one can read.
+        Each persona keeps its own notes. A persona can read General Memory, the Learned Profile, and other personas’
+        notes only where you allow it below. Choose what each persona can read. Turning a choice off stops future
+        reading. It cannot take back anything a model already read.
       </p>
       <ul
         aria-label="Which notes each persona can read"
@@ -403,13 +404,26 @@ export function MemorySharing(props: {
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <span className="block font-medium">{row.label}</span>
-                  {reading.length === 0 ? (
-                    <span className="block text-text-muted">
-                      {row.main ? 'Only the shared notes' : 'Only its own notes'}
-                    </span>
-                  ) : (
-                    <span className="block text-text-secondary">Also reads notes from {namesInWords(reading)}</span>
-                  )}
+                  {(() => {
+                    const grantedRecord = row.persona?.contextAuthorization;
+                    const extras = row.main
+                      ? []
+                      : [
+                          ...(grantedRecord?.general_memory.status === 'granted' ? ['General Memory'] : []),
+                          ...(grantedRecord?.learned_profile.status === 'granted' ? ['Learned Profile'] : []),
+                        ];
+                    const parts = [
+                      ...(extras.length > 0 ? [namesInWords(extras)] : []),
+                      ...(reading.length > 0 ? [`notes from ${namesInWords(reading)}`] : []),
+                    ];
+                    return parts.length === 0 ? (
+                      <span className="block text-text-muted">
+                        {row.main ? 'Only the shared notes' : 'Only its own notes'}
+                      </span>
+                    ) : (
+                      <span className="block text-text-secondary">Also reads {parts.join(' and ')}</span>
+                    );
+                  })()}
                 </div>
                 <button
                   type="button"

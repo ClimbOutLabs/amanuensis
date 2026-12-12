@@ -229,14 +229,14 @@ describe('searchablePersonaIds', () => {
     expect(ids.persona_ids.sort()).toEqual(['p-home', 'p-work']);
   });
 
-  it('gives the main assistant only the personas shared with it', async () => {
+  it('gives the main assistant only its own history, even when personas share with it (F5/V7)', async () => {
     expect(
       await searchablePersonaIds({ memoryDir, tenantId: TENANT, userRef: USER, scope: undefined, personaStore }),
     ).toEqual({ persona_ids: [], include_main_assistant: true });
     await share({ '@assistant': ['persona:Travel'] });
     expect(
       await searchablePersonaIds({ memoryDir, tenantId: TENANT, userRef: USER, scope: undefined, personaStore }),
-    ).toEqual({ persona_ids: ['p-travel'], include_main_assistant: true });
+    ).toEqual({ persona_ids: [], include_main_assistant: true });
   });
 });
 

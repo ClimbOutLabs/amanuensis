@@ -13,12 +13,17 @@ export const UpdatePersonaRequest: core.serialization.Schema<
         "confirm_context_disclosure",
         core.serialization.boolean().optional(),
     ),
+    contextDisclosureRevision: core.serialization.property(
+        "context_disclosure_revision",
+        core.serialization.string().optional(),
+    ),
     persona: PersonaContent,
 });
 
 export declare namespace UpdatePersonaRequest {
     export interface Raw {
         confirm_context_disclosure?: boolean | null;
+        context_disclosure_revision?: string | null;
         persona: PersonaContent.Raw;
     }
 }

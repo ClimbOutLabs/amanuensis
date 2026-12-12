@@ -117,6 +117,8 @@ export interface MarkdownMemoryClientConfig {
   vaultScope?: VaultScope | undefined;
   /** OD-5: include raw retained exchanges in recall. Absent/false keeps them back. */
   includeRaw?: boolean | undefined;
+  /** Main-assistant grant validity (destination stamps for @assistant grants); persona scopes carry their own. */
+  grantValidity?: Readonly<Record<string, boolean>> | undefined;
   /**
    * Meaning-based recall. When omitted, recall is keyword-only. Subsystems are
    * process-wide singletons shared across client instances (see `getEmbeddingSubsystem`).
@@ -209,6 +211,7 @@ export class MarkdownMemoryClient implements MemoryClient {
   private readonly baseDir: string;
   private readonly namespace: string;
   private readonly vaultScope: VaultScope | undefined;
+  private readonly grantValidity: Readonly<Record<string, boolean>> | undefined;
   readonly includeRaw: boolean;
   /** The one vault `retain` appends to; also owns this client's retain operation ids. */
   private readonly writeNamespace: string;
@@ -218,6 +221,7 @@ export class MarkdownMemoryClient implements MemoryClient {
     this.baseDir = input.baseDir;
     this.namespace = sanitizeNamespace(input.namespace);
     this.vaultScope = input.vaultScope;
+    this.grantValidity = input.grantValidity;
     this.includeRaw = input.includeRaw === true;
     this.writeNamespace = sanitizeNamespace(
       vaultWriteNamespace({ tenantNamespace: this.namespace, scope: input.vaultScope }),
@@ -264,6 +268,7 @@ export class MarkdownMemoryClient implements MemoryClient {
         baseDir: this.baseDir,
         tenantNamespace: this.namespace,
         scope: this.vaultScope,
+        grantValidity: this.grantValidity,
       });
       const scannedVaults = await Promise.all(
         readable.map(async namespace => ({
@@ -279,22 +284,25 @@ export class MarkdownMemoryClient implements MemoryClient {
           }),
         })),
       );
-      // OD-5: raw and unknown entries reach only a designated-private recipient;
-      // summaries and derived facts follow the grants in vaultReadNamespaces.
-      const vaults = scannedVaults.map(({ namespace, scan }) =>
-        this.includeRaw
-          ? { namespace, scan }
-          : {
-              namespace,
-              scan: {
-                curated:
-                  scan.curated !== undefined && classifyEntryKind(scan.curated, { legacyDailyLog: true }) === 'summary'
-                    ? scan.curated
-                    : undefined,
-                entries: scan.entries.filter(entry => entry.kind === 'summary'),
-              },
-            },
-      );
+      // DEC-24: raw and unknown entries reach only a designated-private recipient, and
+      // only from the recipient's own vault or explicitly authorized General Memory.
+      // Vault-sharing grants carry summaries and derived facts, never raw exchanges.
+      const gmEntitled = this.vaultScope === undefined || this.vaultScope.generalMemoryGranted === true;
+      const rawAllowedNamespaces = new Set<string>([this.writeNamespace, ...(gmEntitled ? [this.namespace] : [])]);
+      const vaults = scannedVaults.map(({ namespace, scan }) => {
+        const rawHere = this.includeRaw && rawAllowedNamespaces.has(namespace);
+        return {
+          namespace,
+          scan: {
+            curated:
+              scan.curated !== undefined &&
+              (rawHere || classifyEntryKind(scan.curated, { legacyDailyLog: true }) === 'summary')
+                ? scan.curated
+                : undefined,
+            entries: rawHere ? scan.entries : scan.entries.filter(entry => entry.kind === 'summary'),
+          },
+        };
+      });
 
       // Curated memory first: it is the model's own long-term store.
       for (const { namespace, scan } of vaults) {
@@ -627,6 +635,7 @@ export class MarkdownMemoryClient implements MemoryClient {
       baseDir: this.baseDir,
       tenantNamespace: this.namespace,
       scope: this.vaultScope,
+      grantValidity: this.grantValidity,
     });
     return readable.map(namespace => ({ namespace, dir: namespaceDirFor(this.baseDir, namespace) }));
   }

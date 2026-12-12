@@ -916,6 +916,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         personaStore: deps.personaStore,
         modelPrivacyStore: deps.modelPrivacyStore,
         resolveModelProviderStore: deps.resolveModelProviderStore,
+        globalSettingsStore: deps.globalSettingsStore,
       }),
       authMiddleware,
     ),

@@ -8,11 +8,13 @@
  */
 import { OpenAPIHono, type RouteHandler } from '@hono/zod-openapi';
 import { execFileRunner } from '@truefoundry/trueforge-core/core';
+import { MAIN_ASSISTANT_SHARING_KEY } from '@truefoundry/trueforge-core/core/memory/vaultSharing';
 import type { Context } from 'hono';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'winston';
 import type { ResolveRequestContext } from '../auth/identity';
 import configuration from '../config';
+import type { IGlobalSettingsStore } from '../db/globalSettingsStore';
 import type { IModelPrivacyStore } from '../db/modelPrivacyStore';
 import type { IModelProviderStore } from '../db/modelProviderStore';
 import type { IPersonaStore } from '../db/personaStore';
@@ -33,6 +35,7 @@ import { MarkdownMemoryClient } from '../runtime/memory/markdownMemoryClient';
 import {
   classifyEntryKind,
   MEMORY_KIND_METADATA_KEY,
+  personaForVaultNamespace,
   readVaultSharing,
   sanitizeNamespace,
   vaultFilesystemNamespace,
@@ -50,6 +53,7 @@ import {
   vaultGrantDisclosureRevision,
   withDisclosureWriteLock,
 } from '../runtime/privacyPolicy';
+import { readDefaultChatModel } from '../runtime/tokenFactoryProvider';
 import type { MemoryVaultEntry, MemoryVaultSummaryFailureCause } from '../schemas/memoryVault';
 
 export interface MemoryVaultRouterDeps {
@@ -58,6 +62,8 @@ export interface MemoryVaultRouterDeps {
   personaStore: IPersonaStore;
   modelPrivacyStore: IModelPrivacyStore;
   resolveModelProviderStore: (c: Context) => IModelProviderStore;
+  /** Resolves the caller's default chat model for @assistant grant stamps; absent, those grants stay withheld. */
+  globalSettingsStore?: IGlobalSettingsStore | undefined;
 }
 
 /** Upper bound for one vault request's storage work. */
@@ -319,35 +325,117 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
         byKey.set(persona.id, persona);
         byKey.set(persona.display_name, persona);
       }
+      const ownPersonaNames = new Set(personas.map(persona => persona.display_name));
+      // Same-owner rule (DEC-25): a caller may grant only namespaces they own — their own
+      // personas' vaults and topic collections. General Memory (`default`) is never a
+      // sharing target; it is reachable only through the persona's CTX decision.
+      const namespaceOwnedByCaller = (namespace: string): boolean => {
+        if (namespace === '' || namespace === 'default') {
+          return false;
+        }
+        const ownerName = personaForVaultNamespace(namespace);
+        return ownerName === null || ownPersonaNames.has(ownerName);
+      };
       const modelProviderStore = deps.resolveModelProviderStore(c);
+      const canonicalShares: Record<string, string[]> = {};
+      const preservedHistorical: Record<string, string[]> = {};
+      for (const [key, namespaces] of Object.entries(normalized.shares)) {
+        if (key === MAIN_ASSISTANT_SHARING_KEY) {
+          const foreign = namespaces.find(namespace => !namespaceOwnedByCaller(namespace));
+          if (foreign !== undefined) {
+            return c.json(
+              {
+                error: {
+                  message: `The main assistant cannot be granted "${foreign}" here. Share only your own personas' notes or topics, then save again.`,
+                },
+              },
+              400,
+            );
+          }
+          canonicalShares[key] = namespaces;
+          continue;
+        }
+        const persona = byKey.get(key);
+        if (persona === undefined) {
+          // Unknown to the caller: preserve an unchanged historical entry verbatim (it
+          // stays inactive at recall), but never let this caller change it.
+          const currentEntry = current.shares[key] ?? [];
+          const unchanged =
+            currentEntry.length === namespaces.length &&
+            namespaces.every(namespace => currentEntry.includes(namespace));
+          if (!unchanged) {
+            return c.json(
+              {
+                error: {
+                  message: `Sharing for "${key}" cannot be changed here. Only your own personas can be changed here. Open sharing settings for your own personas, then save again.`,
+                },
+              },
+              400,
+            );
+          }
+          preservedHistorical[key] = namespaces;
+          continue;
+        }
+        const foreign = namespaces.find(namespace => !namespaceOwnedByCaller(namespace));
+        if (foreign !== undefined) {
+          return c.json(
+            {
+              error: {
+                message: `Sharing "${foreign}" is not yours to share. Share only your own personas' notes or topics, then save again.`,
+              },
+            },
+            400,
+          );
+        }
+        canonicalShares[persona.id] = [...new Set([...(canonicalShares[persona.id] ?? []), ...namespaces])];
+      }
+      const currentNamespacesFor = (canonicalKey: string, persona: (typeof personas)[number] | undefined): string[] => {
+        if (canonicalKey === MAIN_ASSISTANT_SHARING_KEY) {
+          return current.shares[MAIN_ASSISTANT_SHARING_KEY] ?? [];
+        }
+        if (persona === undefined) {
+          return [];
+        }
+        return [...new Set([...(current.shares[persona.id] ?? []), ...(current.shares[persona.display_name] ?? [])])];
+      };
       const added: {
         key: string;
         namespace: string;
-        persona: (typeof personas)[number];
+        personaId: string;
+        personaName: string;
         classFingerprint: string | null;
         external: boolean;
       }[] = [];
-      for (const [key, namespaces] of Object.entries(normalized.shares)) {
-        const persona = byKey.get(key);
-        if (persona === undefined) {
-          continue;
-        }
+      for (const [key, namespaces] of Object.entries(canonicalShares)) {
+        const persona = key === MAIN_ASSISTANT_SHARING_KEY ? undefined : byKey.get(key);
+        const currentNamespaces = currentNamespacesFor(key, persona);
         for (const namespace of namespaces) {
-          if (!(current.shares[key] ?? []).includes(namespace)) {
-            const classified = await classifyModelFqn({
-              tenant_id: requestContext.tenant_id,
-              fqn: persona.model_name,
-              modelProviderStore,
-              modelPrivacyStore: deps.modelPrivacyStore,
-            });
-            added.push({
-              key,
-              namespace,
-              persona,
-              classFingerprint: classified?.class_fingerprint ?? null,
-              external: classified?.classification !== 'private',
-            });
+          if (currentNamespaces.includes(namespace)) {
+            continue;
           }
+          const fqn =
+            persona !== undefined
+              ? persona.model_name
+              : deps.globalSettingsStore === undefined
+                ? undefined
+                : await readDefaultChatModel({ globalSettingsStore: deps.globalSettingsStore, logger: deps.logger });
+          const classified =
+            fqn === undefined
+              ? undefined
+              : await classifyModelFqn({
+                  tenant_id: requestContext.tenant_id,
+                  fqn,
+                  modelProviderStore,
+                  modelPrivacyStore: deps.modelPrivacyStore,
+                });
+          added.push({
+            key,
+            namespace,
+            personaId: persona?.id ?? MAIN_ASSISTANT_SHARING_KEY,
+            personaName: persona?.display_name ?? 'Main assistant',
+            classFingerprint: classified?.class_fingerprint ?? null,
+            external: classified?.classification !== 'private',
+          });
         }
       }
       if (added.some(entry => entry.external)) {
@@ -356,7 +444,7 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
           added.map(async entry => {
             const outcome = await client.listEntries({ namespace: entry.namespace, timeoutMs: VAULT_TIMEOUT_MS });
             return {
-              persona_id: entry.persona.id,
+              persona_id: entry.personaId,
               namespace: entry.namespace,
               class_fingerprint: entry.classFingerprint,
               examples: outcome.ok ? outcome.entries.slice(0, 3).map(item => trimDisclosureExample(item.text)) : [],
@@ -364,7 +452,7 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
           }),
         );
         if (body.confirmed !== true || body.disclosure_revision !== vaultGrantDisclosureRevision(withExamples)) {
-          const names = [...new Set(added.filter(entry => entry.external).map(entry => entry.persona.display_name))];
+          const names = [...new Set(added.filter(entry => entry.external).map(entry => entry.personaName))];
           return c.json(
             {
               error: {
@@ -376,15 +464,36 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
           );
         }
       }
-      const stamps: Record<string, Record<string, string>> = structuredClone(current.grant_fingerprints ?? {});
-      for (const entry of added) {
-        if (entry.classFingerprint !== null) {
-          stamps[entry.persona.id] = { ...(stamps[entry.persona.id] ?? {}), [entry.namespace]: entry.classFingerprint };
+      // Stamps are re-keyed to the canonical (persona id / @assistant) identity, migrating
+      // legacy name-keyed stamps; preserved historical entries keep their stamps verbatim.
+      const stamps: Record<string, Record<string, string>> = {};
+      for (const persona of personas) {
+        const migrated = {
+          ...(current.grant_fingerprints?.[persona.display_name] ?? {}),
+          ...(current.grant_fingerprints?.[persona.id] ?? {}),
+        };
+        if (Object.keys(migrated).length > 0) {
+          stamps[persona.id] = migrated;
         }
       }
+      if (current.grant_fingerprints?.[MAIN_ASSISTANT_SHARING_KEY] !== undefined) {
+        stamps[MAIN_ASSISTANT_SHARING_KEY] = { ...current.grant_fingerprints[MAIN_ASSISTANT_SHARING_KEY] };
+      }
+      for (const [key, stampsForKey] of Object.entries(current.grant_fingerprints ?? {})) {
+        if (!(key in stamps) && key in preservedHistorical) {
+          stamps[key] = { ...stampsForKey };
+        }
+      }
+      for (const entry of added) {
+        stamps[entry.key] = {
+          ...(stamps[entry.key] ?? {}),
+          [entry.namespace]: entry.classFingerprint ?? '',
+        };
+      }
+      const submittedShares: Record<string, string[]> = { ...preservedHistorical, ...canonicalShares };
       const cleanedStamps: Record<string, Record<string, string>> = {};
       for (const [key, stampsForKey] of Object.entries(stamps)) {
-        const kept = normalized.shares[key] ?? [];
+        const kept = submittedShares[key] ?? [];
         const keptStamps = Object.fromEntries(
           Object.entries(stampsForKey).filter(([namespace]) => kept.includes(namespace)),
         );
@@ -395,7 +504,7 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
       const sharing: VaultSharing = {
         version: 2,
         revision: (current.revision ?? 0) + 1,
-        shares: normalized.shares,
+        shares: submittedShares,
         grant_fingerprints: cleanedStamps,
       };
       await writeVaultSharing({
@@ -403,7 +512,10 @@ export function createMemoryVaultRouter(deps: MemoryVaultRouterDeps) {
         tenantNamespace,
         sharing,
       });
-      return c.json({ data: { shares: sharing.shares, revision: sharing.revision, grant_fingerprints: stamps } }, 200);
+      return c.json(
+        { data: { shares: sharing.shares, revision: sharing.revision, grant_fingerprints: cleanedStamps } },
+        200,
+      );
     });
   };
 

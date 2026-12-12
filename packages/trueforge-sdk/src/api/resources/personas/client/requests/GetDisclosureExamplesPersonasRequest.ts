@@ -7,4 +7,6 @@
 export interface GetDisclosureExamplesPersonasRequest {
     /** Vault namespace being newly granted; binds its examples into vault_grant_revision. */
     vaultNamespace?: string;
+    /** Model being moved to; binds the disclosure revision to that destination (PRIV-05). */
+    proposedModelName?: string;
 }

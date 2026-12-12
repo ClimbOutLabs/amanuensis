@@ -14,6 +14,7 @@ import type {
   LLMCreateParamsStreaming,
   RawAssistantMessageWithUsage,
 } from '@truefoundry/trueforge-core/core';
+import { MAIN_ASSISTANT_SHARING_KEY } from '@truefoundry/trueforge-core/core/memory/vaultSharing';
 import { createHash } from 'node:crypto';
 import type { IAgentStore } from '../db/agentStore';
 import {
@@ -26,7 +27,13 @@ import type { IModelProviderStore, ModelProviderRecord } from '../db/modelProvid
 import type { IPersonaStore } from '../db/personaStore';
 import type { Persona } from '../personas/persona';
 import type { ConfiguredModel } from '../schemas/modelProvider';
-import { readVaultSharing, sanitizeNamespace, writeVaultSharing, type VaultScope } from './memory/markdownMemoryFiles';
+import {
+  personaForVaultNamespace,
+  readVaultSharing,
+  sanitizeNamespace,
+  writeVaultSharing,
+  type VaultScope,
+} from './memory/markdownMemoryFiles';
 
 export { destinationClassFingerprint, modelDestinationFingerprint };
 
@@ -200,7 +207,11 @@ export async function memoryReadPlanForActor(input: {
   modelPrivacyStore: IModelPrivacyStore;
   /** When supplied, per-namespace grant fingerprints are read and checked against the foreground destination. */
   memoryDir?: string | undefined;
-}): Promise<{ vaultScope: VaultScope | undefined; includeRaw: boolean }> {
+}): Promise<{
+  vaultScope: VaultScope | undefined;
+  includeRaw: boolean;
+  grantValidity: Record<string, boolean> | undefined;
+}> {
   const classified =
     input.foregroundFqn === undefined
       ? undefined
@@ -211,21 +222,44 @@ export async function memoryReadPlanForActor(input: {
           modelPrivacyStore: input.modelPrivacyStore,
         });
   let grantValidity: Record<string, boolean> | undefined;
-  if (input.persona !== undefined && input.memoryDir !== undefined) {
+  if (input.memoryDir !== undefined) {
     const sharing = await readVaultSharing({
       baseDir: input.memoryDir,
       tenantNamespace: sanitizeNamespace(input.tenant_id),
     });
-    const stamps = {
-      ...(sharing.grant_fingerprints?.[input.persona.display_name] ?? {}),
-      ...(sharing.grant_fingerprints?.[input.persona.id] ?? {}),
-    };
-    grantValidity = Object.fromEntries(
-      Object.entries(stamps).map(([namespace, fingerprint]) => [
-        namespace,
-        classified?.class_fingerprint === fingerprint,
-      ]),
-    );
+    if (input.persona !== undefined) {
+      const stamps = {
+        ...(sharing.grant_fingerprints?.[input.persona.display_name] ?? {}),
+        ...(sharing.grant_fingerprints?.[input.persona.id] ?? {}),
+      };
+      const grantedNamespaces = [
+        ...new Set([
+          ...(sharing.shares[input.persona.id] ?? []),
+          ...(sharing.shares[input.persona.display_name] ?? []),
+        ]),
+      ];
+      // Fail closed: a listed namespace is valid only with a stamp matching the current
+      // destination. Absent stamps are withheld, not legacy-valid — boot/import stamp or
+      // withhold every established grant before serving.
+      grantValidity = Object.fromEntries(
+        grantedNamespaces.map(namespace => [
+          namespace,
+          stamps[namespace] !== undefined &&
+            stamps[namespace] !== '' &&
+            classified?.class_fingerprint === stamps[namespace],
+        ]),
+      );
+    } else {
+      const stamps = sharing.grant_fingerprints?.[MAIN_ASSISTANT_SHARING_KEY] ?? {};
+      grantValidity = Object.fromEntries(
+        (sharing.shares[MAIN_ASSISTANT_SHARING_KEY] ?? []).map(namespace => [
+          namespace,
+          stamps[namespace] !== undefined &&
+            stamps[namespace] !== '' &&
+            classified?.class_fingerprint === stamps[namespace],
+        ]),
+      );
+    }
   }
   return {
     vaultScope:
@@ -238,6 +272,7 @@ export async function memoryReadPlanForActor(input: {
             grantValidity,
           },
     includeRaw: classified?.classification === 'private',
+    grantValidity,
   };
 }
 
@@ -267,6 +302,7 @@ export async function stampLegacyVaultGrants(input: {
     byKey.set(persona.id, persona);
     byKey.set(persona.display_name, persona);
   }
+  const byDisplayName = new Map(personas.map(persona => [persona.display_name, persona]));
   let stampedAny = false;
   for (const [key, namespaces] of Object.entries(sharing.shares)) {
     const persona = byKey.get(key);
@@ -283,6 +319,14 @@ export async function stampLegacyVaultGrants(input: {
       continue;
     }
     for (const namespace of namespaces) {
+      // Same-owner rule (DEC-25): boot stamps continuity only for grants whose namespace
+      // the grantee's owner also owns (own persona vaults) or topic vaults. Cross-user
+      // historical entries stay unstamped, hence withheld at recall.
+      const ownerName = personaForVaultNamespace(namespace);
+      const owner = ownerName === null ? undefined : byDisplayName.get(ownerName);
+      if (owner !== undefined && owner.created_by !== persona.created_by) {
+        continue;
+      }
       if (stamps[key]?.[namespace] === undefined) {
         stamps[key] = { ...(stamps[key] ?? {}), [namespace]: classified.class_fingerprint };
         stampedAny = true;

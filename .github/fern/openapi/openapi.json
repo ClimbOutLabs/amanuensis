@@ -18058,6 +18058,10 @@
             "description": "True when the user confirmed the private-to-external disclosure warning (PRIV-05).",
             "type": "boolean"
           },
+          "context_disclosure_revision": {
+            "description": "Revision binding the reviewed disclosure examples to the proposed model (PRIV-05).",
+            "type": "string"
+          },
           "persona": {
             "$ref": "#/components/schemas/PersonaContent"
           }
@@ -23793,6 +23797,18 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "Model being moved to; binds the disclosure revision to that destination (PRIV-05).",
+            "in": "query",
+            "name": "proposed_model_name",
+            "required": false,
+            "schema": {
+              "description": "Model being moved to; binds the disclosure revision to that destination (PRIV-05).",
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -23805,6 +23821,16 @@
               }
             },
             "description": "Disclosure examples and revision."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The proposed vault namespace cannot be shared by this caller."
           },
           "401": {
             "content": {

@@ -34,7 +34,7 @@ const DESTINATION = modelDestinationFingerprint({
 });
 const CLASS_EXTERNAL = destinationClassFingerprint({ destination_fingerprint: DESTINATION, designated_private: false });
 
-const ZARA = { id: 'p-zara', display_name: 'Zara', model_name: 'lab/m-1' };
+const ZARA = { id: 'p-zara', display_name: 'Zara', model_name: 'lab/m-1', created_by: 'user-1' };
 
 function restorePlan(input: { archivedStamp?: string; personas?: (typeof ZARA)[]; designatedPrivate?: boolean }) {
   return planSharingRestore({
@@ -74,6 +74,27 @@ describe('sharing restore establishment (DR-08)', () => {
   it('treats a private-classified destination as a different stamp than external', () => {
     const restored = restorePlan({ archivedStamp: CLASS_EXTERNAL, designatedPrivate: true });
     expect(restored.withheldCount).toBe(1);
+  });
+});
+
+describe('main-assistant sharing restore (V9)', () => {
+  const plan = (input: { archivedStamp?: string; mainClassFingerprint?: string | undefined }) =>
+    planSharingRestore({
+      archivedShares: { '@assistant': ['persona:June'] },
+      archivedStamps:
+        input.archivedStamp === undefined ? {} : { '@assistant': { 'persona:June': input.archivedStamp } },
+      personas: [ZARA],
+      finalManifests: new Map([['lab', MANIFEST]]),
+      mainClassFingerprint: input.mainClassFingerprint,
+      designatedFingerprintFor: () => undefined,
+    });
+
+  it('establishes the reserved grant only when the archived stamp matches the receiving default model', () => {
+    expect(plan({ archivedStamp: CLASS_EXTERNAL, mainClassFingerprint: CLASS_EXTERNAL }).stamps).toEqual({
+      '@assistant': { 'persona:June': CLASS_EXTERNAL },
+    });
+    expect(plan({ archivedStamp: CLASS_EXTERNAL, mainClassFingerprint: 'other-destination' }).withheldCount).toBe(1);
+    expect(plan({ archivedStamp: CLASS_EXTERNAL }).withheldCount).toBe(1);
   });
 });
 

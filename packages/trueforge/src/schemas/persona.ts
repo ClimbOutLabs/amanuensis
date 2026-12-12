@@ -156,6 +156,10 @@ export const UpdatePersonaRequestSchema = z
       .boolean()
       .optional()
       .describe('True when the user confirmed the private-to-external disclosure warning (PRIV-05).'),
+    context_disclosure_revision: z
+      .string()
+      .optional()
+      .describe('Revision binding the reviewed disclosure examples to the proposed model (PRIV-05).'),
   })
   .strict()
   .openapi('UpdatePersonaRequest');
@@ -288,6 +292,12 @@ export const PersonaDisclosureExamplesQuerySchema = z
       .max(128)
       .optional()
       .describe('Vault namespace being newly granted; binds its examples into vault_grant_revision.'),
+    proposed_model_name: z
+      .string()
+      .min(1)
+      .max(256)
+      .optional()
+      .describe('Model being moved to; binds the disclosure revision to that destination (PRIV-05).'),
   })
   .openapi('PersonaDisclosureExamplesQuery');
 

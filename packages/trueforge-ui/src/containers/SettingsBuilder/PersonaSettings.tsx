@@ -464,14 +464,17 @@ const PersonaSettings = () => {
     setError(null);
   };
 
-  const doSubmit = (payload: PersonaDraft, confirmContextDisclosure: boolean) => {
+  const doSubmit = (payload: PersonaDraft, confirmContextDisclosure: boolean, contextDisclosureRevision?: string) => {
     setBusy(true);
     setError(null);
     void (
       editingId === null
         ? createPersona(payload)
         : confirmContextDisclosure
-          ? updatePersona(editingId, payload, { confirmContextDisclosure: true })
+          ? updatePersona(editingId, payload, {
+              confirmContextDisclosure: true,
+              ...(contextDisclosureRevision === undefined ? {} : { contextDisclosureRevision }),
+            })
           : updatePersona(editingId, payload)
     )
       .then(() => {
@@ -506,7 +509,7 @@ const PersonaSettings = () => {
     }
     setBusy(true);
     setError(null);
-    void getPersonaDisclosureExamples(editing.id)
+    void getPersonaDisclosureExamples(editing.id, undefined, payload.model_name)
       .then(examples => setPendingExternalMove({ persona: editing, payload, examples }))
       .catch((caught: unknown) =>
         setError(getErrorMessage(caught, 'The examples for this change could not be loaded. Try again.')),
@@ -697,7 +700,7 @@ const PersonaSettings = () => {
         busy={busy}
         onConfirm={() => {
           if (pendingExternalMove !== null) {
-            doSubmit(pendingExternalMove.payload, true);
+            doSubmit(pendingExternalMove.payload, true, pendingExternalMove.examples.disclosure_revision);
           }
         }}
         onCancel={() => setPendingExternalMove(null)}

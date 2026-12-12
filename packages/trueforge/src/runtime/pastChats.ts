@@ -76,6 +76,11 @@ export async function searchablePersonaIds(deps: {
   scope: VaultScope | undefined;
   personaStore: Pick<IPersonaStore, 'listPersonas'>;
 }): Promise<{ persona_ids: string[]; include_main_assistant: boolean }> {
+  // PRIV-09: the main assistant searches only its own history (DEC-18); vault
+  // grants to @assistant never widen past-chat scope to persona chats.
+  if (deps.scope === undefined) {
+    return { persona_ids: [], include_main_assistant: true };
+  }
   const tenantNamespace = sanitizeNamespace(deps.tenantId);
   const readable = new Set(
     (await vaultReadNamespaces({ baseDir: deps.memoryDir, tenantNamespace, scope: deps.scope })).map(sanitizeNamespace),
@@ -89,8 +94,8 @@ export async function searchablePersonaIds(deps: {
     )
     .map(persona => persona.id);
   return {
-    persona_ids: deps.scope === undefined || ids.includes(deps.scope.personaId) ? ids : [...ids, deps.scope.personaId],
-    include_main_assistant: deps.scope === undefined || deps.scope.generalMemoryGranted === true,
+    persona_ids: ids.includes(deps.scope.personaId) ? ids : [...ids, deps.scope.personaId],
+    include_main_assistant: deps.scope.generalMemoryGranted === true,
   };
 }
 

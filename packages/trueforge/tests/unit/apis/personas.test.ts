@@ -255,6 +255,46 @@ describe('personas router', () => {
     expect(((await (await personas.request('/')).json()) as { data: unknown[] }).data).toHaveLength(0);
   });
 
+  it('refuses to re-stamp a granted source for a new external recipient without fresh disclosure (F3/V5)', async () => {
+    const { personas, personaStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = (await created.json()) as { data: { id: string } };
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'stale-destination' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+    const restamp = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', { general_memory: 'granted', expected_authorization_revision: 1 }),
+    );
+    expect(restamp.status).toBe(422);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory.destination_fingerprint).toBe('stale-destination');
+  });
+
+  it('refuses a disclosure preview for a vault the caller does not own (V1)', async () => {
+    const { personas } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = (await created.json()) as { data: { id: string } };
+    const foreign = await personas.request(
+      `/${persona.id}/context-disclosure-examples?vault_namespace=persona:Stranger`,
+    );
+    expect(foreign.status).toBe(400);
+    const generalMemory = await personas.request(`/${persona.id}/context-disclosure-examples?vault_namespace=default`);
+    expect(generalMemory.status).toBe(400);
+  });
+
   it('returns the exact persona text the model would receive', async () => {
     const { personas } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));
