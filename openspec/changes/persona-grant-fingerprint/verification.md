@@ -9,6 +9,12 @@
     exposure, card stale detection, server and UI tests)
   - `c5186aac4` (panel round 1 correction: unknown fingerprint keeps Save
     available, plus its Vitest case)
+  - the panel round 2 correction commit on this branch (one-source
+    revocation on unclassifiable models, absent-vs-null fingerprint states
+    on the card, server-demand disclosure dialog retry, route description
+    accuracy, and their tests). A commit cannot name its own hash inside
+    itself; the exact recheck candidate hash is the one the panel runner
+    records in its output header for the round that reviewed this tree.
 - This record and the rest of the change directory are documentation on top
   of those code commits. The panel recheck candidate is the docs commit
   containing this file; its code tree is identical to `c5186aac4` plus
@@ -28,14 +34,20 @@ noted per check.
 
 Coordinator-executed (author), not reviewer evidence:
 
-- Jest `tests/unit/apis/personas.test.ts`: 19 passed. New cases: grant for
+- Jest `tests/unit/apis/personas.test.ts`: 21 passed. New cases: grant for
   an unclassifiable model refused with stored decisions unchanged;
   designated-private stale grant restamps on re-save and disclosure examples
-  report the current class fingerprint.
-- Vitest `PersonaSettings.test.tsx`: 12 passed. New cases: stale external
+  report the current class fingerprint; one-source revocation on an
+  unclassifiable model preserves the other grant; persona update bound to a
+  departed model refused with the row unchanged.
+- Vitest `PersonaSettings.test.tsx`: 15 passed. New cases: stale external
   grant re-confirmed through the disclosure dialog in one save; failed
-  fingerprint lookup keeps Save available and confirms through the dialog.
-- Frontend `tests/personaApi.test.ts`: 10 passed.
+  fingerprint lookup keeps Save available and confirms through the dialog;
+  unclassifiable model shows choose-the-model guidance and still allows
+  one-source revocation; absent fingerprint field is not treated as stale;
+  server disclosure refusal opens the dialog.
+- Frontend `tests/personaApi.test.ts`: 11 passed, including string and null
+  `class_fingerprint` parser cases.
 - `pnpm --filter @truefoundry/trueforge typecheck:only`: clean.
 - `trueforge-ui` typecheck (`tsc --noEmit`): clean.
 - Frontend typecheck: clean after building `trueforge-ui` so its

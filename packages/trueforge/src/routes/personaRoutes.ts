@@ -102,7 +102,11 @@ export const updatePersonaRoute = createRoute({
     },
     ...unavailableModelResponse,
     ...notFoundResponse,
-    ...conflictResponse,
+    409: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description:
+        'Another persona is already invoked by one of these names, or the reviewed disclosure examples changed since they were shown.',
+    },
     ...protectedResponses,
   },
 });
@@ -136,7 +140,8 @@ export const updatePersonaContextAuthorizationRoute = createRoute({
     },
     422: {
       content: { 'application/json': { schema: RequestErrorResponseSchema } },
-      description: 'Granting a source to an external persona needs the disclosure confirmation first.',
+      description:
+        'Refused when granting to an external persona needs disclosure confirmation, or when a new grant cannot be verified against the persona model.',
     },
     ...protectedResponses,
   },

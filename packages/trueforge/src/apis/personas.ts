@@ -294,17 +294,6 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
         const [nowBefore, nowAfter] = await classifyPair(current.model_name, persona.model_name);
         const stillPrivateToExternal =
           nowBefore?.classification === 'private' && nowAfter?.classification !== 'private';
-        // A model change the new destination cannot be classified for leaves any
-        // granted source pointing at the old destination with nothing to restamp
-        // to. Refuse before saving, exactly as the confirmed move does below.
-        const unverifiableMove =
-          persona.model_name !== current.model_name &&
-          nowAfter === undefined &&
-          (current.context_authorization.general_memory.status === 'granted' ||
-            current.context_authorization.learned_profile.status === 'granted');
-        if (unverifiableMove) {
-          throw new PersonaDisclosureStaleError();
-        }
         if (stillPrivateToExternal) {
           if (nowAfter === undefined || contextDisclosureRevision === undefined) {
             throw new PersonaDisclosureStaleError();
@@ -475,13 +464,12 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             modelPrivacyStore: deps.modelPrivacyStore,
           })
         : undefined;
-    // A grant for a model that cannot be classified has no destination to stamp.
-    // Saving it anyway would record granted with a null fingerprint, which the
-    // dispatch guard can never match, so the persona could never send again.
-    if (
-      classified === undefined &&
-      (body.general_memory === 'granted' || body.learned_profile === 'granted')
-    ) {
+    // A new grant for a model that cannot be classified has no destination to
+    // stamp. Saving it anyway would record granted with a null fingerprint,
+    // which the dispatch guard can never match, so the persona could never
+    // send again. An unchanged grant is preserved below instead, so revoking
+    // the other source stays possible on an unclassifiable model (CTX-04).
+    if (classified === undefined && grantsExternalSource) {
       return c.json(
         {
           error: {
@@ -533,13 +521,15 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       }
     }
     const authorization = structuredClone(existing.context_authorization);
-    if (body.general_memory !== undefined) {
+    // With no classified destination, an unchanged grant keeps its recorded
+    // stamp (see the refusal above); every other decision is written as sent.
+    if (body.general_memory !== undefined && !(classified === undefined && body.general_memory === 'granted')) {
       authorization.general_memory = {
         status: body.general_memory,
         destination_fingerprint: body.general_memory === 'granted' ? (classified?.class_fingerprint ?? null) : null,
       };
     }
-    if (body.learned_profile !== undefined) {
+    if (body.learned_profile !== undefined && !(classified === undefined && body.learned_profile === 'granted')) {
       authorization.learned_profile = {
         status: body.learned_profile,
         destination_fingerprint: body.learned_profile === 'granted' ? (classified?.class_fingerprint ?? null) : null,

@@ -348,4 +348,113 @@ describe('PersonaSettings', () => {
       });
     });
   });
+
+  it('guides to model selection and still allows revoking one source when the model cannot be verified', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: [],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-null',
+      class_fingerprint: null,
+    }));
+    const nullStampedZara: Persona = {
+      ...ZARA,
+      authorization_revision: 2,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: null },
+        learned_profile: { status: 'granted', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [nullStampedZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    expect(await screen.findByText(/could not be verified. Choose the model again/)).toBeInTheDocument();
+    expect(screen.queryByText(/changed since you allowed this/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save choices' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Let Zara use the Learned Profile/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        expected_authorization_revision: 2,
+      });
+    });
+  });
+
+  it('does not call a grant stale when an older server sends no fingerprint field', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: [],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-legacy',
+    }));
+    const grantedZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'some-fp' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [grantedZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    await screen.findByRole('heading', { name: 'Zara' });
+    await waitFor(() => expect(getPersonaDisclosureExamples).toHaveBeenCalled());
+    expect(screen.queryByText(/changed since you allowed this/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save choices' })).toBeEnabled();
+  });
+
+  it('opens the disclosure dialog when the server refuses a save the catalog flag allowed', async () => {
+    const updatePersonaContextAuthorization = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'Before you allow an external model to use this context, review the examples on the context access card, then save again. Next step: open persona settings and approve the card.',
+        ),
+      )
+      .mockResolvedValue(ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-4',
+      class_fingerprint: 'current-fp',
+    }));
+    const privateModels = models.map(model => ({ ...model, privacyDesignatedPrivate: true }));
+    renderSettings(
+      { listPersonas: async () => [ZARA], updatePersonaContextAuthorization, getPersonaDisclosureExamples },
+      async () => privateModels,
+    );
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Let Zara read General Memory/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenLastCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        confirmed: true,
+        disclosure_revision: 'rev-4',
+        expected_authorization_revision: 0,
+      });
+    });
+  });
 });

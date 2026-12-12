@@ -254,7 +254,9 @@ const PersonaContextCard: FC<{
     void getDisclosureExamples(persona.id)
       .then(examples => {
         if (!cancelled) {
-          setCurrentFingerprint(examples.class_fingerprint ?? null);
+          // Absent stays undefined (older host or failed lookup); only an
+          // explicit null means the model cannot be classified.
+          setCurrentFingerprint(examples.class_fingerprint);
         }
       })
       .catch(() => {
@@ -275,13 +277,14 @@ const PersonaContextCard: FC<{
   const staleGeneral =
     desiredGeneral === 'granted' &&
     recorded.general_memory.status === 'granted' &&
-    currentFingerprint !== undefined &&
+    typeof currentFingerprint === 'string' &&
     recorded.general_memory.destination_fingerprint !== currentFingerprint;
   const staleLearned =
     desiredLearned === 'granted' &&
     recorded.learned_profile.status === 'granted' &&
-    currentFingerprint !== undefined &&
+    typeof currentFingerprint === 'string' &&
     recorded.learned_profile.destination_fingerprint !== currentFingerprint;
+  const modelUnverifiable = currentFingerprint === null && anyRecordedGrant;
   // An unknown current fingerprint (the examples fetch failed or the host does
   // not carry it) must not read as fresh. A recorded grant might be stale, so
   // saving stays available and the server decides what confirmation is needed.
@@ -325,9 +328,23 @@ const PersonaContextCard: FC<{
       expected_authorization_revision: revision,
     })
       .then(() => setDialogExamples(null))
-      .catch((caught: unknown) =>
-        setError(getErrorMessage(caught, 'Could not save these choices. Review the card, then save again.')),
-      )
+      .catch((caught: unknown) => {
+        const message = getErrorMessage(caught, 'Could not save these choices. Review the card, then save again.');
+        // The server classified the model differently than the catalog flag
+        // this card reads. Its refusal names the disclosure review, so load
+        // the examples and open the dialog instead of dead-ending on the error.
+        if (
+          !confirmed &&
+          getDisclosureExamples !== undefined &&
+          message.includes('review the examples on the context access card')
+        ) {
+          void getDisclosureExamples(persona.id)
+            .then(examples => setDialogExamples(examples))
+            .catch(() => setError(message));
+          return;
+        }
+        setError(message);
+      })
       .finally(() => setBusy(false));
   };
 
@@ -387,6 +404,12 @@ const PersonaContextCard: FC<{
         <p className="mt-2 text-sm text-text-secondary">
           The model destination or its private marking changed since you allowed this. Save again to confirm it for
           the current model.
+        </p>
+      ) : null}
+      {modelUnverifiable ? (
+        <p className="mt-2 text-sm text-text-secondary">
+          The model for {persona.display_name} could not be verified. Choose the model again with Edit, then save
+          these choices.
         </p>
       ) : null}
       <div className="mt-3 space-y-2">

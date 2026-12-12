@@ -6,23 +6,23 @@
 
 A granted General Memory or Learned Profile decision SHALL be recorded only
 with the destination and classification fingerprint of the persona model
-established at the time of the save. A save that grants a source whose model
-cannot be classified SHALL be refused and the stored decisions SHALL remain
-unchanged. A persona model change to a destination that cannot be classified
-SHALL be refused before saving while any source is granted.
+established when the save is evaluated. A save that newly grants a source
+whose model cannot be classified SHALL be refused and the stored decisions
+SHALL remain unchanged. An unchanged grant on an unclassifiable model SHALL
+keep its recorded stamp, so revoking the other source remains possible.
 
 #### Scenario: Grant for a model that left the catalog
 
 - **WHEN** a persona's model is no longer in the provider catalog and the
-  owner saves a granted choice on the context card
+  owner saves a newly granted choice on the context card
 - **THEN** the save is refused with guidance to choose the model again, and
   the stored decisions stay unconfigured or as they were
 
-#### Scenario: Model change to an unverifiable destination
+#### Scenario: Revoke one source on an unclassifiable model
 
-- **WHEN** a persona with a granted source is moved to a model that cannot
-  be classified
-- **THEN** the change is refused before anything is saved
+- **WHEN** both sources are granted, the model can no longer be classified,
+  and the owner revokes one source while keeping the other
+- **THEN** the revocation is recorded and the kept grant retains its stamp
 
 ### Requirement: CTX-08 — Stale grant re-confirmation
 
