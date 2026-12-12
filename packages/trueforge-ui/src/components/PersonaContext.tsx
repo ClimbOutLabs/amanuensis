@@ -170,7 +170,9 @@ type PersonaContextValue = {
   updatePersona: (
     id: string,
     draft: PersonaDraft,
-    options?: { confirmContextDisclosure?: boolean | undefined } | undefined,
+    options?:
+      | { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined }
+      | undefined,
   ) => Promise<Persona>;
   deletePersona: (id: string) => Promise<void>;
   getPersonaDisclosureExamples?: PersonaApi['getPersonaDisclosureExamples'];
@@ -227,10 +229,19 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
       options?:
         { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
     ) => {
-      const updated =
-        options?.confirmContextDisclosure === true
-          ? await api.updatePersona(id, draft, options)
-          : await api.updatePersona(id, draft);
+      let updated: Persona;
+      try {
+        updated =
+          options?.confirmContextDisclosure === true
+            ? await api.updatePersona(id, draft, options)
+            : await api.updatePersona(id, draft);
+      } catch (error) {
+        // A refusal can mean the recorded state moved under this client
+        // (for example a stale disclosure revision). Reload so the next
+        // attempt presents the current record instead of repeating it.
+        await reload();
+        throw error;
+      }
       await reload();
       return updated;
     },

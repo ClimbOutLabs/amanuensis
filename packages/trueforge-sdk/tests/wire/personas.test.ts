@@ -802,6 +802,7 @@ describe("PersonasClient", () => {
 
         const rawResponseBody = {
             data: {
+                class_fingerprint: "class_fingerprint",
                 disclosure_revision: "disclosure_revision",
                 general_memory: ["general_memory"],
                 learned_profile: ["learned_profile"],
@@ -822,6 +823,7 @@ describe("PersonasClient", () => {
         const response = await client.personas.getDisclosureExamples("persona_id");
         expect(response).toEqual({
             data: {
+                classFingerprint: "class_fingerprint",
                 disclosureRevision: "disclosure_revision",
                 generalMemory: ["general_memory"],
                 learnedProfile: ["learned_profile"],

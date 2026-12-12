@@ -3,6 +3,8 @@
 import type * as TrueForge from "../index.js";
 
 export interface PersonaDisclosureExamples {
+    /** Destination and classification fingerprint of the persona model, or of the proposed model when one was supplied. A recorded grant whose fingerprint differs is stale and needs fresh confirmation. Null when the model cannot be classified. Absent on older servers. */
+    classFingerprint?: string | null;
     /** Binds this exact examples set, model, and decisions; grant writes must present it. */
     disclosureRevision: string;
     /** Recent actual General Memory entries. */

@@ -199,8 +199,23 @@ function parseEmbeddingModel(data: unknown): PersonaKnowledgeEmbeddingModel {
 }
 
 async function readError(response: Response): Promise<Error> {
-  const body = (await response.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
-  return new Error(body?.error?.message ?? body?.message ?? `Request failed (${String(response.status)}).`);
+  const body: unknown = await response.json().catch(() => null);
+  const errorObject = typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
+  const nested = typeof errorObject === 'object' && errorObject !== null ? errorObject : undefined;
+  const messageValue = nested !== undefined ? Reflect.get(nested, 'message') : undefined;
+  const codeValue = nested !== undefined ? Reflect.get(nested, 'code') : undefined;
+  const topMessage = typeof body === 'object' && body !== null ? Reflect.get(body, 'message') : undefined;
+  const error = new Error(
+    typeof messageValue === 'string'
+      ? messageValue
+      : typeof topMessage === 'string'
+        ? topMessage
+        : `Request failed (${String(response.status)}).`,
+  );
+  if (typeof codeValue === 'string') {
+    Reflect.set(error, 'code', codeValue);
+  }
+  return error;
 }
 
 async function readData(response: Response): Promise<unknown> {

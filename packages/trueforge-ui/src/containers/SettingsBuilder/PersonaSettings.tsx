@@ -315,15 +315,23 @@ const PersonaContextCard: FC<{
     !unknownStaleGeneral &&
     !unknownStaleLearned;
   // A save sends only what it is about: decisions the owner changed, plus
-  // unchanged stale grants on a pure re-confirmation save. A pure revocation
-  // therefore never waits on the other source's disclosure (CTX-04).
+  // unchanged stale grants when the save is not a pure revocation. A pure
+  // revocation therefore never waits on the other source's disclosure
+  // (CTX-04), while a first decision for the other source re-confirms a
+  // stale grant in the same save instead of leaving the symptom for later.
   const changedGeneral = desiredGeneral !== recorded.general_memory.status;
   const changedLearned = desiredLearned !== recorded.learned_profile.status;
   const anyStatusChanged = changedGeneral || changedLearned;
+  const allChangesAreRevocations =
+    anyStatusChanged &&
+    (!changedGeneral || (recorded.general_memory.status === 'granted' && desiredGeneral === 'denied')) &&
+    (!changedLearned || (recorded.learned_profile.status === 'granted' && desiredLearned === 'denied'));
   const includeGeneral =
-    changedGeneral || (!anyStatusChanged && desiredGeneral === 'granted' && (staleGeneral || unknownStaleGeneral));
+    changedGeneral ||
+    (!allChangesAreRevocations && desiredGeneral === 'granted' && (staleGeneral || unknownStaleGeneral));
   const includeLearned =
-    changedLearned || (!anyStatusChanged && desiredLearned === 'granted' && (staleLearned || unknownStaleLearned));
+    changedLearned ||
+    (!allChangesAreRevocations && desiredLearned === 'granted' && (staleLearned || unknownStaleLearned));
   const includedNeedsDisclosure =
     (includeGeneral &&
       desiredGeneral === 'granted' &&
@@ -355,13 +363,19 @@ const PersonaContextCard: FC<{
         // The server classified the model differently than the catalog flag
         // this card reads. Its refusal names the disclosure review, so load
         // the examples and open the dialog instead of dead-ending on the error.
-        if (
-          !confirmed &&
-          getDisclosureExamples !== undefined &&
-          message.includes('review the examples on the context access card')
-        ) {
+        const disclosureRequired =
+          (typeof caught === 'object' &&
+            caught !== null &&
+            'code' in caught &&
+            Reflect.get(caught, 'code') === 'disclosure_required') ||
+          message.includes('review the examples on the context access card');
+        if (!confirmed && getDisclosureExamples !== undefined && disclosureRequired) {
           void getDisclosureExamples(persona.id)
             .then(examples => {
+              setCurrentFingerprint(examples.class_fingerprint);
+              if (examples.class_fingerprint === null) {
+                return;
+              }
               setDialogServerExternal(true);
               setDialogExamples(examples);
             })
@@ -392,6 +406,10 @@ const PersonaContextCard: FC<{
     setError(null);
     void getDisclosureExamples(persona.id)
       .then(examples => {
+        setCurrentFingerprint(examples.class_fingerprint);
+        if (examples.class_fingerprint === null) {
+          return;
+        }
         setDialogServerExternal(false);
         setDialogExamples(examples);
       })
@@ -610,7 +628,33 @@ const PersonaSettings = () => {
         setPendingExternalMove(null);
         closeForm();
       })
-      .catch((caught: unknown) => setError(getErrorMessage(caught, 'Could not save persona.')))
+      .catch((caught: unknown) => {
+        const message = getErrorMessage(caught, 'Could not save persona.');
+        if (message.includes('changed since they were shown')) {
+          // The reviewed examples are stale: close the dialog so the next
+          // attempt refetches them instead of repeating the same revision.
+          setPendingExternalMove(null);
+          setError(message);
+          return;
+        }
+        if (
+          message.includes('moving from a private model to an external one') &&
+          editingId !== null &&
+          getPersonaDisclosureExamples !== undefined
+        ) {
+          // The server classified the move private-to-external even though
+          // the catalog flag did not predict it. Load the examples for the
+          // proposed model and open the disclosure dialog now.
+          const editing = personas.find(persona => persona.id === editingId);
+          if (editing !== undefined) {
+            void getPersonaDisclosureExamples(editing.id, undefined, payload.model_name)
+              .then(examples => setPendingExternalMove({ persona: editing, payload, examples }))
+              .catch(() => setError(message));
+            return;
+          }
+        }
+        setError(message);
+      })
       .finally(() => setBusy(false));
   };
 

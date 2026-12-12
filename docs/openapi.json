@@ -10062,6 +10062,13 @@
       "PersonaDisclosureExamples": {
         "additionalProperties": false,
         "properties": {
+          "class_fingerprint": {
+            "description": "Destination and classification fingerprint of the persona model, or of the proposed model when one was supplied. A recorded grant whose fingerprint differs is stale and needs fresh confirmation. Null when the model cannot be classified. Absent on older servers.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "disclosure_revision": {
             "description": "Binds this exact examples set, model, and decisions; grant writes must present it.",
             "type": "string"
@@ -23589,7 +23596,7 @@
                 }
               }
             },
-            "description": "Another persona is already invoked by one of these names."
+            "description": "Another persona is already invoked by one of these names, or the reviewed disclosure examples changed since they were shown."
           },
           "422": {
             "content": {
@@ -23757,7 +23764,7 @@
                 }
               }
             },
-            "description": "Granting a source to an external persona needs the disclosure confirmation first."
+            "description": "Refused when granting to an external persona needs disclosure confirmation, or when a new grant cannot be verified against the persona model."
           }
         },
         "summary": "Record persona context-access decisions",

@@ -324,6 +324,7 @@ describe('personas router', () => {
       id: persona.id,
     });
     expect(stored?.context_authorization.general_memory).toEqual({ status: 'unconfigured', destination_fingerprint: null });
+    expect(stored?.context_authorization.learned_profile).toEqual({ status: 'unconfigured', destination_fingerprint: null });
   });
 
   it('lets one source be revoked on an unclassifiable model while preserving the other grant', async () => {

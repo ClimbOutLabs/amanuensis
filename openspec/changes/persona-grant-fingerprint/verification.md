@@ -44,13 +44,20 @@ Coordinator-executed (author), not reviewer evidence:
   report the current class fingerprint; one-source revocation on an
   unclassifiable model preserves the other grant; persona update bound to a
   departed model refused with the row unchanged.
-- Vitest `PersonaSettings.test.tsx`: 16 passed. New cases: stale external
+- Vitest `PersonaSettings.test.tsx`: 18 passed. New cases: stale external
   grant re-confirmed through the disclosure dialog in one save; failed
   fingerprint lookup keeps Save available and confirms through the dialog;
   unclassifiable model shows choose-the-model guidance and still allows
   one-source revocation; absent fingerprint field is not treated as stale;
   server disclosure refusal opens the dialog with external copy; one-source
-  revocation with a stale sibling needs no dialog.
+  revocation with a stale sibling needs no dialog; stale grant re-confirms
+  in the same save that first decides the other source; a null fingerprint
+  from the dialog fetch shows guidance instead of a dialog.
+- Generated contracts: `pnpm sdk:generate` on the buildbox succeeded,
+  including OpenAPI writes to both copies, SDK generation, and the
+  generated wire suite (1502 passed). `class_fingerprint` is present in
+  both OpenAPI copies and the SDK types. The regenerated outputs are
+  committed with this change.
 - Jest `tests/unit/runtime/privacyDispatchGuard.test.ts`: 3 passed
   (grantMatchesRecipient matching rules; dispatch guard refuses before the
   inner client call and dispatches when authorized).

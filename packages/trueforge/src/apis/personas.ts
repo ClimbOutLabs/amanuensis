@@ -475,6 +475,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
           error: {
             message:
               "This persona's model could not be verified, so nothing was saved. Choose the model again in persona settings, then save these choices.",
+            code: 'model_unverifiable',
           },
         },
         422,
@@ -499,6 +500,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
           error: {
             message:
               'Before you allow an external model to use this context, review the examples on the context access card, then save again. Next step: open persona settings and approve the card.',
+            code: 'disclosure_required',
           },
         },
         422,

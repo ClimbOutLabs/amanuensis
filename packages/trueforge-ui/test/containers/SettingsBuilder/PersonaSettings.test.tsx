@@ -496,4 +496,79 @@ describe('PersonaSettings', () => {
     });
     expect(screen.queryByText('Prefers morning meetings')).not.toBeInTheDocument();
   });
+
+  it('re-confirms a stale grant in the same save that first decides the other source', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: ['Shared note: the blue folder'],
+      learned_profile: [],
+      own_memories: [],
+      shared_vaults: [],
+      disclosure_revision: 'rev-6',
+      class_fingerprint: 'current-fp',
+    }));
+    const mixedZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'old-fp' },
+        learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [mixedZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        confirmed: true,
+        disclosure_revision: 'rev-6',
+        expected_authorization_revision: 1,
+      });
+    });
+  });
+
+  it('shows model guidance instead of a dialog when the save fetch finds the model unverifiable', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({
+        general_memory: ['Shared note: the blue folder'],
+        learned_profile: [],
+        own_memories: [],
+        shared_vaults: [],
+        disclosure_revision: 'rev-7',
+        class_fingerprint: null,
+      });
+    const grantedZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'old-fp' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [grantedZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+
+    expect(await screen.findByText(/could not be verified. Choose the model again/)).toBeInTheDocument();
+    expect(screen.queryByText('Shared note: the blue folder')).not.toBeInTheDocument();
+    expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
+  });
 });

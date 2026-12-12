@@ -19,6 +19,12 @@
   `reviews/2026-12-12-panel-round1-consolidation.md`.
 - [x] Panel round 1 correction: card keeps Save available when the
   fingerprint lookup fails (feature F-07, vertical P2-3).
+- [x] Panel rounds 2 and 3 on SubQ; corrections applied each round. Records
+  in `reviews/2026-12-12-panel-rounds2-3-consolidation.md`.
+- [ ] Owner approval of CTX-07/CTX-08 and the no-auto-repair scope recorded
+  (round 4 F-01).
+- [ ] Generated OpenAPI and SDK outputs regenerated and committed (round 4
+  H-01).
 - [ ] Panel recheck on the exact merge candidate (affected lenses). The UI
   lens agent does not exist on `main`, so it can only run once that agent
   lands or the owner directs an alternative.
