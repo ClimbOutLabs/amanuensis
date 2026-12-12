@@ -375,6 +375,29 @@ describe('Settings, Reach me preferences', () => {
       await waitFor(() => expect(api.reach.save).toHaveBeenCalledWith(expect.objectContaining({ textsOn: true })));
     });
 
+    it('says why Try texts is unavailable until texts are on and saved', async () => {
+      const server = fakeServer([]);
+      server.state.reach = {
+        ...server.state.reach,
+        saved: true,
+        availability: { ...server.state.reach.availability, texts: { available: true, note: 'On.', problem: null } },
+      };
+      server.state.texts = {
+        phone: '+15550111',
+        confirmed: true,
+        mode: 'private',
+        optedOut: false,
+        codePending: false,
+        pendingPhone: null,
+        privatePreview: 'Mannie: a reminder is due. Open the app to see it.',
+        words: [],
+      };
+      render(<ReachPreferences reach={server.api.reach} />);
+      const tryTexts = await screen.findByRole('button', { name: 'Try texts' });
+      expect(tryTexts).toHaveProperty('disabled', true);
+      expect(screen.getByText('Turn on texts above and save first.')).toBeTruthy();
+    });
+
     it('shows a problem with texts beside them while texts still work', async () => {
       const server = fakeServer([]);
       const words = 'STOP replies do not reach Aman yet. Ask the person who runs Aman to check the Twilio settings.';

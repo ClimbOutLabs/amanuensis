@@ -309,7 +309,7 @@ export function ReachPreferences({ reach }: { reach: ReachApi }) {
     }
   };
 
-  const tryButton = (channel: ReachTestChannel, disabled = false) => (
+  const tryButton = (channel: ReachTestChannel, disabled = false, hint = '') => (
     <span className="flex items-center gap-2">
       <button
         type="button"
@@ -321,7 +321,7 @@ export function ReachPreferences({ reach }: { reach: ReachApi }) {
         Try it
       </button>
       <span role="status" className="text-text-secondary text-sm">
-        {trial[channel] ?? ''}
+        {trial[channel] ?? (disabled ? hint : '')}
       </span>
     </span>
   );
@@ -363,7 +363,11 @@ export function ReachPreferences({ reach }: { reach: ReachApi }) {
             savedOn={view.settings.textsOn}
             onTextsOn={next => change({ textsOn: next })}
             problem={availability.texts.problem}
-            tryButton={tryButton('text', !view.settings.textsOn)}
+            tryButton={tryButton(
+              'text',
+              !view.settings.textsOn,
+              view.settings.textsOn ? '' : 'Turn on texts above and save first.',
+            )}
           />
         ) : (
           <div className="flex flex-wrap items-start justify-between gap-2">
@@ -379,7 +383,11 @@ export function ReachPreferences({ reach }: { reach: ReachApi }) {
             note={availability.calls.note}
             onChange={next => change({ callsOn: next })}
           />
-          {tryButton('call', !availability.calls.available || !view.settings.callsOn)}
+          {tryButton(
+            'call',
+            !availability.calls.available || !view.settings.callsOn,
+            availability.calls.available && !view.settings.callsOn ? 'Switch on Phone calls and save first.' : '',
+          )}
         </div>
       </Card>
 
