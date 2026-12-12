@@ -42,7 +42,8 @@ const notFoundResponse = {
 const unavailableModelResponse = {
   422: {
     content: { 'application/json': { schema: RequestErrorResponseSchema } },
-    description: 'The persona model is not currently available from any configured provider.',
+    description:
+      'The persona model is not currently available from any configured provider, or moving it from a private model to an external one needs disclosure confirmation first.',
   },
 };
 
@@ -141,7 +142,7 @@ export const updatePersonaContextAuthorizationRoute = createRoute({
     422: {
       content: { 'application/json': { schema: RequestErrorResponseSchema } },
       description:
-        'Refused when granting to an external persona needs disclosure confirmation, or when a new grant cannot be verified against the persona model.',
+        'Refused when granting needs disclosure confirmation first (error.code disclosure_required), or when a new grant cannot be verified against the persona model (error.code model_unverifiable).',
     },
     ...protectedResponses,
   },

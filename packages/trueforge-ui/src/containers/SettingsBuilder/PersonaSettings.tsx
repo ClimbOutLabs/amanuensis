@@ -241,7 +241,12 @@ const PersonaContextCard: FC<{
   // Which sources the open dialog is about, captured when it opens so a
   // fresher fingerprint arriving with the dialog fetch cannot empty it.
   const [dialogSectionFlags, setDialogSectionFlags] = useState<{ general: boolean; learned: boolean } | null>(null);
-  const [dialogIncludeFlags, setDialogIncludeFlags] = useState<{ general: boolean; learned: boolean } | null>(null);
+  const [dialogIncludeFlags, setDialogIncludeFlags] = useState<{
+    general: boolean;
+    learned: boolean;
+    desiredGeneral: 'granted' | 'denied';
+    desiredLearned: 'granted' | 'denied';
+  } | null>(null);
   const fingerprintGeneration = useRef(0);
 
   // A saved write bumps the revision; the card then shows the recorded choices again.
@@ -358,7 +363,12 @@ const PersonaContextCard: FC<{
   const newExternalGrant = !designatedPrivate && currentFingerprint !== null && includedNeedsDisclosure;
 
   const openDisclosureDialog = (examples: PersonaDisclosureExamples, serverExternal: boolean) => {
-    setDialogIncludeFlags({ general: includeGeneral, learned: includeLearned });
+    setDialogIncludeFlags({
+      general: includeGeneral,
+      learned: includeLearned,
+      desiredGeneral,
+      desiredLearned,
+    });
     setDialogSectionFlags({
       general:
         includeGeneral &&
@@ -388,9 +398,13 @@ const PersonaContextCard: FC<{
     setError(null);
     const includeGeneralForWrite = confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.general : includeGeneral;
     const includeLearnedForWrite = confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.learned : includeLearned;
-    void updateContextAuthorization(persona.id, {
-      ...(includeGeneralForWrite ? { general_memory: desiredGeneral } : {}),
-      ...(includeLearnedForWrite ? { learned_profile: desiredLearned } : {}),
+    const desiredGeneralForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.desiredGeneral : desiredGeneral;
+    const desiredLearnedForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.desiredLearned : desiredLearned;
+    return updateContextAuthorization(persona.id, {
+      ...(includeGeneralForWrite ? { general_memory: desiredGeneralForWrite } : {}),
+      ...(includeLearnedForWrite ? { learned_profile: desiredLearnedForWrite } : {}),
       ...(confirmed ? { confirmed: true } : {}),
       ...(disclosureRevision === undefined ? {} : { disclosure_revision: disclosureRevision }),
       expected_authorization_revision: revision,
@@ -458,11 +472,11 @@ const PersonaContextCard: FC<{
     fingerprintGeneration.current += 1;
     const generation = fingerprintGeneration.current;
     void getDisclosureExamples(persona.id)
-      .then(examples => {
+      .then(async examples => {
         if (generation !== fingerprintGeneration.current) {
           // A newer lookup superseded this click. Let the server decide the
           // write instead of silently dropping the save.
-          writeDecisions(false);
+          await writeDecisions(false);
           return;
         }
         setCurrentFingerprint(examples.class_fingerprint);
@@ -489,7 +503,7 @@ const PersonaContextCard: FC<{
           // Nothing needs re-confirmation. A bundled changed decision (for
           // example a revocation) still writes; the server decides the rest.
           if (anyStatusChanged) {
-            writeDecisions(false);
+            await writeDecisions(false);
           }
           return;
         }

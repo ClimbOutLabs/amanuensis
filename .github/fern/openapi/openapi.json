@@ -23450,7 +23450,7 @@
                 }
               }
             },
-            "description": "The persona model is not currently available from any configured provider."
+            "description": "The persona model is not currently available from any configured provider, or moving it from a private model to an external one needs disclosure confirmation first."
           }
         },
         "summary": "Create a persona",
@@ -23606,7 +23606,7 @@
                 }
               }
             },
-            "description": "The persona model is not currently available from any configured provider."
+            "description": "The persona model is not currently available from any configured provider, or moving it from a private model to an external one needs disclosure confirmation first."
           }
         },
         "summary": "Replace a persona",
@@ -23764,7 +23764,7 @@
                 }
               }
             },
-            "description": "Refused when granting to an external persona needs disclosure confirmation, or when a new grant cannot be verified against the persona model."
+            "description": "Refused when granting needs disclosure confirmation first (error.code disclosure_required), or when a new grant cannot be verified against the persona model (error.code model_unverifiable)."
           }
         },
         "summary": "Record persona context-access decisions",

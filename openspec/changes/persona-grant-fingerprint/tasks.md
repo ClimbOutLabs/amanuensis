@@ -2,8 +2,9 @@
 
 - [x] Refuse context-authorization grants whose model cannot be classified,
   instead of stamping a null fingerprint (CTX-02, PRIV-07).
-- [x] Refuse a persona model change to an unclassifiable destination while
-  any source is granted, before saving.
+- [x] Persona saves already refuse a model that is not configured, before
+  saving (pre-existing availability assertion; evidenced by the departed-model
+  update test).
 - [x] Expose the current class fingerprint in disclosure examples (wire
   schema, server loader, UI type, frontend parser pass-through).
 - [x] Context card: detect stale grants, enable Save, show the changed

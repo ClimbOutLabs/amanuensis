@@ -42,7 +42,9 @@ Root causes, in order along the request path:
   fingerprint. The context card compares it with each recorded grant, enables
   Save for a stale grant without requiring a toggle, shows the disclosure
   dialog for external models, and keeps Save available when the fingerprint
-  lookup fails, letting the server decide what confirmation is needed.
+  lookup fails. Private saves then restamp server-side. External saves need
+  the examples fetch for the dialog, so a failed fetch shows an error
+  instead of reaching the server.
 
 ## Non-goals
 

@@ -31,8 +31,8 @@ not see staleness).
 | Auxiliary and unattended dispatch | The stamp property above is bounded to chat-role sends whose model is the persona model | The final-send persona check runs only for that role and model. Auxiliary and unattended paths keep their pre-existing behavior | Pre-existing residual (round 1 P2-5), referred to a separate change. No new claim is made for those surfaces |
 | Disclosure for external models | Re-confirmation of a stale external grant shows actual examples bound by the disclosure revision before saving | Server `destinationChanged` branch already required this; the card now enters that branch for stale grants too | Vitest stale-grant flow asserts examples shown, no write before confirm, confirmed write with revision after |
 | Card resilience | A failed fingerprint lookup must not present a possibly stale grant as fresh with Save disabled; a known-unclassifiable model must not be presented as a stale-destination re-confirmation | Unknown (absent/failed) fingerprint counts as potentially stale: Save stays enabled, external saves go through the dialog fetch, private saves restamp server-side. Explicit null shows choose-the-model-again guidance and still allows revoking a source | Vitest: mount lookup fails, Save is enabled, save fetches examples and confirms; null fingerprint shows guidance and one-source revocation saves |
-| Wire compatibility | Older servers and clients keep working | New response field is optional and additive; the frontend parser includes it only when the server sent it | Frontend personaApi tests cover absent, string, and null shapes |
-| Persistence | No stored shape changes; no migration | Stamps live in the existing `context_authorization` JSON; null stamps from before remain readable and fail closed until re-confirmed | Store contracts unchanged; no migration files in the diff |
+| Wire compatibility | Older clients keep working against this server. Newer clients against an older server degrade explicitly: absent fingerprint reads as unknown, Save stays available, and the older server can still write a null stamp until it is upgraded | New response field is optional and additive; the frontend parser includes it only when the server sent it | Frontend personaApi tests cover absent, string, and null shapes |
+| Persistence | No stored shape changes; no migration | Stamps live in the existing `context_authorization` JSON; null stamps from before remain readable and fail closed until re-confirmed. An unreadable stored record degrades differently per backend (Postgres normalizes to unconfigured, SQLite projects raw JSON), pre-existing | Store contracts unchanged; no migration files in the diff |
 | Concurrency (classification race) | A grant stamped for a raced destination is never sent to the new destination | Classification happens before the in-process disclosure lock (pre-existing); the CAS revision does not cover provider edits | Dispatch guard re-reads the current classification and withholds mismatched stamps (fail closed, property holds); a dedicated race test is not claimed |
 | Partial writes (model change) | A failed sharing restamp leaves sharing stamps withheld, while the confirmed persona authorization already committed | Persona row, authorization CAS, and sharing file writes are sequential and pre-existing. GM/LP stamps commit before the sharing write, so they stand for the confirmed destination. Sharing stamps stay stale and are withheld, and a retry no longer sees a private-to-external move to restamp them | Adjacent and out of scope for this change. The owner sees an error after a partial success |
 | Wire behavior change (PATCH refusals) | A client that previously received 200 with a null stamp now receives a refusal with no write and a visible reason | New grants on unclassifiable models return 422 `model_unverifiable` with stored decisions unchanged. Older UI surfaces show their generic error state and cannot enter dialog recovery | Jest refusal cases; the card recovery is covered by Vitest |
@@ -69,8 +69,11 @@ then withholds the grant (fail closed) and the card re-confirmation path
 repairs it. Making classification atomic with the commit was raised by the
 panel as a pre-existing adjacent finding (P1-4 in round 1) and is out of
 scope here. The disclosure lock is an in-process promise chain, so this
-serialization assumes a single server process serves writes. Cross-process
-sharing-file interleaving is a pre-existing residual outside this change.
+serialization assumes a single server process serves writes (DEC-28).
+Cross-process sharing-file interleaving is a pre-existing residual outside
+this change. A classification lookup that throws reads as unclassifiable
+(fail closed, whole-save refusal including a bundled revocation), as
+recorded in round 10 P2-02.
 
 ## Rollback
 
