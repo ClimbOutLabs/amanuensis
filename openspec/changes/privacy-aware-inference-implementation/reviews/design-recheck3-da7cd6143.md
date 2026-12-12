@@ -8,11 +8,11 @@ Lens / scope / methods:
 
 Targeted design closure recheck using `impact-review`. Compared each correction with approved intent and inspected the existing send, write, retry, replay, and restore paths it proposes to change. `D` and `T` below mean the corrected `design.md` and `tasks.md`; server source paths are relative to `packages/trueforge/src/`. No edits, shell commands, or reviewer-executed tests.
 
-| Boundary | Authority and observable check |
-|---|---|
-| Turn, queued work, tidy, or phone → actual model | PRIV-01–07, CTX-03/04, LP-01/02: change authority while work waits; assert no forbidden calls or bytes, and keep the eligible path working. |
-| Vault, profile, history, or tool data → prompt or screen | PRIV-07/09, CTX-01/04–06, LP-03/04, INV-05/09/10/15: check source, recipient, and current grant separately; capture denied sends, not just hidden tools. |
-| Settings, archive, or backup → live authority | PRIV-08, CTX-02/05/06, LP-05, complete export: verify unchanged data and grants survive, stale grants do not reactivate, and mixed recovery state cannot dispatch. |
+| Boundary                                                 | Authority and observable check                                                                                                                                     |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Turn, queued work, tidy, or phone → actual model         | PRIV-01–07, CTX-03/04, LP-01/02: change authority while work waits; assert no forbidden calls or bytes, and keep the eligible path working.                        |
+| Vault, profile, history, or tool data → prompt or screen | PRIV-07/09, CTX-01/04–06, LP-03/04, INV-05/09/10/15: check source, recipient, and current grant separately; capture denied sends, not just hidden tools.           |
+| Settings, archive, or backup → live authority            | PRIV-08, CTX-02/05/06, LP-05, complete export: verify unchanged data and grants survive, stale grants do not reactivate, and mixed recovery state cannot dispatch. |
 
 Accepted trade-offs: privacy designation is a declaration, not proof of locality; private conversations pause rather than fall back. A–D remain settled. C preserves ordinary exchanged history, not permission to replay restricted retrieval results. E restricts only the screen, not otherwise authorized foreground recall. F allows the configured persona model or a designated-private tidy rung, with a visible skip when neither qualifies.
 
@@ -35,11 +35,11 @@ Checks judged:
 
 Coordinator output only, reported on `da7cd6143ef9ca3c7e9e1c78b8ff280427dbdd08`, OpenSpec 2.3.0, Node v22.23.2 (`EVIDENCE/coordinator-checks.txt:1–50`).
 
-| Command | Judgment |
-|---|---|
-| `openspec list --specs` | **PASS** — exit 0; all three applicable capabilities listed (3–9). |
-| `openspec validate --specs --strict` | **FAIL** — exit 1; LP passed, Email/CTX/PRIV failed on long-requirement warnings (10–26). GOV-05 does not change the exit status. |
-| `openspec validate --specs` | **PASS** — exit 0; four passed, warnings retained (27–42). |
+| Command                                                                           | Judgment                                                                                                                                                 |
+| --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `openspec list --specs`                                                           | **PASS** — exit 0; all three applicable capabilities listed (3–9).                                                                                       |
+| `openspec validate --specs --strict`                                              | **FAIL** — exit 1; LP passed, Email/CTX/PRIV failed on long-requirement warnings (10–26). GOV-05 does not change the exit status.                        |
+| `openspec validate --specs`                                                       | **PASS** — exit 0; four passed, warnings retained (27–42).                                                                                               |
 | `openspec validate privacy-aware-inference-implementation --type change --strict` | **PASS** — exit 0; named change valid, zero deltas accepted under `skip_specs` (43–46). This is artifact validation, not design or runtime verification. |
 
 Unverified claims or gaps:
@@ -49,4 +49,3 @@ No runtime, race, migration, archive/rollback, backend-parity, generated-contrac
 The repeated gap is that policy appears in preparation steps or disposition summaries without a matching contract at the actual send or recovery boundary. Under WORKFLOW §5, escalate that lack of convergence to the coordinator before another recheck; take only a changed product or recovery outcome to the owner.
 
 Verdict: HOLD
-

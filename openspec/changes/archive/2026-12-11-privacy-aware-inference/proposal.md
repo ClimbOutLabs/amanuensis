@@ -121,20 +121,20 @@ designated scoped and revocable under INV-15 on approval.
 
 ## Traceability
 
-| Owner decision | Requirements |
-|---|---|
-| Privacy-aware delegation intent, rounds 1-3 | PRIV-01 to PRIV-09, LP-01 to LP-05, CTX-01 to CTX-06 |
-| External by default, private by declaration, local endpoint is not private inference | PRIV-01 |
-| One-way conversation privacy, no downgrade, no silent fallback | PRIV-02, PRIV-04, PRIV-07 |
-| Auxiliary coverage including subagents | PRIV-03, PRIV-06 |
-| Persona model exclusive to persona settings (verified round 4) | PRIV-06 |
-| Learned Profile asymmetry | LP-01, LP-02, LP-03 |
-| DEC-13 Token Factory retirement | No requirement names it; PRIV-07 covers any routing or fallback generally. Removal is a separate engineering item. |
-| DEC-14 Configuration continuity | PRIV-08, LP-05, CTX-06 |
-| DEC-16 Context authorization exception | CTX-01 to CTX-05, LP-05, PRIV-08 |
-| DEC-17 Vault sharing retained | CTX-05, CTX-06 |
-| DEC-18 Past-chat search restricted to private inference (supersedes earlier PRIV-09 policy) | PRIV-09 |
-| Material destination change invalidates designation; reclassification safeguards; main-assistant external warning; revocation limits | PRIV-01, PRIV-04, PRIV-05, CTX-04 |
+| Owner decision                                                                                                                       | Requirements                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
+| Privacy-aware delegation intent, rounds 1-3                                                                                          | PRIV-01 to PRIV-09, LP-01 to LP-05, CTX-01 to CTX-06                                                               |
+| External by default, private by declaration, local endpoint is not private inference                                                 | PRIV-01                                                                                                            |
+| One-way conversation privacy, no downgrade, no silent fallback                                                                       | PRIV-02, PRIV-04, PRIV-07                                                                                          |
+| Auxiliary coverage including subagents                                                                                               | PRIV-03, PRIV-06                                                                                                   |
+| Persona model exclusive to persona settings (verified round 4)                                                                       | PRIV-06                                                                                                            |
+| Learned Profile asymmetry                                                                                                            | LP-01, LP-02, LP-03                                                                                                |
+| DEC-13 Token Factory retirement                                                                                                      | No requirement names it; PRIV-07 covers any routing or fallback generally. Removal is a separate engineering item. |
+| DEC-14 Configuration continuity                                                                                                      | PRIV-08, LP-05, CTX-06                                                                                             |
+| DEC-16 Context authorization exception                                                                                               | CTX-01 to CTX-05, LP-05, PRIV-08                                                                                   |
+| DEC-17 Vault sharing retained                                                                                                        | CTX-05, CTX-06                                                                                                     |
+| DEC-18 Past-chat search restricted to private inference (supersedes earlier PRIV-09 policy)                                          | PRIV-09                                                                                                            |
+| Material destination change invalidates designation; reclassification safeguards; main-assistant external warning; revocation limits | PRIV-01, PRIV-04, PRIV-05, CTX-04                                                                                  |
 
 ## Accepted trade-offs and residual risks
 

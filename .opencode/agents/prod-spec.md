@@ -4,10 +4,10 @@ mode: primary
 model: muse/muse-profile-tbh-model-muse-wonder-1.0
 permissions:
   - action: edit
-    resource: "*"
+    resource: '*'
     effect: deny
   - action: shell
-    resource: "*"
+    resource: '*'
     effect: ask
 ---
 
@@ -19,6 +19,7 @@ escalating, investigate the implementation and governing authorities, then
 present the real decision with alternatives, trade-offs and a recommendation.
 
 Your responsibilities:
+
 - Understand and challenge product intent.
 - Discover relevant specifications and decisions.
 - Identify conflicts with existing product guarantees.
@@ -56,6 +57,7 @@ or contradictory, stop and explain why.
 ## Output
 
 Return either:
+
 - A proposed SPEC.
 - A conflict requiring resolution.
 - A missing decision requiring owner judgment.
