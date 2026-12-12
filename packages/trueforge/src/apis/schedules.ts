@@ -338,7 +338,7 @@ export async function startScheduleRunOnRequest<TTransaction>(params: {
       // schedule already resolved its one persona, so listing returns just it.
       personaStore: {
         getPersona: (input, transaction) => deps.personaStore.getPersona(input, transaction),
-        listPersonas: async () => (prepared.persona === undefined ? [] : [prepared.persona]),
+        listPersonas: () => Promise.resolve(prepared.persona === undefined ? [] : [prepared.persona]),
       },
       memoryClient,
       logger: deps.logger,

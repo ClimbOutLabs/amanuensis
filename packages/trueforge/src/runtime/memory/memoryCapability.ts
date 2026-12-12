@@ -1824,7 +1824,7 @@ export class MemoryProcessor implements PreLLMProcessor, PreLLMEphemeralAgentCon
             score: 0,
             reasonCode: 'screen_timeout',
             reason: 'withheld before send',
-          } as ScreenClassifyResult,
+          },
           eligible: false,
         };
       }

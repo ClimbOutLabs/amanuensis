@@ -229,8 +229,7 @@ export function createPersonaApi(fetcher: typeof fetch): PersonaApi {
     async updatePersona(
       id: string,
       draft: PersonaDraft,
-      options?:
-        { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
+      options?: { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined },
     ) {
       const url = `${PERSONAS_URL}/${encodeURIComponent(id)}`;
       const body: Record<string, unknown> = { persona: draft };

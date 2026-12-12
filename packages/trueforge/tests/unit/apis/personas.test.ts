@@ -258,7 +258,7 @@ describe('personas router', () => {
   it('refuses to re-stamp a granted source for a new external recipient without fresh disclosure (F3/V5)', async () => {
     const { personas, personaStore } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));
-    const { data: persona } = (await created.json()) as { data: { id: string } };
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
     await personaStore.updatePersonaContextAuthorization({
       tenant_id: TENANT_ID,
       created_by: userA.subject.id,
@@ -286,7 +286,7 @@ describe('personas router', () => {
   it('refuses a disclosure preview for a vault the caller does not own (V1)', async () => {
     const { personas } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));
-    const { data: persona } = (await created.json()) as { data: { id: string } };
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
     const foreign = await personas.request(
       `/${persona.id}/context-disclosure-examples?vault_namespace=persona:Stranger`,
     );

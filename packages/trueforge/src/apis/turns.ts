@@ -689,16 +689,13 @@ function createTurnResolver(deps: {
           // Source authority at the actual send (CTX-04/V3): the foreground persona
           // model's General Memory / Learned Profile decisions, re-read now, must
           // still match the destination receiving this assembled body.
-          if (
-            role === 'chat' &&
-            personaContext?.model_name === name &&
-            personaContext !== undefined &&
-            personaStore?.getPersona !== undefined
-          ) {
+          const sendPersona: PersonaContext | undefined =
+            role === 'chat' && personaContext?.model_name === name ? personaContext : undefined;
+          if (sendPersona !== undefined && personaStore !== undefined) {
             const current = await personaStore.getPersona({
               tenant_id,
               created_by: userRef,
-              id: personaContext.persona_id,
+              id: sendPersona.persona_id,
             });
             if (current === undefined) {
               throw dispatchRefused('This persona could not be verified before sending. Nothing was sent. Try again.');
