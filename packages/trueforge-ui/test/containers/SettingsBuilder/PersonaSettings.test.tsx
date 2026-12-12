@@ -608,4 +608,118 @@ describe('PersonaSettings', () => {
       expect(screen.queryByText('Shared note: the blue folder')).not.toBeInTheDocument();
     });
   });
+
+  it('keeps the dialog sections when the save fetch finds the recorded stamp current', async () => {
+    const updatePersonaContextAuthorization = vi.fn(async () => ZARA);
+    const getPersonaDisclosureExamples = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({
+        general_memory: ['Shared note: the blue folder'],
+        learned_profile: [],
+        own_memories: [],
+        shared_vaults: [],
+        disclosure_revision: 'rev-9',
+        class_fingerprint: 'same-fp',
+      });
+    const freshZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'same-fp' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [freshZara],
+      updatePersonaContextAuthorization,
+      getPersonaDisclosureExamples,
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+
+    expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow and save' }));
+    await waitFor(() => {
+      expect(updatePersonaContextAuthorization).toHaveBeenCalledWith('p-zara', {
+        general_memory: 'granted',
+        confirmed: true,
+        disclosure_revision: 'rev-9',
+        expected_authorization_revision: 1,
+      });
+    });
+  });
+
+  it('opens the move dialog when the server requires disclosure the catalog flag did not predict', async () => {
+    const updatePersona = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error(
+          'This persona is moving from a private model to an external one. Review the examples on the context access card first, then save again to confirm. Next step: open persona settings and confirm the change.',
+        ),
+      )
+      .mockResolvedValue(ZARA);
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: [],
+      learned_profile: [],
+      own_memories: ['Own note: keep it short'],
+      shared_vaults: [],
+      disclosure_revision: 'rev-put',
+      class_fingerprint: 'external-fp',
+    }));
+    const zaraOnGpt: Persona = { ...ZARA, model_name: 'openai/gpt-4.1' };
+    renderSettings(
+      { listPersonas: async () => [zaraOnGpt], updatePersona, getPersonaDisclosureExamples },
+      async () => models,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Zara' }));
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'anthropic/haiku' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save persona' }));
+
+    expect(await screen.findByText('Own note: keep it short')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to the external model' }));
+
+    await waitFor(() => {
+      expect(updatePersona).toHaveBeenLastCalledWith(
+        'p-zara',
+        expect.objectContaining({ model_name: 'anthropic/haiku' }),
+        { confirmContextDisclosure: true, contextDisclosureRevision: 'rev-put' },
+      );
+    });
+  });
+
+  it('closes the move dialog on a stale-revision refusal', async () => {
+    const updatePersona = vi.fn(async () => {
+      throw new Error('The examples or settings changed since they were shown. Review the disclosure examples again, then save.');
+    });
+    const getPersonaDisclosureExamples = vi.fn(async () => ({
+      general_memory: [],
+      learned_profile: [],
+      own_memories: ['Own note: keep it short'],
+      shared_vaults: [],
+      disclosure_revision: 'rev-put-2',
+      class_fingerprint: 'external-fp',
+    }));
+    const zaraOnGpt: Persona = { ...ZARA, model_name: 'openai/gpt-4.1' };
+    const catalogWithPrivateGpt = models.map(model =>
+      model.name === 'openai/gpt-4.1' ? { ...model, privacyDesignatedPrivate: true } : model,
+    );
+    renderSettings(
+      { listPersonas: async () => [zaraOnGpt], updatePersona, getPersonaDisclosureExamples },
+      async () => catalogWithPrivateGpt,
+    );
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Zara' }));
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'anthropic/haiku' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save persona' }));
+
+    expect(await screen.findByText('Own note: keep it short')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Move to the external model' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed since they were shown');
+    await waitFor(() => {
+      expect(screen.queryByText('Own note: keep it short')).not.toBeInTheDocument();
+    });
+  });
 });

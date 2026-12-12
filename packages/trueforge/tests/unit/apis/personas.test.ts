@@ -531,6 +531,125 @@ describe('personas router', () => {
     });
   });
 
+  it('moves a persona from a private to an external model only with a matching disclosure revision, restamping grants', async () => {
+    const { personas, personaStore, modelPrivacyStore, modelProviderStore } = await setup();
+    await modelProviderStore.upsertProvider({
+      tenant_id: TENANT_ID,
+      name: 'other',
+      manifest: {
+        type: 'custom',
+        name: 'other',
+        base_url: 'https://93.184.216.34/v1',
+        auth: { api_key: 'sk-test' },
+        models: [
+          {
+            model_id: 'other-model',
+            name: 'other-model',
+            properties: { context_length: 128000, max_output_tokens: 4096 },
+          },
+        ],
+      },
+    });
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const privateDestination = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://93.184.216.34/v1',
+      model_id: 'scripted-model',
+    });
+    const privateClass = destinationClassFingerprint({
+      destination_fingerprint: privateDestination,
+      designated_private: true,
+    });
+    await modelPrivacyStore.setDesignation({
+      tenant_id: TENANT_ID,
+      provider_name: 'scripted',
+      model_id: 'scripted-model',
+      destination_fingerprint: privateDestination,
+      designated_private: true,
+    });
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: privateClass },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const unconfirmed = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', personaBody({ model_name: 'other/other-model' })),
+    );
+    expect(unconfirmed.status).toBe(422);
+
+    const examplesResponse = await personas.request(
+      `/${persona.id}/context-disclosure-examples?proposed_model_name=${encodeURIComponent('other/other-model')}`,
+    );
+    expect(examplesResponse.status).toBe(200);
+    const examples = z
+      .object({ data: z.object({ disclosure_revision: z.string() }) })
+      .parse(await examplesResponse.json());
+
+    const wrongRevision = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', {
+        persona: {
+          display_name: 'Zara',
+          aliases: ['Z'],
+          instructions: 'Answer plainly.',
+          model_name: 'other/other-model',
+        },
+        confirm_context_disclosure: true,
+        context_disclosure_revision: 'not-the-reviewed-revision',
+      }),
+    );
+    expect(wrongRevision.status).toBe(409);
+    const afterWrong = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(afterWrong?.model_name).toBe(MODEL_FQN);
+    expect(afterWrong?.context_authorization.general_memory.destination_fingerprint).toBe(privateClass);
+
+    const confirmed = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', {
+        persona: {
+          display_name: 'Zara',
+          aliases: ['Z'],
+          instructions: 'Answer plainly.',
+          model_name: 'other/other-model',
+        },
+        confirm_context_disclosure: true,
+        context_disclosure_revision: examples.data.disclosure_revision,
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    const externalClass = destinationClassFingerprint({
+      destination_fingerprint: modelDestinationFingerprint({
+        provider_type: 'custom',
+        base_url: 'https://93.184.216.34/v1',
+        model_id: 'other-model',
+      }),
+      designated_private: false,
+    });
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.model_name).toBe('other/other-model');
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'granted',
+      destination_fingerprint: externalClass,
+    });
+  });
+
   it('refuses a disclosure preview for a vault the caller does not own (V1)', async () => {
     const { personas } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));

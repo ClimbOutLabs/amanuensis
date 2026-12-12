@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 
 import { useDraftCatalog } from '@/atoms/draft/DraftCatalogProvider.js';
 import { displayModelLabel } from '@/atoms/draft/DraftModelCatalogPanel.js';
@@ -238,6 +238,11 @@ const PersonaContextCard: FC<{
   // said private: the dialog opened from that refusal must use the server's
   // classification, never the catalog's.
   const [dialogServerExternal, setDialogServerExternal] = useState(false);
+  // Which sources the open dialog is about, captured when it opens so a
+  // fresher fingerprint arriving with the dialog fetch cannot empty it.
+  const [dialogSectionFlags, setDialogSectionFlags] = useState<{ general: boolean; learned: boolean } | null>(null);
+  const [dialogIncludeFlags, setDialogIncludeFlags] = useState<{ general: boolean; learned: boolean } | null>(null);
+  const fingerprintGeneration = useRef(0);
 
   // A saved write bumps the revision; the card then shows the recorded choices again.
   useEffect(() => {
@@ -259,17 +264,19 @@ const PersonaContextCard: FC<{
     // so it must retrigger the lookup; reset first so the previous
     // fingerprint never reads as current for the new destination.
     setCurrentFingerprint(undefined);
+    fingerprintGeneration.current += 1;
+    const generation = fingerprintGeneration.current;
     let cancelled = false;
     void getDisclosureExamples(persona.id)
       .then(examples => {
-        if (!cancelled) {
+        if (!cancelled && generation === fingerprintGeneration.current) {
           // Absent stays undefined (older host or failed lookup); only an
           // explicit null means the model cannot be classified.
           setCurrentFingerprint(examples.class_fingerprint);
         }
       })
       .catch(() => {
-        if (!cancelled) {
+        if (!cancelled && generation === fingerprintGeneration.current) {
           setCurrentFingerprint(undefined);
         }
       });
@@ -343,6 +350,28 @@ const PersonaContextCard: FC<{
   // disclosure dialog opens for it; the save is refused with guidance instead.
   const newExternalGrant = !designatedPrivate && currentFingerprint !== null && includedNeedsDisclosure;
 
+  const openDisclosureDialog = (examples: PersonaDisclosureExamples, serverExternal: boolean) => {
+    setDialogIncludeFlags({ general: includeGeneral, learned: includeLearned });
+    setDialogSectionFlags({
+      general:
+        includeGeneral &&
+        desiredGeneral === 'granted' &&
+        (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral),
+      learned:
+        includeLearned &&
+        desiredLearned === 'granted' &&
+        (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned),
+    });
+    setDialogServerExternal(serverExternal);
+    setDialogExamples(examples);
+  };
+  const closeDisclosureDialog = () => {
+    setDialogServerExternal(false);
+    setDialogSectionFlags(null);
+    setDialogIncludeFlags(null);
+    setDialogExamples(null);
+  };
+
   const writeDecisions = (confirmed: boolean, disclosureRevision?: string) => {
     if (updateContextAuthorization === undefined) {
       setError('This server does not support persona context choices. Update Aman, then try again.');
@@ -350,14 +379,16 @@ const PersonaContextCard: FC<{
     }
     setBusy(true);
     setError(null);
+    const includeGeneralForWrite = confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.general : includeGeneral;
+    const includeLearnedForWrite = confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.learned : includeLearned;
     void updateContextAuthorization(persona.id, {
-      ...(includeGeneral ? { general_memory: desiredGeneral } : {}),
-      ...(includeLearned ? { learned_profile: desiredLearned } : {}),
+      ...(includeGeneralForWrite ? { general_memory: desiredGeneral } : {}),
+      ...(includeLearnedForWrite ? { learned_profile: desiredLearned } : {}),
       ...(confirmed ? { confirmed: true } : {}),
       ...(disclosureRevision === undefined ? {} : { disclosure_revision: disclosureRevision }),
       expected_authorization_revision: revision,
     })
-      .then(() => setDialogExamples(null))
+      .then(() => closeDisclosureDialog())
       .catch((caught: unknown) => {
         const message = getErrorMessage(caught, 'Could not save these choices. Review the card, then save again.');
         // The server classified the model differently than the catalog flag
@@ -370,14 +401,18 @@ const PersonaContextCard: FC<{
             Reflect.get(caught, 'code') === 'disclosure_required') ||
           message.includes('review the examples on the context access card');
         if (!confirmed && getDisclosureExamples !== undefined && disclosureRequired) {
+          fingerprintGeneration.current += 1;
+          const generation = fingerprintGeneration.current;
           void getDisclosureExamples(persona.id)
             .then(examples => {
-              setCurrentFingerprint(examples.class_fingerprint);
+              if (generation === fingerprintGeneration.current) {
+                setCurrentFingerprint(examples.class_fingerprint);
+              }
               if (examples.class_fingerprint === null) {
+                setError(message);
                 return;
               }
-              setDialogServerExternal(true);
-              setDialogExamples(examples);
+              openDisclosureDialog(examples, true);
             })
             .catch(() => setError(message));
           return;
@@ -385,8 +420,7 @@ const PersonaContextCard: FC<{
         if (message.includes('changed since they were shown')) {
           // A conflict: the provider reloads the persona, so close the dialog
           // (its examples and revision are stale) and show the reason here.
-          setDialogServerExternal(false);
-          setDialogExamples(null);
+          closeDisclosureDialog();
         }
         setError(message);
       })
@@ -404,14 +438,17 @@ const PersonaContextCard: FC<{
     }
     setBusy(true);
     setError(null);
+    fingerprintGeneration.current += 1;
+    const generation = fingerprintGeneration.current;
     void getDisclosureExamples(persona.id)
       .then(examples => {
-        setCurrentFingerprint(examples.class_fingerprint);
+        if (generation === fingerprintGeneration.current) {
+          setCurrentFingerprint(examples.class_fingerprint);
+        }
         if (examples.class_fingerprint === null) {
           return;
         }
-        setDialogServerExternal(false);
-        setDialogExamples(examples);
+        openDisclosureDialog(examples, false);
       })
       .catch((caught: unknown) =>
         setError(getErrorMessage(caught, 'The examples for this choice could not be loaded. Try again.')),
@@ -419,18 +456,26 @@ const PersonaContextCard: FC<{
       .finally(() => setBusy(false));
   };
 
+  const showGeneralSection =
+    dialogSectionFlags !== null
+      ? dialogSectionFlags.general
+      : includeGeneral &&
+        desiredGeneral === 'granted' &&
+        (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral);
+  const showLearnedSection =
+    dialogSectionFlags !== null
+      ? dialogSectionFlags.learned
+      : includeLearned &&
+        desiredLearned === 'granted' &&
+        (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned);
   const dialogSections: DisclosureExampleSection[] =
     dialogExamples === null
       ? []
       : [
-          ...(includeGeneral &&
-          desiredGeneral === 'granted' &&
-          (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral)
+          ...(showGeneralSection
             ? [{ heading: 'General Memory — your shared notes', examples: dialogExamples.general_memory }]
             : []),
-          ...(includeLearned &&
-          desiredLearned === 'granted' &&
-          (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned)
+          ...(showLearnedSection
             ? [
                 {
                   heading: 'Learned Profile — what Aman has learned about you',
@@ -522,10 +567,7 @@ const PersonaContextCard: FC<{
             writeDecisions(true, dialogExamples.disclosure_revision);
           }
         }}
-        onCancel={() => {
-          setDialogServerExternal(false);
-          setDialogExamples(null);
-        }}
+        onCancel={() => closeDisclosureDialog()}
       />
     </div>
   );
