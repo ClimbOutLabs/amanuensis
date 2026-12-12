@@ -256,13 +256,20 @@ const PersonaContextCard: FC<{
   const anyRecordedGrant =
     recorded.general_memory.status === 'granted' || recorded.learned_profile.status === 'granted';
   const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
+  const [focusEpoch, setFocusEpoch] = useState(0);
+  useEffect(() => {
+    const onFocus = () => setFocusEpoch(epoch => epoch + 1);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
   useEffect(() => {
     if (!anyRecordedGrant || getDisclosureExamples === undefined) {
       return;
     }
     // A designation or destination change does not bump the persona revision,
-    // so it must retrigger the lookup; reset first so the previous
-    // fingerprint never reads as current for the new destination.
+    // so catalog changes and window refocus must retrigger the lookup; reset
+    // first so the previous fingerprint never reads as current for the new
+    // destination.
     setCurrentFingerprint(undefined);
     fingerprintGeneration.current += 1;
     const generation = fingerprintGeneration.current;
@@ -283,7 +290,7 @@ const PersonaContextCard: FC<{
     return () => {
       cancelled = true;
     };
-  }, [persona.id, persona.model_name, revision, anyRecordedGrant, getDisclosureExamples, designatedPrivate]);
+  }, [persona.id, persona.model_name, revision, anyRecordedGrant, getDisclosureExamples, designatedPrivate, models, focusEpoch]);
 
   const bothDecided =
     recorded.general_memory.status !== 'unconfigured' && recorded.learned_profile.status !== 'unconfigured';
@@ -407,12 +414,12 @@ const PersonaContextCard: FC<{
             .then(examples => {
               if (generation === fingerprintGeneration.current) {
                 setCurrentFingerprint(examples.class_fingerprint);
+                if (examples.class_fingerprint === null) {
+                  setError(message);
+                  return;
+                }
+                openDisclosureDialog(examples, true);
               }
-              if (examples.class_fingerprint === null) {
-                setError(message);
-                return;
-              }
-              openDisclosureDialog(examples, true);
             })
             .catch(() => setError(message));
           return;
@@ -626,6 +633,7 @@ const PersonaSettings = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [knowledgeOpenId, setKnowledgeOpenId] = useState<string | null>(null);
+  const putRecoveryGeneration = useRef(0);
   // PRIV-05: a private-to-external model change waits here until the user confirms the dialog.
   const [pendingExternalMove, setPendingExternalMove] = useState<{
     persona: Persona;
@@ -711,9 +719,16 @@ const PersonaSettings = () => {
           // proposed model and open the disclosure dialog now.
           const editing = personas.find(persona => persona.id === editingId);
           if (editing !== undefined) {
+            putRecoveryGeneration.current += 1;
+            const generation = putRecoveryGeneration.current;
             void getPersonaDisclosureExamples(editing.id, undefined, payload.model_name)
-              .then(examples => setPendingExternalMove({ persona: editing, payload, examples }))
-              .catch(() => setError(message));
+              .then(examples => {
+                if (generation === putRecoveryGeneration.current) {
+                  setPendingExternalMove({ persona: editing, payload, examples });
+                }
+              })
+              .catch(() => setError(message))
+              .finally(() => setBusy(false));
             return;
           }
         }

@@ -751,4 +751,44 @@ describe('PersonaSettings', () => {
       expect(screen.queryByText('Own note: keep it short')).not.toBeInTheDocument();
     });
   });
+
+  it('refetches the fingerprint on window refocus so an external destination change is detected', async () => {
+    const examplesFor = (fingerprint: string) =>
+      Promise.resolve({
+        general_memory: [],
+        learned_profile: [],
+        own_memories: [],
+        shared_vaults: [],
+        disclosure_revision: 'rev-focus',
+        class_fingerprint: fingerprint,
+      });
+    let currentFingerprint = 'fp-a';
+    const getPersonaDisclosureExamples = vi.fn(() => examplesFor(currentFingerprint));
+    const grantedZara: Persona = {
+      ...ZARA,
+      authorization_revision: 1,
+      context_authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'fp-a' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+    };
+    renderSettings({
+      listPersonas: async () => [grantedZara],
+      updatePersonaContextAuthorization: vi.fn(async () => ZARA),
+      getPersonaDisclosureExamples,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save choices' })).toBeDisabled();
+    });
+    const callsBeforeFocus = getPersonaDisclosureExamples.mock.calls.length;
+    currentFingerprint = 'fp-b';
+    fireEvent(window, new window.Event('focus'));
+
+    await waitFor(() => {
+      expect(getPersonaDisclosureExamples.mock.calls.length).toBeGreaterThan(callsBeforeFocus);
+    });
+    expect(await screen.findByText(/changed since you allowed this/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save choices' })).toBeEnabled();
+  });
 });

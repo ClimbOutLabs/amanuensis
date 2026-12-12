@@ -474,6 +474,49 @@ describe('personas router', () => {
     });
   });
 
+  it('re-confirms a stale sibling in the same confirmed save that first decides the other source', async () => {
+    const { personas, personaStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'stale-destination' },
+        learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const examplesResponse = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examplesResponse.status).toBe(200);
+    const examples = z
+      .object({ data: z.object({ disclosure_revision: z.string() }) })
+      .parse(await examplesResponse.json());
+
+    const confirmed = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        confirmed: true,
+        disclosure_revision: examples.data.disclosure_revision,
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.learned_profile).toEqual({ status: 'denied', destination_fingerprint: null });
+    expect(stored?.context_authorization.general_memory.destination_fingerprint).not.toBe('stale-destination');
+    expect(stored?.context_authorization.general_memory.destination_fingerprint).not.toBeNull();
+  });
+
   it('restamps a stale grant for a designated-private model on re-save and reports the current fingerprint', async () => {
     const { personas, personaStore, modelPrivacyStore } = await setup();
     const created = await personas.request('/', jsonInit('POST', personaBody()));
