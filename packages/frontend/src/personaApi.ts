@@ -198,22 +198,23 @@ function parseEmbeddingModel(data: unknown): PersonaKnowledgeEmbeddingModel {
   return { phase: model.phase, message: model.message };
 }
 
+function objectField(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+function stringField(value: unknown, key: string): string | undefined {
+  const field: unknown = objectField(value, key);
+  return typeof field === 'string' ? field : undefined;
+}
+
 async function readError(response: Response): Promise<Error> {
   const body: unknown = await response.json().catch(() => null);
-  const errorObject = typeof body === 'object' && body !== null ? Reflect.get(body, 'error') : undefined;
-  const nested = typeof errorObject === 'object' && errorObject !== null ? errorObject : undefined;
-  const messageValue = nested !== undefined ? Reflect.get(nested, 'message') : undefined;
-  const codeValue = nested !== undefined ? Reflect.get(nested, 'code') : undefined;
-  const topMessage = typeof body === 'object' && body !== null ? Reflect.get(body, 'message') : undefined;
-  const error = new Error(
-    typeof messageValue === 'string'
-      ? messageValue
-      : typeof topMessage === 'string'
-        ? topMessage
-        : `Request failed (${String(response.status)}).`,
-  );
-  if (typeof codeValue === 'string') {
-    Reflect.set(error, 'code', codeValue);
+  const nested = objectField(body, 'error');
+  const message = stringField(nested, 'message') ?? stringField(body, 'message');
+  const error = new Error(message ?? `Request failed (${String(response.status)}).`);
+  const code = stringField(nested, 'code');
+  if (code !== undefined) {
+    Reflect.set(error, 'code', code);
   }
   return error;
 }
