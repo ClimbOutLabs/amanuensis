@@ -9,9 +9,9 @@ import { grantMatchesRecipient, PrivacyDispatchGuardLLM } from '../../../src/run
 
 describe('grantMatchesRecipient', () => {
   it('matches only a recorded stamp equal to the current class fingerprint', () => {
-    expect(grantMatchesRecipient({ granted_fingerprint: 'fp-current', recipient_class_fingerprint: 'fp-current' })).toBe(
-      true,
-    );
+    expect(
+      grantMatchesRecipient({ granted_fingerprint: 'fp-current', recipient_class_fingerprint: 'fp-current' }),
+    ).toBe(true);
     expect(grantMatchesRecipient({ granted_fingerprint: 'fp-stale', recipient_class_fingerprint: 'fp-current' })).toBe(
       false,
     );
@@ -21,14 +21,13 @@ describe('grantMatchesRecipient', () => {
 
 describe('PrivacyDispatchGuardLLM', () => {
   function innerClient() {
-    const createNonStream = jest.fn<ILLM['createNonStream']>(async (_body: LLMCreateParams) => {
+    const createNonStream = jest.fn(async (_body: LLMCreateParams): Promise<RawAssistantMessageWithUsage> => {
       throw new Error('inner reached');
     });
-    const create = jest.fn<ILLM['create']>(
-      (_body: LLMCreateParamsStreaming) =>
-        (async function* (): AsyncGenerator<ExtendedChatCompletionChunk, RawAssistantMessageWithUsage, unknown> {
-          throw new Error('inner reached');
-        })(),
+    const create = jest.fn((_body: LLMCreateParamsStreaming) =>
+      (async function* (): AsyncGenerator<ExtendedChatCompletionChunk, RawAssistantMessageWithUsage, unknown> {
+        throw new Error('inner reached');
+      })(),
     );
     const inner: ILLM = { create, createNonStream };
     return { inner, createNonStream };

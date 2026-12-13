@@ -295,7 +295,16 @@ const PersonaContextCard: FC<{
     return () => {
       cancelled = true;
     };
-  }, [persona.id, persona.model_name, revision, anyRecordedGrant, getDisclosureExamples, designatedPrivate, models, focusEpoch]);
+  }, [
+    persona.id,
+    persona.model_name,
+    revision,
+    anyRecordedGrant,
+    getDisclosureExamples,
+    designatedPrivate,
+    models,
+    focusEpoch,
+  ]);
 
   const bothDecided =
     recorded.general_memory.status !== 'unconfigured' && recorded.learned_profile.status !== 'unconfigured';
@@ -312,19 +321,14 @@ const PersonaContextCard: FC<{
     typeof currentFingerprint === 'string' &&
     recorded.learned_profile.destination_fingerprint !== currentFingerprint;
   const modelUnverifiable =
-    currentFingerprint === null &&
-    (anyRecordedGrant || desiredGeneral === 'granted' || desiredLearned === 'granted');
+    currentFingerprint === null && (anyRecordedGrant || desiredGeneral === 'granted' || desiredLearned === 'granted');
   // An unknown current fingerprint (the examples fetch failed or the host does
   // not carry it) must not read as fresh. A recorded grant might be stale, so
   // saving stays available and the server decides what confirmation is needed.
   const unknownStaleGeneral =
-    desiredGeneral === 'granted' &&
-    recorded.general_memory.status === 'granted' &&
-    currentFingerprint === undefined;
+    desiredGeneral === 'granted' && recorded.general_memory.status === 'granted' && currentFingerprint === undefined;
   const unknownStaleLearned =
-    desiredLearned === 'granted' &&
-    recorded.learned_profile.status === 'granted' &&
-    currentFingerprint === undefined;
+    desiredLearned === 'granted' && recorded.learned_profile.status === 'granted' && currentFingerprint === undefined;
   const unchanged =
     bothDecided &&
     desiredGeneral === recorded.general_memory.status &&
@@ -396,8 +400,10 @@ const PersonaContextCard: FC<{
     }
     setBusy(true);
     setError(null);
-    const includeGeneralForWrite = confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.general : includeGeneral;
-    const includeLearnedForWrite = confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.learned : includeLearned;
+    const includeGeneralForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.general : includeGeneral;
+    const includeLearnedForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.learned : includeLearned;
     const desiredGeneralForWrite =
       confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.desiredGeneral : desiredGeneral;
     const desiredLearnedForWrite =
@@ -563,14 +569,14 @@ const PersonaContextCard: FC<{
       ) : null}
       {staleGeneral || staleLearned ? (
         <p className="mt-2 text-sm text-text-secondary">
-          The model destination or its private marking changed since you allowed this. Save again to confirm it for
-          the current model.
+          The model destination or its private marking changed since you allowed this. Save again to confirm it for the
+          current model.
         </p>
       ) : null}
       {modelUnverifiable ? (
         <p className="mt-2 text-sm text-text-secondary">
-          The model for {persona.display_name} could not be verified. Choose the model again with Edit. You can
-          still turn a choice off and save.
+          The model for {persona.display_name} could not be verified. Choose the model again with Edit. You can still
+          turn a choice off and save.
         </p>
       ) : null}
       <div className="mt-3 space-y-2">

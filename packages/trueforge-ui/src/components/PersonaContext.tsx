@@ -171,8 +171,7 @@ type PersonaContextValue = {
     id: string,
     draft: PersonaDraft,
     options?:
-      | { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined }
-      | undefined,
+      { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
   ) => Promise<Persona>;
   deletePersona: (id: string) => Promise<void>;
   getPersonaDisclosureExamples?: PersonaApi['getPersonaDisclosureExamples'];

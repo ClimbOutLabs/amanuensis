@@ -575,7 +575,9 @@ describe('PersonaSettings', () => {
 
   it('closes the disclosure dialog on a stale-revision conflict so the reason is visible', async () => {
     const updatePersonaContextAuthorization = vi.fn(async () => {
-      throw new Error('The examples or settings changed since they were shown. Review the context access card again, then save.');
+      throw new Error(
+        'The examples or settings changed since they were shown. Review the context access card again, then save.',
+      );
     });
     const getPersonaDisclosureExamples = vi.fn(async () => ({
       general_memory: ['Shared note: the blue folder'],
@@ -720,7 +722,9 @@ describe('PersonaSettings', () => {
 
   it('closes the move dialog on a stale-revision refusal', async () => {
     const updatePersona = vi.fn(async () => {
-      throw new Error('The examples or settings changed since they were shown. Review the disclosure examples again, then save.');
+      throw new Error(
+        'The examples or settings changed since they were shown. Review the disclosure examples again, then save.',
+      );
     });
     const getPersonaDisclosureExamples = vi.fn(async () => ({
       general_memory: [],
