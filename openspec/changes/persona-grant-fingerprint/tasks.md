@@ -32,9 +32,9 @@
   re-confirmation and unverifiable-model refusals. No separate documentation
   agent session was available in this environment, so the coordinator made
   the bounded doc edit and records that limitation here (GOV-15).
-- [ ] Panel recheck on the exact merge candidate (affected lenses). The UI
-  lens agent does not exist on `main`, so it can only run once that agent
-  lands or the owner directs an alternative.
+- [x] Panel recheck on the exact merge candidate: feature, horizontal, and
+  vertical PASS bounded in round 13. The UI lens agent does not exist on
+  `main`, so that lens remains blocked and is recorded as such.
 - [ ] Merge through the factory gate, then release. No live data repair is
   part of this change; existing stale stamps are re-confirmed by the owner
   on the card.
