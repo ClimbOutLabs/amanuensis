@@ -84,4 +84,7 @@ qualification unchanged. A second retry later the same day against
 A DeepSeek probe (`opencode/deepseek-v4.1-flash-free`, feature lens,
 candidate `92a4045ad`) also failed within seconds with the free-tier usage
 limit reached. No additional reviewer model was available at that point,
-so the SubQ passes remain the evidence of record.
+so the SubQ passes remain the evidence of record. Later probes of
+`opencode/nemotron-3.5-super-vl-free` and `opencode/big-pickle` (feature
+lens, candidate `8b74277c2`) failed identically within seconds with the
+free-tier usage limit reached.
