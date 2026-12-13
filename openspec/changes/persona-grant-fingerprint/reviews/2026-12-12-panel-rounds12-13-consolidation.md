@@ -81,3 +81,7 @@ account quota blocks every OpenAI model tried. The SubQ PASSes above
 therefore remain the panel evidence of record, with the provider overlap
 qualification unchanged. A second retry later the same day against
 `gpt-6.2-sol` on candidate `5ec932308` failed identically within seconds.
+A DeepSeek probe (`opencode/deepseek-v4.1-flash-free`, feature lens,
+candidate `92a4045ad`) also failed within seconds with the free-tier usage
+limit reached. No additional reviewer model was available at that point,
+so the SubQ passes remain the evidence of record.
