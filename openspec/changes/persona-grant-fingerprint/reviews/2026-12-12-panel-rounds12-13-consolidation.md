@@ -79,4 +79,5 @@ with `openai/gpt-6.2-sol` and `openai/gpt-6.3-astra`. Both feature-lens
 probes exited 1 within seconds with "ChatGPT usage limit reached". The
 account quota blocks every OpenAI model tried. The SubQ PASSes above
 therefore remain the panel evidence of record, with the provider overlap
-qualification unchanged.
+qualification unchanged. A second retry later the same day against
+`gpt-6.2-sol` on candidate `5ec932308` failed identically within seconds.
