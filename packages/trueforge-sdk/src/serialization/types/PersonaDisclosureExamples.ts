@@ -9,6 +9,7 @@ export const PersonaDisclosureExamples: core.serialization.ObjectSchema<
     serializers.PersonaDisclosureExamples.Raw,
     TrueForge.PersonaDisclosureExamples
 > = core.serialization.object({
+    classFingerprint: core.serialization.property("class_fingerprint", core.serialization.string().optionalNullable()),
     disclosureRevision: core.serialization.property("disclosure_revision", core.serialization.string()),
     generalMemory: core.serialization.property("general_memory", core.serialization.list(core.serialization.string())),
     learnedProfile: core.serialization.property(
@@ -25,6 +26,7 @@ export const PersonaDisclosureExamples: core.serialization.ObjectSchema<
 
 export declare namespace PersonaDisclosureExamples {
     export interface Raw {
+        class_fingerprint?: (string | null | undefined) | null;
         disclosure_revision: string;
         general_memory: string[];
         learned_profile: string[];

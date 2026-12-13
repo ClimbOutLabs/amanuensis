@@ -42,7 +42,8 @@ const notFoundResponse = {
 const unavailableModelResponse = {
   422: {
     content: { 'application/json': { schema: RequestErrorResponseSchema } },
-    description: 'The persona model is not currently available from any configured provider.',
+    description:
+      'The persona model is not currently available from any configured provider, or moving it from a private model to an external one needs disclosure confirmation first.',
   },
 };
 
@@ -102,7 +103,11 @@ export const updatePersonaRoute = createRoute({
     },
     ...unavailableModelResponse,
     ...notFoundResponse,
-    ...conflictResponse,
+    409: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description:
+        'Another persona is already invoked by one of these names, or the reviewed disclosure examples changed since they were shown.',
+    },
     ...protectedResponses,
   },
 });
@@ -136,7 +141,13 @@ export const updatePersonaContextAuthorizationRoute = createRoute({
     },
     422: {
       content: { 'application/json': { schema: RequestErrorResponseSchema } },
-      description: 'Granting a source to an external persona needs the disclosure confirmation first.',
+      description:
+        'Refused when granting needs disclosure confirmation first (error.code disclosure_required), or when a new grant cannot be verified against the persona model (error.code model_unverifiable).',
+    },
+    503: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description:
+        'The persona model could not be verified right now (error.code model_unverifiable). Nothing was saved. Retry shortly.',
     },
     ...protectedResponses,
   },
@@ -148,7 +159,7 @@ export const getPersonaDisclosureExamplesRoute = createRoute({
   tags: [OpenApiTag.PERSONAS],
   summary: 'Recent examples for the context-access card',
   description:
-    'Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).',
+    'Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present and the model class_fingerprint the card compares with recorded grants (CTX-04).',
   'x-fern-sdk-group-name': ['personas'],
   'x-fern-sdk-method-name': 'get_disclosure_examples',
   request: { params: PersonaIdParamsSchema, query: PersonaDisclosureExamplesQuerySchema },

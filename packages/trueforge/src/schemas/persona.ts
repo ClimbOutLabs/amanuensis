@@ -269,6 +269,13 @@ export const PersonaDisclosureExamplesSchema = z
     disclosure_revision: z
       .string()
       .describe('Binds this exact examples set, model, and decisions; grant writes must present it.'),
+    class_fingerprint: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'Destination and classification fingerprint of the persona model, or of the proposed model when one was supplied. A recorded grant whose fingerprint differs is stale and needs fresh confirmation. Null when the model cannot be classified. Absent on older servers.',
+      ),
     vault_grant_revision: z
       .string()
       .nullable()

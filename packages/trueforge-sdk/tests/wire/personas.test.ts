@@ -796,12 +796,35 @@ describe("PersonasClient", () => {
         }).rejects.toThrow(TrueForgeTypes.UnprocessableEntityError);
     });
 
+    test("update_context_authorization (7)", async () => {
+        const server = mockServerPool.createServer();
+        const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
+        const rawRequestBody = { expected_authorization_revision: 1 };
+        const rawResponseBody = { error: { message: "message" } };
+
+        server
+            .mockEndpoint()
+            .patch("/api/v1/personas/persona_id/context-authorization")
+            .jsonBody(rawRequestBody)
+            .respondWith()
+            .statusCode(503)
+            .jsonBody(rawResponseBody)
+            .build();
+
+        await expect(async () => {
+            return await client.personas.updateContextAuthorization("persona_id", {
+                expectedAuthorizationRevision: 1,
+            });
+        }).rejects.toThrow(TrueForgeTypes.ServiceUnavailableError);
+    });
+
     test("get_disclosure_examples (1)", async () => {
         const server = mockServerPool.createServer();
         const client = new TrueForge({ maxRetries: 0, token: "test", baseUrl: server.baseUrl });
 
         const rawResponseBody = {
             data: {
+                class_fingerprint: "class_fingerprint",
                 disclosure_revision: "disclosure_revision",
                 general_memory: ["general_memory"],
                 learned_profile: ["learned_profile"],
@@ -822,6 +845,7 @@ describe("PersonasClient", () => {
         const response = await client.personas.getDisclosureExamples("persona_id");
         expect(response).toEqual({
             data: {
+                classFingerprint: "class_fingerprint",
                 disclosureRevision: "disclosure_revision",
                 generalMemory: ["general_memory"],
                 learnedProfile: ["learned_profile"],

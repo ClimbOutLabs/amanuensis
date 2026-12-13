@@ -240,6 +240,49 @@ test('persona API sends context decisions and reads disclosure examples in snake
   assert.deepEqual(await putRequest.json(), { persona: draft, confirm_context_disclosure: true });
 });
 
+test('persona API reads the disclosure class fingerprint when the server sends it', async () => {
+  const fingerprints: Array<string | null | undefined> = ['current-fp', null, undefined];
+  let calls = 0;
+  const api = createPersonaApi(async () => {
+    const classFingerprint = fingerprints[calls];
+    calls += 1;
+    return Response.json({
+      data: {
+        general_memory: [],
+        learned_profile: [],
+        own_memories: [],
+        shared_vaults: [],
+        disclosure_revision: 'rev-ctx',
+        ...(classFingerprint === undefined ? {} : { class_fingerprint: classFingerprint }),
+        vault_grant_revision: null,
+      },
+    });
+  });
+
+  const getExamples = api.getPersonaDisclosureExamples;
+  assert.ok(getExamples !== undefined);
+  assert.equal((await getExamples('p-zara')).class_fingerprint, 'current-fp');
+  assert.equal((await getExamples('p-zara')).class_fingerprint, null);
+  const absent = await getExamples('p-zara');
+  assert.equal(absent.class_fingerprint, undefined);
+  assert.equal('class_fingerprint' in absent, false);
+});
+
+test('persona API preserves the stable error code on refusals', async () => {
+  const api = createPersonaApi(async () =>
+    Response.json(
+      { error: { message: 'External disclosure required.', code: 'disclosure_required' } },
+      { status: 422 },
+    ),
+  );
+  const updateAuth = api.updatePersonaContextAuthorization;
+  assert.ok(updateAuth !== undefined);
+  await assert.rejects(updateAuth('p-zara', { expected_authorization_revision: 0 }), (error: unknown) => {
+    assert.equal(Reflect.get(error, 'code'), 'disclosure_required');
+    return true;
+  });
+});
+
 test('persona API parses the search-model state for the knowledge library', async () => {
   const api = createPersonaApi(async () =>
     Response.json({

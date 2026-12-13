@@ -110,6 +110,9 @@ function parseDisclosureExamples(data: unknown): PersonaDisclosureExamples {
     own_memories: examples.own_memories,
     shared_vaults: sharedVaults,
     disclosure_revision: examples.disclosure_revision,
+    ...(typeof examples.class_fingerprint === 'string' || examples.class_fingerprint === null
+      ? { class_fingerprint: examples.class_fingerprint }
+      : {}),
     vault_grant_revision:
       typeof examples.vault_grant_revision === 'string' || examples.vault_grant_revision === null
         ? examples.vault_grant_revision
@@ -195,9 +198,25 @@ function parseEmbeddingModel(data: unknown): PersonaKnowledgeEmbeddingModel {
   return { phase: model.phase, message: model.message };
 }
 
+function objectField(value: unknown, key: string): unknown {
+  return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+}
+
+function stringField(value: unknown, key: string): string | undefined {
+  const field: unknown = objectField(value, key);
+  return typeof field === 'string' ? field : undefined;
+}
+
 async function readError(response: Response): Promise<Error> {
-  const body = (await response.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
-  return new Error(body?.error?.message ?? body?.message ?? `Request failed (${String(response.status)}).`);
+  const body: unknown = await response.json().catch(() => null);
+  const nested = objectField(body, 'error');
+  const message = stringField(nested, 'message') ?? stringField(body, 'message');
+  const error = new Error(message ?? `Request failed (${String(response.status)}).`);
+  const code = stringField(nested, 'code');
+  if (code !== undefined) {
+    Reflect.set(error, 'code', code);
+  }
+  return error;
 }
 
 async function readData(response: Response): Promise<unknown> {

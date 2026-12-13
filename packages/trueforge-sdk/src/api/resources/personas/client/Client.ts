@@ -586,6 +586,7 @@ export class PersonasClient {
      * @throws {@link TrueForge.NotFoundError}
      * @throws {@link TrueForge.ConflictError}
      * @throws {@link TrueForge.UnprocessableEntityError}
+     * @throws {@link TrueForge.ServiceUnavailableError}
      * @throws {@link errors.TrueForgeError}
      * @throws {@link errors.TrueForgeTimeoutError}
      *
@@ -702,6 +703,17 @@ export class PersonasClient {
                         }),
                         _response.rawResponse,
                     );
+                case 503:
+                    throw new TrueForge.ServiceUnavailableError(
+                        serializers.RequestErrorResponse.parseOrThrow(_response.error.body, {
+                            unrecognizedObjectKeys: "passthrough",
+                            allowUnrecognizedUnionMembers: true,
+                            allowUnrecognizedEnumValues: true,
+                            skipValidation: true,
+                            breadcrumbsPrefix: ["response"],
+                        }),
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.TrueForgeError({
                         statusCode: _response.error.statusCode,
@@ -720,7 +732,7 @@ export class PersonasClient {
     }
 
     /**
-     * Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).
+     * Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present and the model class_fingerprint the card compares with recorded grants (CTX-04).
      *
      * @param {string} persona_id - Stable persona identifier.
      * @param {TrueForge.GetDisclosureExamplesPersonasRequest} request

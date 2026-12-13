@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FC, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 
 import { useDraftCatalog } from '@/atoms/draft/DraftCatalogProvider.js';
 import { displayModelLabel } from '@/atoms/draft/DraftModelCatalogPanel.js';
@@ -230,6 +230,24 @@ const PersonaContextCard: FC<{
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogExamples, setDialogExamples] = useState<PersonaDisclosureExamples | null>(null);
+  // The model's current destination fingerprint, learned from the disclosure
+  // examples. Undefined until loaded (or unsupported); null means the model
+  // cannot be classified, so no recorded grant can match it.
+  const [currentFingerprint, setCurrentFingerprint] = useState<string | null | undefined>(undefined);
+  // Set when the server refused a save as external while the catalog flag
+  // said private: the dialog opened from that refusal must use the server's
+  // classification, never the catalog's.
+  const [dialogServerExternal, setDialogServerExternal] = useState(false);
+  // Which sources the open dialog is about, captured when it opens so a
+  // fresher fingerprint arriving with the dialog fetch cannot empty it.
+  const [dialogSectionFlags, setDialogSectionFlags] = useState<{ general: boolean; learned: boolean } | null>(null);
+  const [dialogIncludeFlags, setDialogIncludeFlags] = useState<{
+    general: boolean;
+    learned: boolean;
+    desiredGeneral: 'granted' | 'denied';
+    desiredLearned: 'granted' | 'denied';
+  } | null>(null);
+  const fingerprintGeneration = useRef(0);
 
   // A saved write bumps the revision; the card then shows the recorded choices again.
   useEffect(() => {
@@ -237,19 +255,143 @@ const PersonaContextCard: FC<{
     setLearnedOn(recorded.learned_profile.status === 'granted');
   }, [revision, recorded.general_memory.status, recorded.learned_profile.status]);
 
+  // A grant confirmed for an earlier destination or classification is stale: the
+  // choices look unchanged, but saving again re-confirms them for the current
+  // model. Load the current fingerprint to tell the two apart.
+  const anyRecordedGrant =
+    recorded.general_memory.status === 'granted' || recorded.learned_profile.status === 'granted';
   const designatedPrivate = modelIsDesignatedPrivate(models, persona.model_name);
+  const [focusEpoch, setFocusEpoch] = useState(0);
+  useEffect(() => {
+    const onFocus = () => setFocusEpoch(epoch => epoch + 1);
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+  useEffect(() => {
+    if (!anyRecordedGrant || getDisclosureExamples === undefined) {
+      return;
+    }
+    // A designation or destination change does not bump the persona revision,
+    // so catalog changes and window refocus must retrigger the lookup; reset
+    // first so the previous fingerprint never reads as current for the new
+    // destination.
+    setCurrentFingerprint(undefined);
+    fingerprintGeneration.current += 1;
+    const generation = fingerprintGeneration.current;
+    let cancelled = false;
+    void getDisclosureExamples(persona.id)
+      .then(examples => {
+        if (!cancelled && generation === fingerprintGeneration.current) {
+          // Absent stays undefined (older host or failed lookup); only an
+          // explicit null means the model cannot be classified.
+          setCurrentFingerprint(examples.class_fingerprint);
+        }
+      })
+      .catch(() => {
+        if (!cancelled && generation === fingerprintGeneration.current) {
+          setCurrentFingerprint(undefined);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    persona.id,
+    persona.model_name,
+    revision,
+    anyRecordedGrant,
+    getDisclosureExamples,
+    designatedPrivate,
+    models,
+    focusEpoch,
+  ]);
+
   const bothDecided =
     recorded.general_memory.status !== 'unconfigured' && recorded.learned_profile.status !== 'unconfigured';
   const desiredGeneral = generalOn ? 'granted' : 'denied';
   const desiredLearned = learnedOn ? 'granted' : 'denied';
+  const staleGeneral =
+    desiredGeneral === 'granted' &&
+    recorded.general_memory.status === 'granted' &&
+    typeof currentFingerprint === 'string' &&
+    recorded.general_memory.destination_fingerprint !== currentFingerprint;
+  const staleLearned =
+    desiredLearned === 'granted' &&
+    recorded.learned_profile.status === 'granted' &&
+    typeof currentFingerprint === 'string' &&
+    recorded.learned_profile.destination_fingerprint !== currentFingerprint;
+  const modelUnverifiable =
+    currentFingerprint === null && (anyRecordedGrant || desiredGeneral === 'granted' || desiredLearned === 'granted');
+  // An unknown current fingerprint (the examples fetch failed or the host does
+  // not carry it) must not read as fresh. A recorded grant might be stale, so
+  // saving stays available and the server decides what confirmation is needed.
+  const unknownStaleGeneral =
+    desiredGeneral === 'granted' && recorded.general_memory.status === 'granted' && currentFingerprint === undefined;
+  const unknownStaleLearned =
+    desiredLearned === 'granted' && recorded.learned_profile.status === 'granted' && currentFingerprint === undefined;
   const unchanged =
     bothDecided &&
     desiredGeneral === recorded.general_memory.status &&
-    desiredLearned === recorded.learned_profile.status;
-  const newExternalGrant =
-    !designatedPrivate &&
-    ((desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted') ||
-      (desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted'));
+    desiredLearned === recorded.learned_profile.status &&
+    !staleGeneral &&
+    !staleLearned &&
+    !unknownStaleGeneral &&
+    !unknownStaleLearned;
+  // A save sends only what it is about: decisions the owner changed, plus
+  // unchanged stale grants when the save is not a pure revocation. A pure
+  // revocation therefore never waits on the other source's disclosure
+  // (CTX-04), while a first decision for the other source re-confirms a
+  // stale grant in the same save instead of leaving the symptom for later.
+  const changedGeneral = desiredGeneral !== recorded.general_memory.status;
+  const changedLearned = desiredLearned !== recorded.learned_profile.status;
+  const anyStatusChanged = changedGeneral || changedLearned;
+  const allChangesAreRevocations =
+    anyStatusChanged &&
+    (!changedGeneral || (recorded.general_memory.status === 'granted' && desiredGeneral === 'denied')) &&
+    (!changedLearned || (recorded.learned_profile.status === 'granted' && desiredLearned === 'denied'));
+  const includeGeneral =
+    changedGeneral ||
+    (!allChangesAreRevocations && desiredGeneral === 'granted' && (staleGeneral || unknownStaleGeneral));
+  const includeLearned =
+    changedLearned ||
+    (!allChangesAreRevocations && desiredLearned === 'granted' && (staleLearned || unknownStaleLearned));
+  const includedNeedsDisclosure =
+    (includeGeneral &&
+      desiredGeneral === 'granted' &&
+      (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral)) ||
+    (includeLearned &&
+      desiredLearned === 'granted' &&
+      (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned));
+  // A known-unclassifiable model cannot be confirmed into a grant, so no
+  // disclosure dialog opens for it; the save is refused with guidance instead.
+  const newExternalGrant = !designatedPrivate && currentFingerprint !== null && includedNeedsDisclosure;
+
+  const openDisclosureDialog = (examples: PersonaDisclosureExamples, serverExternal: boolean) => {
+    setDialogIncludeFlags({
+      general: includeGeneral,
+      learned: includeLearned,
+      desiredGeneral,
+      desiredLearned,
+    });
+    setDialogSectionFlags({
+      general:
+        includeGeneral &&
+        desiredGeneral === 'granted' &&
+        (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral),
+      learned:
+        includeLearned &&
+        desiredLearned === 'granted' &&
+        (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned),
+    });
+    setDialogServerExternal(serverExternal);
+    setDialogExamples(examples);
+  };
+  const closeDisclosureDialog = () => {
+    setDialogServerExternal(false);
+    setDialogSectionFlags(null);
+    setDialogIncludeFlags(null);
+    setDialogExamples(null);
+  };
 
   const writeDecisions = (confirmed: boolean, disclosureRevision?: string) => {
     if (updateContextAuthorization === undefined) {
@@ -258,17 +400,67 @@ const PersonaContextCard: FC<{
     }
     setBusy(true);
     setError(null);
-    void updateContextAuthorization(persona.id, {
-      general_memory: desiredGeneral,
-      learned_profile: desiredLearned,
+    const includeGeneralForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.general : includeGeneral;
+    const includeLearnedForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.learned : includeLearned;
+    const desiredGeneralForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.desiredGeneral : desiredGeneral;
+    const desiredLearnedForWrite =
+      confirmed && dialogIncludeFlags !== null ? dialogIncludeFlags.desiredLearned : desiredLearned;
+    return updateContextAuthorization(persona.id, {
+      ...(includeGeneralForWrite ? { general_memory: desiredGeneralForWrite } : {}),
+      ...(includeLearnedForWrite ? { learned_profile: desiredLearnedForWrite } : {}),
       ...(confirmed ? { confirmed: true } : {}),
       ...(disclosureRevision === undefined ? {} : { disclosure_revision: disclosureRevision }),
       expected_authorization_revision: revision,
     })
-      .then(() => setDialogExamples(null))
-      .catch((caught: unknown) =>
-        setError(getErrorMessage(caught, 'Could not save these choices. Review the card, then save again.')),
-      )
+      .then(() => closeDisclosureDialog())
+      .catch((caught: unknown) => {
+        const message = getErrorMessage(caught, 'Could not save these choices. Review the card, then save again.');
+        // The server classified the model differently than the catalog flag
+        // this card reads. Its refusal names the disclosure review, so load
+        // the examples and open the dialog instead of dead-ending on the error.
+        const disclosureRequired =
+          (typeof caught === 'object' &&
+            caught !== null &&
+            'code' in caught &&
+            Reflect.get(caught, 'code') === 'disclosure_required') ||
+          message.includes('review the examples on the context access card');
+        if (!confirmed && getDisclosureExamples !== undefined && disclosureRequired) {
+          fingerprintGeneration.current += 1;
+          const generation = fingerprintGeneration.current;
+          void getDisclosureExamples(persona.id)
+            .then(examples => {
+              if (generation === fingerprintGeneration.current) {
+                setCurrentFingerprint(examples.class_fingerprint);
+                if (examples.class_fingerprint === null) {
+                  setError(message);
+                  return;
+                }
+                openDisclosureDialog(examples, true);
+              }
+            })
+            .catch(() => setError(message));
+          return;
+        }
+        if (message.includes('changed since they were shown')) {
+          // A conflict: the provider reloads the persona, so close the dialog
+          // (its examples and revision are stale) and show the reason here.
+          closeDisclosureDialog();
+        }
+        if (
+          typeof caught === 'object' &&
+          caught !== null &&
+          'code' in caught &&
+          Reflect.get(caught, 'code') === 'model_unverifiable'
+        ) {
+          // The model cannot be verified, so this dialog cannot succeed.
+          // Close it and show the reason on the card.
+          closeDisclosureDialog();
+        }
+        setError(message);
+      })
       .finally(() => setBusy(false));
   };
 
@@ -278,27 +470,80 @@ const PersonaContextCard: FC<{
       return;
     }
     if (getDisclosureExamples === undefined) {
-      setError('The examples for this choice could not be loaded. Check your connection, then try again.');
+      // No disclosure endpoint on this host. Let the server decide the
+      // write (private restamps and revocations still work; an external
+      // grant is refused there with its reason shown).
+      writeDecisions(false);
       return;
     }
     setBusy(true);
     setError(null);
+    fingerprintGeneration.current += 1;
+    const generation = fingerprintGeneration.current;
     void getDisclosureExamples(persona.id)
-      .then(examples => setDialogExamples(examples))
+      .then(async examples => {
+        if (generation !== fingerprintGeneration.current) {
+          // A newer lookup superseded this click. Let the server decide the
+          // write instead of silently dropping the save.
+          await writeDecisions(false);
+          return;
+        }
+        setCurrentFingerprint(examples.class_fingerprint);
+        if (examples.class_fingerprint === null) {
+          setError('The model for this persona could not be verified. Choose the model again with Edit.');
+          return;
+        }
+        // The fresh fingerprint already matches every included grant, so
+        // there is nothing to confirm.
+        const freshFingerprint = examples.class_fingerprint;
+        if (
+          freshFingerprint !== undefined &&
+          (!includeGeneral ||
+            desiredGeneral !== 'granted' ||
+            (recorded.general_memory.status === 'granted' &&
+              recorded.general_memory.destination_fingerprint === freshFingerprint)) &&
+          (!includeLearned ||
+            desiredLearned !== 'granted' ||
+            (recorded.learned_profile.status === 'granted' &&
+              recorded.learned_profile.destination_fingerprint === freshFingerprint)) &&
+          (!includeGeneral || desiredGeneral !== 'granted' || recorded.general_memory.status === 'granted') &&
+          (!includeLearned || desiredLearned !== 'granted' || recorded.learned_profile.status === 'granted')
+        ) {
+          // Nothing needs re-confirmation. A bundled changed decision (for
+          // example a revocation) still writes; the server decides the rest.
+          if (anyStatusChanged) {
+            await writeDecisions(false);
+          }
+          return;
+        }
+        openDisclosureDialog(examples, false);
+      })
       .catch((caught: unknown) =>
         setError(getErrorMessage(caught, 'The examples for this choice could not be loaded. Try again.')),
       )
       .finally(() => setBusy(false));
   };
 
+  const showGeneralSection =
+    dialogSectionFlags !== null
+      ? dialogSectionFlags.general
+      : includeGeneral &&
+        desiredGeneral === 'granted' &&
+        (recorded.general_memory.status !== 'granted' || staleGeneral || unknownStaleGeneral);
+  const showLearnedSection =
+    dialogSectionFlags !== null
+      ? dialogSectionFlags.learned
+      : includeLearned &&
+        desiredLearned === 'granted' &&
+        (recorded.learned_profile.status !== 'granted' || staleLearned || unknownStaleLearned);
   const dialogSections: DisclosureExampleSection[] =
     dialogExamples === null
       ? []
       : [
-          ...(desiredGeneral === 'granted' && recorded.general_memory.status !== 'granted'
+          ...(showGeneralSection
             ? [{ heading: 'General Memory — your shared notes', examples: dialogExamples.general_memory }]
             : []),
-          ...(desiredLearned === 'granted' && recorded.learned_profile.status !== 'granted'
+          ...(showLearnedSection
             ? [
                 {
                   heading: 'Learned Profile — what Aman has learned about you',
@@ -320,6 +565,18 @@ const PersonaContextCard: FC<{
         <p className="mt-2 text-sm text-text-secondary">
           Not decided yet. {persona.display_name} cannot answer until you save a choice for both sources. Saving with
           both boxes off records “no” for both.
+        </p>
+      ) : null}
+      {staleGeneral || staleLearned ? (
+        <p className="mt-2 text-sm text-text-secondary">
+          The model destination or its private marking changed since you allowed this. Save again to confirm it for the
+          current model.
+        </p>
+      ) : null}
+      {modelUnverifiable ? (
+        <p className="mt-2 text-sm text-text-secondary">
+          The model for {persona.display_name} could not be verified. Choose the model again with Edit. You can still
+          turn a choice off and save.
         </p>
       ) : null}
       <div className="mt-3 space-y-2">
@@ -369,7 +626,7 @@ const PersonaContextCard: FC<{
         open={dialogExamples !== null}
         title={`Let ${persona.display_name} use this?`}
         modelLabel={displayModelLabel(persona.model_name)}
-        modelDesignatedPrivate={designatedPrivate}
+        modelDesignatedPrivate={dialogServerExternal ? false : designatedPrivate}
         sections={dialogSections}
         confirmLabel="Allow and save"
         busy={busy}
@@ -378,7 +635,7 @@ const PersonaContextCard: FC<{
             writeDecisions(true, dialogExamples.disclosure_revision);
           }
         }}
-        onCancel={() => setDialogExamples(null)}
+        onCancel={() => closeDisclosureDialog()}
       />
     </div>
   );
@@ -415,6 +672,7 @@ const PersonaSettings = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [knowledgeOpenId, setKnowledgeOpenId] = useState<string | null>(null);
+  const putRecoveryGeneration = useRef(0);
   // PRIV-05: a private-to-external model change waits here until the user confirms the dialog.
   const [pendingExternalMove, setPendingExternalMove] = useState<{
     persona: Persona;
@@ -481,7 +739,40 @@ const PersonaSettings = () => {
         setPendingExternalMove(null);
         closeForm();
       })
-      .catch((caught: unknown) => setError(getErrorMessage(caught, 'Could not save persona.')))
+      .catch((caught: unknown) => {
+        const message = getErrorMessage(caught, 'Could not save persona.');
+        if (message.includes('changed since they were shown')) {
+          // The reviewed examples are stale: close the dialog so the next
+          // attempt refetches them instead of repeating the same revision.
+          setPendingExternalMove(null);
+          setError(message);
+          return;
+        }
+        if (
+          message.includes('moving from a private model to an external one') &&
+          editingId !== null &&
+          getPersonaDisclosureExamples !== undefined
+        ) {
+          // The server classified the move private-to-external even though
+          // the catalog flag did not predict it. Load the examples for the
+          // proposed model and open the disclosure dialog now.
+          const editing = personas.find(persona => persona.id === editingId);
+          if (editing !== undefined) {
+            putRecoveryGeneration.current += 1;
+            const generation = putRecoveryGeneration.current;
+            void getPersonaDisclosureExamples(editing.id, undefined, payload.model_name)
+              .then(examples => {
+                if (generation === putRecoveryGeneration.current) {
+                  setPendingExternalMove({ persona: editing, payload, examples });
+                }
+              })
+              .catch(() => setError(message))
+              .finally(() => setBusy(false));
+            return;
+          }
+        }
+        setError(message);
+      })
       .finally(() => setBusy(false));
   };
 

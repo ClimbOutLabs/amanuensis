@@ -157,6 +157,17 @@ async function seedSource(source: Instance): Promise<void> {
     model_name: 'openai/gpt-test',
     updated_by: 'alice',
   });
+  await source.stores.personaStore.updatePersonaContextAuthorization({
+    tenant_id: TENANT,
+    created_by: 'alice',
+    updated_by: 'alice',
+    id: 'persona-helper',
+    authorization: {
+      general_memory: { status: 'granted', destination_fingerprint: 'fp-archived' },
+      learned_profile: { status: 'denied', destination_fingerprint: null },
+    },
+    expected_authorization_revision: 0,
+  });
   await source.stores.personalizationStore.upsertProfile({
     tenant_id: TENANT,
     created_by: 'alice',
@@ -220,6 +231,10 @@ describe('model provider export and import round trip', () => {
       const personas = await target.stores.personaStore.listPersonas({ tenant_id: TENANT, created_by: 'bob' });
       expect(personas).toHaveLength(1);
       expect(personas[0]?.model_name).toBe('openai/gpt-test');
+      expect(personas[0]?.context_authorization).toEqual({
+        general_memory: { status: 'granted', destination_fingerprint: 'fp-archived' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      });
 
       const profile = await target.stores.personalizationStore.getProfile({ tenant_id: TENANT, created_by: 'bob' });
       expect(profile?.user_name).toBe('Test Person');

@@ -2164,7 +2164,7 @@ await client.personas.updateContextAuthorization("persona_id", {
 <dl>
 <dd>
 
-Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).
+Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present and the model class_fingerprint the card compares with recorded grants (CTX-04).
 </dd>
 </dl>
 </dd>

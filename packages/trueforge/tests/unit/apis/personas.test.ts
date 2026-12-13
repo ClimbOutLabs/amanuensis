@@ -10,7 +10,11 @@ import { TENANT_ID } from '../../../src/apis/sessions';
 import { createAppErrorHandler } from '../../../src/app';
 import type { RequestContext } from '../../../src/auth/identity';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
-import { ModelPrivacyStore } from '../../../src/db/modelPrivacyStore';
+import {
+  destinationClassFingerprint,
+  modelDestinationFingerprint,
+  ModelPrivacyStore,
+} from '../../../src/db/modelPrivacyStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
 import { SqliteModelProviderStore } from '../../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
 import { SqlitePersonaStore } from '../../../src/db/sqlite/persona-store/SqlitePersonaStore';
@@ -72,6 +76,7 @@ async function setup() {
       ],
     },
   });
+  const modelPrivacyStore = new ModelPrivacyStore(db);
   const personaStore = new SqlitePersonaStore(db);
   const sessionStore = new SqliteSessionStore(db);
   const knowledgeDir = await mkdtemp(path.join(tmpdir(), 'personas-knowledge-'));
@@ -87,7 +92,7 @@ async function setup() {
   const personas = mount(
     createPersonasRouter({
       personaStore,
-      modelPrivacyStore: new ModelPrivacyStore(db),
+      modelPrivacyStore,
       personalizationStore: new SqlitePersonalizationStore(db),
       logger: createLogger({ silent: true }),
       resolveModelProviderStore: () => modelProviderStore,
@@ -119,6 +124,8 @@ async function setup() {
     sessionPersonas,
     createSession,
     personaStore,
+    modelProviderStore,
+    modelPrivacyStore,
     knowledgeDir,
     as: (next: RequestContext) => {
       user = next;
@@ -281,6 +288,473 @@ describe('personas router', () => {
       id: persona.id,
     });
     expect(stored?.context_authorization.general_memory.destination_fingerprint).toBe('stale-destination');
+  });
+
+  it('refuses to grant a source for a model that cannot be classified, instead of stamping null', async () => {
+    const { personas, personaStore, modelProviderStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    // The persona's model leaves the catalog, so no destination can be fingerprinted for it.
+    await modelProviderStore.upsertProvider({
+      tenant_id: TENANT_ID,
+      name: 'scripted',
+      manifest: {
+        type: 'custom',
+        name: 'scripted',
+        base_url: 'https://93.184.216.34/v1',
+        auth: { api_key: 'sk-test' },
+        models: [],
+      },
+    });
+
+    const refused = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        expected_authorization_revision: 0,
+      }),
+    );
+    expect(refused.status).toBe(422);
+    const refusal = z
+      .object({ error: z.object({ message: z.string(), code: z.string().nullable().optional() }) })
+      .parse(await refused.json());
+    expect(refusal.error.message).toContain('could not be verified');
+    expect(refusal.error.code).toBe('model_unverifiable');
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'unconfigured',
+      destination_fingerprint: null,
+    });
+    expect(stored?.context_authorization.learned_profile).toEqual({
+      status: 'unconfigured',
+      destination_fingerprint: null,
+    });
+  });
+
+  it('lets one source be revoked on an unclassifiable model while preserving the other grant', async () => {
+    const { personas, personaStore, modelProviderStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'fp-gm' },
+        learned_profile: { status: 'granted', destination_fingerprint: 'fp-lp' },
+      },
+      expected_authorization_revision: 0,
+    });
+    await modelProviderStore.upsertProvider({
+      tenant_id: TENANT_ID,
+      name: 'scripted',
+      manifest: {
+        type: 'custom',
+        name: 'scripted',
+        base_url: 'https://93.184.216.34/v1',
+        auth: { api_key: 'sk-test' },
+        models: [],
+      },
+    });
+
+    const revoked = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'denied',
+        learned_profile: 'granted',
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(revoked.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({ status: 'denied', destination_fingerprint: null });
+    expect(stored?.context_authorization.learned_profile).toEqual({
+      status: 'granted',
+      destination_fingerprint: 'fp-lp',
+    });
+  });
+
+  it('refuses a persona update bound to a model that is no longer configured, leaving the row unchanged', async () => {
+    const { personas, personaStore, modelProviderStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    await modelProviderStore.upsertProvider({
+      tenant_id: TENANT_ID,
+      name: 'scripted',
+      manifest: {
+        type: 'custom',
+        name: 'scripted',
+        base_url: 'https://93.184.216.34/v1',
+        auth: { api_key: 'sk-test' },
+        models: [],
+      },
+    });
+
+    const refused = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', personaBody({ instructions: 'Answer briefly.' })),
+    );
+    expect(refused.status).toBe(422);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.instructions).toBe('Answer plainly.');
+  });
+
+  it('re-confirms a stale external grant only with a matching disclosure revision', async () => {
+    const { personas, personaStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const destination = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://93.184.216.34/v1',
+      model_id: 'scripted-model',
+    });
+    const currentClass = destinationClassFingerprint({
+      destination_fingerprint: destination,
+      designated_private: false,
+    });
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'stale-destination' },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const examplesResponse = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examplesResponse.status).toBe(200);
+    const examples = z
+      .object({ data: z.object({ disclosure_revision: z.string(), class_fingerprint: z.string().nullable() }) })
+      .parse(await examplesResponse.json());
+    expect(examples.data.class_fingerprint).toBe(currentClass);
+
+    const wrongRevision = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        confirmed: true,
+        disclosure_revision: 'not-the-reviewed-revision',
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(wrongRevision.status).toBe(409);
+    const afterWrong = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(afterWrong?.context_authorization.general_memory.destination_fingerprint).toBe('stale-destination');
+
+    const confirmed = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        confirmed: true,
+        disclosure_revision: examples.data.disclosure_revision,
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'granted',
+      destination_fingerprint: currentClass,
+    });
+  });
+
+  it('re-confirms a stale sibling in the same confirmed save that first decides the other source', async () => {
+    const { personas, personaStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: 'stale-destination' },
+        learned_profile: { status: 'unconfigured', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const examplesResponse = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examplesResponse.status).toBe(200);
+    const examples = z
+      .object({ data: z.object({ disclosure_revision: z.string() }) })
+      .parse(await examplesResponse.json());
+
+    const confirmed = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        learned_profile: 'denied',
+        confirmed: true,
+        disclosure_revision: examples.data.disclosure_revision,
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.learned_profile).toEqual({ status: 'denied', destination_fingerprint: null });
+    expect(stored?.context_authorization.general_memory.destination_fingerprint).not.toBe('stale-destination');
+    expect(stored?.context_authorization.general_memory.destination_fingerprint).not.toBeNull();
+  });
+
+  it('restamps a stale grant for a designated-private model on re-save and reports the current fingerprint', async () => {
+    const { personas, personaStore, modelPrivacyStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const destination = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://93.184.216.34/v1',
+      model_id: 'scripted-model',
+    });
+    const currentClass = destinationClassFingerprint({
+      destination_fingerprint: destination,
+      designated_private: true,
+    });
+    await modelPrivacyStore.setDesignation({
+      tenant_id: TENANT_ID,
+      provider_name: 'scripted',
+      model_id: 'scripted-model',
+      destination_fingerprint: destination,
+      designated_private: true,
+    });
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: null },
+        learned_profile: { status: 'granted', destination_fingerprint: 'stale-destination' },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const examples = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examples.status).toBe(200);
+    const { data } = z
+      .object({ data: z.object({ class_fingerprint: z.string().nullable() }) })
+      .parse(await examples.json());
+    expect(data.class_fingerprint).toBe(currentClass);
+
+    const restamped = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', {
+        general_memory: 'granted',
+        learned_profile: 'granted',
+        expected_authorization_revision: 1,
+      }),
+    );
+    expect(restamped.status).toBe(200);
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'granted',
+      destination_fingerprint: currentClass,
+    });
+    expect(stored?.context_authorization.learned_profile).toEqual({
+      status: 'granted',
+      destination_fingerprint: currentClass,
+    });
+  });
+
+  it('moves a persona from a private to an external model only with a matching disclosure revision, restamping grants', async () => {
+    const { personas, personaStore, modelPrivacyStore, modelProviderStore } = await setup();
+    await modelProviderStore.upsertProvider({
+      tenant_id: TENANT_ID,
+      name: 'other',
+      manifest: {
+        type: 'custom',
+        name: 'other',
+        base_url: 'https://93.184.216.34/v1',
+        auth: { api_key: 'sk-test' },
+        models: [
+          {
+            model_id: 'other-model',
+            name: 'other-model',
+            properties: { context_length: 128000, max_output_tokens: 4096 },
+          },
+        ],
+      },
+    });
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const privateDestination = modelDestinationFingerprint({
+      provider_type: 'custom',
+      base_url: 'https://93.184.216.34/v1',
+      model_id: 'scripted-model',
+    });
+    const privateClass = destinationClassFingerprint({
+      destination_fingerprint: privateDestination,
+      designated_private: true,
+    });
+    await modelPrivacyStore.setDesignation({
+      tenant_id: TENANT_ID,
+      provider_name: 'scripted',
+      model_id: 'scripted-model',
+      destination_fingerprint: privateDestination,
+      designated_private: true,
+    });
+    await personaStore.updatePersonaContextAuthorization({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      updated_by: userA.subject.id,
+      id: persona.id,
+      authorization: {
+        general_memory: { status: 'granted', destination_fingerprint: privateClass },
+        learned_profile: { status: 'denied', destination_fingerprint: null },
+      },
+      expected_authorization_revision: 0,
+    });
+
+    const unconfirmed = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', personaBody({ model_name: 'other/other-model' })),
+    );
+    expect(unconfirmed.status).toBe(422);
+
+    const examplesResponse = await personas.request(
+      `/${persona.id}/context-disclosure-examples?proposed_model_name=${encodeURIComponent('other/other-model')}`,
+    );
+    expect(examplesResponse.status).toBe(200);
+    const examples = z
+      .object({ data: z.object({ disclosure_revision: z.string() }) })
+      .parse(await examplesResponse.json());
+
+    const wrongRevision = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', {
+        persona: {
+          display_name: 'Zara',
+          aliases: ['Z'],
+          instructions: 'Answer plainly.',
+          model_name: 'other/other-model',
+        },
+        confirm_context_disclosure: true,
+        context_disclosure_revision: 'not-the-reviewed-revision',
+      }),
+    );
+    expect(wrongRevision.status).toBe(409);
+    const afterWrong = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(afterWrong?.model_name).toBe(MODEL_FQN);
+    expect(afterWrong?.context_authorization.general_memory.destination_fingerprint).toBe(privateClass);
+
+    const confirmed = await personas.request(
+      `/${persona.id}`,
+      jsonInit('PUT', {
+        persona: {
+          display_name: 'Zara',
+          aliases: ['Z'],
+          instructions: 'Answer plainly.',
+          model_name: 'other/other-model',
+        },
+        confirm_context_disclosure: true,
+        context_disclosure_revision: examples.data.disclosure_revision,
+      }),
+    );
+    expect(confirmed.status).toBe(200);
+    const externalClass = destinationClassFingerprint({
+      destination_fingerprint: modelDestinationFingerprint({
+        provider_type: 'custom',
+        base_url: 'https://93.184.216.34/v1',
+        model_id: 'other-model',
+      }),
+      designated_private: false,
+    });
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.model_name).toBe('other/other-model');
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'granted',
+      destination_fingerprint: externalClass,
+    });
+  });
+
+  it('refuses a new grant with a retryable 503 when classification lookup fails', async () => {
+    const { personas, personaStore, modelProviderStore } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+    const original = modelProviderStore.getProvider.bind(modelProviderStore);
+    modelProviderStore.getProvider = async () => {
+      throw new Error('store unavailable');
+    };
+    try {
+      const refused = await personas.request(
+        `/${persona.id}/context-authorization`,
+        jsonInit('PATCH', {
+          general_memory: 'granted',
+          learned_profile: 'denied',
+          expected_authorization_revision: 0,
+        }),
+      );
+      expect(refused.status).toBe(503);
+      const refusal = z
+        .object({ error: z.object({ message: z.string(), code: z.string().nullable().optional() }) })
+        .parse(await refused.json());
+      expect(refusal.error.code).toBe('model_unverifiable');
+      expect(refusal.error.message).toContain('Try again');
+    } finally {
+      modelProviderStore.getProvider = original;
+    }
+    const stored = await personaStore.getPersona({
+      tenant_id: TENANT_ID,
+      created_by: userA.subject.id,
+      id: persona.id,
+    });
+    expect(stored?.context_authorization.general_memory.status).toBe('unconfigured');
+  });
+
+  it('keeps context decisions and disclosure examples owner-scoped', async () => {
+    const { personas, as } = await setup();
+    const created = await personas.request('/', jsonInit('POST', personaBody()));
+    const { data: persona } = z.object({ data: z.object({ id: z.string() }) }).parse(await created.json());
+
+    as(userB);
+    const patch = await personas.request(
+      `/${persona.id}/context-authorization`,
+      jsonInit('PATCH', { general_memory: 'granted', expected_authorization_revision: 0 }),
+    );
+    expect(patch.status).toBe(404);
+    const examples = await personas.request(`/${persona.id}/context-disclosure-examples`);
+    expect(examples.status).toBe(404);
   });
 
   it('refuses a disclosure preview for a vault the caller does not own (V1)', async () => {

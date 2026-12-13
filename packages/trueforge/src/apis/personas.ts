@@ -109,6 +109,8 @@ interface DisclosureExamples {
   own_memories: string[];
   shared_vaults: { namespace: string; examples: string[] }[];
   disclosure_revision: string;
+  /** Destination + classification fingerprint of the persona model (or the proposed one), null when it cannot be classified. */
+  class_fingerprint: string | null;
   vault_grant_revision?: string | null | undefined;
 }
 
@@ -133,9 +135,19 @@ async function loadDisclosureExamples(
     baseDir: configuration.MEMORY_MARKDOWN_DIR,
     tenantNamespace: sanitizeNamespace(TENANT_ID),
   });
+  const ownDisplayNames = new Set(
+    (await deps.personaStore.listPersonas({ tenant_id: TENANT_ID, created_by: persona.created_by })).map(
+      entry => entry.display_name,
+    ),
+  );
   const grantedNamespaces = [
     ...new Set([...(sharing.shares[persona.id] ?? []), ...(sharing.shares[persona.display_name] ?? [])]),
-  ];
+  ].filter(namespace => {
+    // Same-owner rule (DEC-25), as in boot stamping: a name-keyed historical
+    // entry is listed only when its owner name belongs to this persona's owner.
+    const ownerName = personaForVaultNamespace(namespace);
+    return ownerName === null || ownDisplayNames.has(ownerName);
+  });
   const profile = await deps.personalizationStore.getProfile({
     tenant_id: TENANT_ID,
     created_by: persona.created_by,
@@ -174,6 +186,7 @@ async function loadDisclosureExamples(
       authorization: persona.context_authorization,
       examples,
     }),
+    class_fingerprint: classified?.class_fingerprint ?? null,
     vault_grant_revision:
       extraVaultNamespace === undefined
         ? null
@@ -393,6 +406,8 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
   };
 
   const disclosureExamplesHandler: RouteHandler<typeof getPersonaDisclosureExamplesRoute> = async c => {
+    // Real memory and profile lines must not sit in browser or intermediary caches.
+    c.header('Cache-Control', 'private, no-store');
     const requestContext = deps.resolveRequestContext(c);
     const { persona_id: personaId } = c.req.valid('param');
     const persona = await deps.personaStore.getPersona({
@@ -452,6 +467,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
     const grantsExternalSource =
       (body.general_memory === 'granted' && existing.context_authorization.general_memory.status !== 'granted') ||
       (body.learned_profile === 'granted' && existing.context_authorization.learned_profile.status !== 'granted');
+    const classifyState: { failed: boolean } = { failed: false };
     const classified =
       grantsExternalSource || body.general_memory === 'granted' || body.learned_profile === 'granted'
         ? await classifyModelFqn({
@@ -459,8 +475,55 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
             fqn: existing.model_name,
             modelProviderStore: deps.resolveModelProviderStore(c),
             modelPrivacyStore: deps.modelPrivacyStore,
+          }).catch(() => {
+            classifyState.failed = true;
+            return undefined;
           })
         : undefined;
+    // A re-confirmation save whose lookup failed must not silently preserve
+    // the old stamp while reporting success. A pure revocation (no granted
+    // source in the body, or only unchanged grants beside a denial) still
+    // proceeds below with unchanged grants preserved.
+    const revokesOnly =
+      (body.general_memory !== 'granted' || existing.context_authorization.general_memory.status === 'granted') &&
+      (body.learned_profile !== 'granted' || existing.context_authorization.learned_profile.status === 'granted') &&
+      ((body.general_memory === 'denied' && existing.context_authorization.general_memory.status === 'granted') ||
+        (body.learned_profile === 'denied' && existing.context_authorization.learned_profile.status === 'granted') ||
+        (body.general_memory === undefined && body.learned_profile === undefined));
+    if (
+      classifyState.failed &&
+      !revokesOnly &&
+      (body.general_memory === 'granted' || body.learned_profile === 'granted')
+    ) {
+      return c.json(
+        {
+          error: {
+            message:
+              "This persona's model could not be verified right now, so nothing was saved. Try again in a moment.",
+            code: 'model_unverifiable',
+          },
+        },
+        503,
+      );
+    }
+    // A new grant for a model that cannot be classified has no destination to
+    // stamp. Saving it anyway would record granted with a null fingerprint,
+    // which the dispatch guard can never match, so the persona could never
+    // send again. An unchanged grant is preserved below instead, so revoking
+    // the other source stays possible on an unclassifiable model (CTX-04).
+    if (classified === undefined && grantsExternalSource) {
+      return c.json(
+        {
+          error: {
+            message: classifyState.failed
+              ? "This persona's model could not be verified right now, so nothing was saved. Try again in a moment."
+              : "This persona's model could not be verified, so nothing was saved. Choose the model again in persona settings, then save these choices.",
+            code: 'model_unverifiable',
+          },
+        },
+        classifyState.failed ? 503 : 422,
+      );
+    }
     // F3/V5: reasserting an existing grant for a *different* recipient is a new
     // authorization. A granted decision whose stamp no longer matches the current
     // destination needs the same disclosure review as a newly granted source;
@@ -480,6 +543,7 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
           error: {
             message:
               'Before you allow an external model to use this context, review the examples on the context access card, then save again. Next step: open persona settings and approve the card.',
+            code: 'disclosure_required',
           },
         },
         422,
@@ -502,13 +566,15 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       }
     }
     const authorization = structuredClone(existing.context_authorization);
-    if (body.general_memory !== undefined) {
+    // With no classified destination, an unchanged grant keeps its recorded
+    // stamp (see the refusal above); every other decision is written as sent.
+    if (body.general_memory !== undefined && !(classified === undefined && body.general_memory === 'granted')) {
       authorization.general_memory = {
         status: body.general_memory,
         destination_fingerprint: body.general_memory === 'granted' ? (classified?.class_fingerprint ?? null) : null,
       };
     }
-    if (body.learned_profile !== undefined) {
+    if (body.learned_profile !== undefined && !(classified === undefined && body.learned_profile === 'granted')) {
       authorization.learned_profile = {
         status: body.learned_profile,
         destination_fingerprint: body.learned_profile === 'granted' ? (classified?.class_fingerprint ?? null) : null,

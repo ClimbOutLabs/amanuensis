@@ -24,6 +24,12 @@ export type PersonaDisclosureExamples = {
   own_memories: string[];
   shared_vaults: { namespace: string; examples: string[] }[];
   disclosure_revision: string;
+  /**
+   * Destination + classification fingerprint of the persona model (or the proposed one).
+   * A recorded grant with a different fingerprint is stale and needs fresh confirmation.
+   * Absent on hosts that do not carry it yet; null when the model cannot be classified.
+   */
+  class_fingerprint?: string | null | undefined;
   /** Set when a vault namespace was supplied; binds that exact proposed grant for sharing writes. */
   vault_grant_revision?: string | null | undefined;
 };
@@ -164,7 +170,8 @@ type PersonaContextValue = {
   updatePersona: (
     id: string,
     draft: PersonaDraft,
-    options?: { confirmContextDisclosure?: boolean | undefined } | undefined,
+    options?:
+      { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
   ) => Promise<Persona>;
   deletePersona: (id: string) => Promise<void>;
   getPersonaDisclosureExamples?: PersonaApi['getPersonaDisclosureExamples'];
@@ -221,10 +228,19 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
       options?:
         { confirmContextDisclosure?: boolean | undefined; contextDisclosureRevision?: string | undefined } | undefined,
     ) => {
-      const updated =
-        options?.confirmContextDisclosure === true
-          ? await api.updatePersona(id, draft, options)
-          : await api.updatePersona(id, draft);
+      let updated: Persona;
+      try {
+        updated =
+          options?.confirmContextDisclosure === true
+            ? await api.updatePersona(id, draft, options)
+            : await api.updatePersona(id, draft);
+      } catch (error) {
+        // A refusal can mean the recorded state moved under this client
+        // (for example a stale disclosure revision). Reload so the next
+        // attempt presents the current record instead of repeating it.
+        await reload();
+        throw error;
+      }
       await reload();
       return updated;
     },
@@ -237,7 +253,15 @@ export const PersonaProvider: FC<{ api: PersonaApi; children: ReactNode }> = ({ 
       if (api.updatePersonaContextAuthorization === undefined) {
         throw new Error('This server does not support persona context choices.');
       }
-      const updated = await api.updatePersonaContextAuthorization(personaId, input);
+      let updated: Persona;
+      try {
+        updated = await api.updatePersonaContextAuthorization(personaId, input);
+      } catch (error) {
+        // A conflict means the recorded revision moved: reload so the next
+        // save presents the current revision instead of repeating the 409.
+        await reload();
+        throw error;
+      }
       await reload();
       return updated;
     },

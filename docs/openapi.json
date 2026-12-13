@@ -10062,6 +10062,13 @@
       "PersonaDisclosureExamples": {
         "additionalProperties": false,
         "properties": {
+          "class_fingerprint": {
+            "description": "Destination and classification fingerprint of the persona model, or of the proposed model when one was supplied. A recorded grant whose fingerprint differs is stale and needs fresh confirmation. Null when the model cannot be classified. Absent on older servers.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "disclosure_revision": {
             "description": "Binds this exact examples set, model, and decisions; grant writes must present it.",
             "type": "string"
@@ -23443,7 +23450,7 @@
                 }
               }
             },
-            "description": "The persona model is not currently available from any configured provider."
+            "description": "The persona model is not currently available from any configured provider, or moving it from a private model to an external one needs disclosure confirmation first."
           }
         },
         "summary": "Create a persona",
@@ -23589,7 +23596,7 @@
                 }
               }
             },
-            "description": "Another persona is already invoked by one of these names."
+            "description": "Another persona is already invoked by one of these names, or the reviewed disclosure examples changed since they were shown."
           },
           "422": {
             "content": {
@@ -23599,7 +23606,7 @@
                 }
               }
             },
-            "description": "The persona model is not currently available from any configured provider."
+            "description": "The persona model is not currently available from any configured provider, or moving it from a private model to an external one needs disclosure confirmation first."
           }
         },
         "summary": "Replace a persona",
@@ -23757,7 +23764,17 @@
                 }
               }
             },
-            "description": "Granting a source to an external persona needs the disclosure confirmation first."
+            "description": "Refused when granting needs disclosure confirmation first (error.code disclosure_required), or when a new grant cannot be verified against the persona model (error.code model_unverifiable)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestErrorResponse"
+                }
+              }
+            },
+            "description": "The persona model could not be verified right now (error.code model_unverifiable). Nothing was saved. Retry shortly."
           }
         },
         "summary": "Record persona context-access decisions",
@@ -23772,7 +23789,7 @@
     },
     "/api/v1/personas/{persona_id}/context-disclosure-examples": {
       "get": {
-        "description": "Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present (CTX-04).",
+        "description": "Returns recent actual examples from General Memory, the Learned Profile, the persona’s own vault, and granted vaults, plus the revision a grant write must present and the model class_fingerprint the card compares with recorded grants (CTX-04).",
         "parameters": [
           {
             "description": "Stable persona identifier.",

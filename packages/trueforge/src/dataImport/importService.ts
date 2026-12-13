@@ -2074,10 +2074,36 @@ async function importArchive<TTransaction>(
               aliases: persona.aliases,
               instructions: persona.instructions,
               model_name: persona.model_name,
+              mail_accounts: persona.mail_accounts,
+              calendar_accounts: persona.calendar_accounts,
               updated_by: subjectId,
             },
             tx,
           );
+          // Restore carries the archived context choices with the persona
+          // (DEC-19, DEC-27). Stamps stay as archived: a stale or null stamp
+          // remains fail-closed at dispatch until the owner re-confirms it.
+          // A default (unconfigured) archived record needs no write, so its
+          // revision stays where a fresh persona started.
+          const archivedAuthorization = persona.context_authorization;
+          const isDefaultAuthorization =
+            archivedAuthorization.general_memory.status === 'unconfigured' &&
+            archivedAuthorization.general_memory.destination_fingerprint === null &&
+            archivedAuthorization.learned_profile.status === 'unconfigured' &&
+            archivedAuthorization.learned_profile.destination_fingerprint === null;
+          if (!isDefaultAuthorization) {
+            await deps.personaStore.updatePersonaContextAuthorization(
+              {
+                tenant_id: tenantId,
+                created_by: subjectId,
+                updated_by: subjectId,
+                id: persona.id,
+                authorization: structuredClone(archivedAuthorization),
+                expected_authorization_revision: 0,
+              },
+              tx,
+            );
+          }
         }
 
         if (!(tx instanceof Kysely)) {
