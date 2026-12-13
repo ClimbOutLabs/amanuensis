@@ -326,8 +326,14 @@ describe('personas router', () => {
       created_by: userA.subject.id,
       id: persona.id,
     });
-    expect(stored?.context_authorization.general_memory).toEqual({ status: 'unconfigured', destination_fingerprint: null });
-    expect(stored?.context_authorization.learned_profile).toEqual({ status: 'unconfigured', destination_fingerprint: null });
+    expect(stored?.context_authorization.general_memory).toEqual({
+      status: 'unconfigured',
+      destination_fingerprint: null,
+    });
+    expect(stored?.context_authorization.learned_profile).toEqual({
+      status: 'unconfigured',
+      destination_fingerprint: null,
+    });
   });
 
   it('lets one source be revoked on an unclassifiable model while preserving the other grant', async () => {
@@ -416,7 +422,10 @@ describe('personas router', () => {
       base_url: 'https://93.184.216.34/v1',
       model_id: 'scripted-model',
     });
-    const currentClass = destinationClassFingerprint({ destination_fingerprint: destination, designated_private: false });
+    const currentClass = destinationClassFingerprint({
+      destination_fingerprint: destination,
+      designated_private: false,
+    });
     await personaStore.updatePersonaContextAuthorization({
       tenant_id: TENANT_ID,
       created_by: userA.subject.id,
@@ -526,7 +535,10 @@ describe('personas router', () => {
       base_url: 'https://93.184.216.34/v1',
       model_id: 'scripted-model',
     });
-    const currentClass = destinationClassFingerprint({ destination_fingerprint: destination, designated_private: true });
+    const currentClass = destinationClassFingerprint({
+      destination_fingerprint: destination,
+      designated_private: true,
+    });
     await modelPrivacyStore.setDesignation({
       tenant_id: TENANT_ID,
       provider_name: 'scripted',

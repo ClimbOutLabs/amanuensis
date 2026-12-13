@@ -490,11 +490,16 @@ export function createPersonasRouter(deps: PersonasRouterDeps) {
       ((body.general_memory === 'denied' && existing.context_authorization.general_memory.status === 'granted') ||
         (body.learned_profile === 'denied' && existing.context_authorization.learned_profile.status === 'granted') ||
         (body.general_memory === undefined && body.learned_profile === undefined));
-    if (classifyState.failed && !revokesOnly && (body.general_memory === 'granted' || body.learned_profile === 'granted')) {
+    if (
+      classifyState.failed &&
+      !revokesOnly &&
+      (body.general_memory === 'granted' || body.learned_profile === 'granted')
+    ) {
       return c.json(
         {
           error: {
-            message: "This persona's model could not be verified right now, so nothing was saved. Try again in a moment.",
+            message:
+              "This persona's model could not be verified right now, so nothing was saved. Try again in a moment.",
             code: 'model_unverifiable',
           },
         },
