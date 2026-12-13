@@ -522,7 +522,8 @@ describe('PersonaSettings', () => {
       getPersonaDisclosureExamples,
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Save choices' }));
+    expect(await screen.findByText(/changed since you allowed this/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save choices' }));
 
     expect(await screen.findByText('Shared note: the blue folder')).toBeInTheDocument();
     expect(updatePersonaContextAuthorization).not.toHaveBeenCalled();
