@@ -72,3 +72,11 @@ Full suites, packaged consumers, the built-app journey, and a live
 post-deploy re-test remain unverified per `verification.md`. Merge remains
 subject to the factory gate and owner sign-off. This record does not
 certify the implementation beyond the reviewed scope.
+
+Postscript (same day): at the owner's direction, a stricter
+different-provider pass was retried on the final candidate `4e85b6cff`
+with `openai/gpt-6.2-sol` and `openai/gpt-6.3-astra`. Both feature-lens
+probes exited 1 within seconds with "ChatGPT usage limit reached". The
+account quota blocks every OpenAI model tried. The SubQ PASSes above
+therefore remain the panel evidence of record, with the provider overlap
+qualification unchanged.
