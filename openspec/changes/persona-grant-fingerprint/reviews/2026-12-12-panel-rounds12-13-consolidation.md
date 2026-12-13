@@ -87,4 +87,6 @@ limit reached. No additional reviewer model was available at that point,
 so the SubQ passes remain the evidence of record. Later probes of
 `opencode/nemotron-3.5-super-vl-free` and `opencode/big-pickle` (feature
 lens, candidate `8b74277c2`) failed identically within seconds with the
-free-tier usage limit reached.
+free-tier usage limit reached. A later probe of
+`opencode/nemotron-3.5-lightning-free` (candidate `3602d1c84`) failed the
+same way after its first read.
