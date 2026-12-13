@@ -59,6 +59,8 @@ Saving with both boxes off records "no" for both. The persona can then answer, w
 
 To stop a source, untick it and click **Save choices**. No confirmation is asked. It stops future use at once. It cannot take back what was already shared.
 
+If the persona's model destination or private marking changed after you allowed a source, the card says so and one save re-confirms the choice for the current model. If the model cannot be verified, saving a new grant is refused until you choose a model again. Turning a source off still works in that state.
+
 You can make the same two choices on the **Memory** page, under **Sharing**. Both places edit the same record.
 
 ## Give a persona its own documents
