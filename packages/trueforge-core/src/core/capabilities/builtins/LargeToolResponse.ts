@@ -726,11 +726,16 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     const epoch = Date.now();
     const fileName = `${sanitizedName}_${String(index)}_${String(epoch)}.txt`;
     try {
+      const spilledContent = Buffer.from(entry.originalContent);
       const stored = await sandbox.writeArtifact({
         fileName,
-        content: Buffer.from(entry.originalContent),
+        content: spilledContent,
         sourceTool: entry.toolCallResult.info,
       });
+      // Sole registry population site (G-02-1): only this host spill path makes
+      // a file silently readable later. Registration failure leaves the file
+      // unregistered and the spill guidance below unchanged.
+      await sandbox.registerSpilledToolResult({ filePath: stored.filePath, content: spilledContent });
       const preview = createContentPreview(entry.originalContent, this.previewNumberOfCharacters);
       entry.toolCallResult.message.content = this.createFileDumpMessage({
         filePath: stored.filePath,

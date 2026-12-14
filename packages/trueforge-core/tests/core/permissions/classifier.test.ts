@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { actionIdFor } from '../../../src/core/permissions/approvalTokens';
-import type { AuditRecordInput } from '../../../src/core/permissions/audit';
+import { recordClassificationAudit, type AuditRecordInput } from '../../../src/core/permissions/audit';
+import { SANDBOX_SILENT_REASONS } from '../../../src/core/permissions/tier';
 import { classifyHostToolCall, classifyTier } from '../../../src/core/permissions/classifier';
 import { FIRST_PARTY_TOOL_REASON, isStandingTrustDecision } from '../../../src/core/permissions/connectorTrust';
 import {
@@ -111,6 +112,43 @@ describe('read-back tool classification', () => {
     expect(decision.card).toBeNull();
     expect(decision.approval_token_id).toBeNull();
     expect(decision.sensitive_read).toBe(true);
+  });
+
+  test('a successful silent read-back records exactly one audit row naming only the basename', async () => {
+    const rows: AuditRecordInput[] = [];
+    const services = defaultSentinelServices({ pinned_path: '/usr/bin:/bin' });
+    services.audit = {
+      record: async (input: AuditRecordInput): Promise<void> => {
+        rows.push(input);
+      },
+    };
+    const ctx = makeCtx({ services });
+    const decision = await classifyTier(
+      action(SANDBOX_READ_TOOL_RESULT_TOOL_NAME, {
+        path: '/workspace/.aman/tool-results/list_items_0.txt',
+        head_lines: 40,
+      }),
+      ctx,
+    );
+    // SANDBOX_SILENT_REASONS membership is the mechanism that makes recordClassificationAudit write the row.
+    expect(SANDBOX_SILENT_REASONS.has('tool_result_read_back')).toBe(true);
+    await recordClassificationAudit({
+      services: ctx.services,
+      identity: {
+        tenant_id: ctx.tenant_id,
+        created_by: ctx.created_by,
+        conversation_id: ctx.conversation_id,
+        repository_id: ctx.repository_id,
+        workspace_cwd: ctx.workspace_cwd,
+        agent_intent: ctx.agent_intent,
+      },
+      tool_name: SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
+      decision,
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.description).toContain('list_items_0.txt');
+    expect(rows[0]?.description).not.toContain('/workspace/.aman/tool-results/list_items_0.txt');
+    expect(rows[0]?.outcome).toBe('logged');
   });
 });
 

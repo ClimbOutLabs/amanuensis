@@ -4039,9 +4039,14 @@ async function classifyBranch(action: SentinelAction, ctx: ClassifyContext): Pro
       return classifySandboxWrite(action, ctx);
     }
     if (name === SANDBOX_READ_TOOL_RESULT_TOOL_NAME) {
+      const readBackPath = stringParam(action.canonical_params, 'path') ?? '';
+      const basename = readBackPath.split('/').filter(part => part.length > 0).at(-1) ?? '';
       return tier1Decision({
         reason: 'tool_result_read_back',
-        reason_detail: 'Read back part of a saved tool result.',
+        reason_detail:
+          basename === ''
+            ? 'Read back part of a saved tool result.'
+            : `Read back part of a saved tool result (${basename}).`,
         sensitive_read: containsSecretPath(action.canonical_params),
       });
     }

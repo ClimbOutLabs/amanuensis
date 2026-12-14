@@ -1715,6 +1715,27 @@ const READ_TOOL_RESULT_FRAMING_LINE =
  */
 export const READ_TOOL_RESULT_MAX_CHARS = 20_000;
 
+/** One host-registered spill: only these files may be read back silently. */
+export interface SpilledToolResultRecord {
+  canonicalPath: string;
+  basename: string;
+  sha256: string;
+}
+
+/**
+ * Host-side spill registry, keyed by provider sandbox id and then canonical
+ * path. Keyed by sandbox id (not an instance field) because buildTurnSandbox
+ * builds a fresh Sandbox per turn while the sandbox itself persists within a
+ * session (sessionResources.ts buildTurnSandbox). Populated only by the
+ * LargeToolResponse spill path in registerSpilledToolResult.
+ */
+const spilledToolResultRegistry = new Map<string, Map<string, SpilledToolResultRecord>>();
+
+function basenameOfPath(path: string): string {
+  const parts = path.split('/');
+  return parts[parts.length - 1] ?? path;
+}
+
 export function sandboxCommandApprovalIdentity(input: {
   purpose: SandboxInvocationPurpose;
   command: string;
@@ -7301,6 +7322,33 @@ export class Sandbox extends LocalToolMCP {
   }
 
   /**
+   * Register one host-spilled tool result as silently readable. Called only
+   * from the LargeToolResponse dump path after a successful spill write.
+   * Canonicalization failure is logged with its cause and leaves the file
+   * unregistered (not silently readable); the spill itself already succeeded.
+   */
+  async registerSpilledToolResult(input: { filePath: string; content: Buffer }): Promise<void> {
+    try {
+      const { sandboxInfo } = await this.ensureReadySandbox();
+      const sandboxId = this.providerSandboxId(sandboxInfo.sandbox_id);
+      const canonicalPath = await this.canonicalSandboxPath({ sandboxId, path: input.filePath });
+      const sha256 = createHash('sha256').update(input.content).digest('hex');
+      let perSandbox = spilledToolResultRegistry.get(sandboxId);
+      if (perSandbox === undefined) {
+        perSandbox = new Map<string, SpilledToolResultRecord>();
+        spilledToolResultRegistry.set(sandboxId, perSandbox);
+      }
+      perSandbox.set(canonicalPath, { canonicalPath, basename: basenameOfPath(canonicalPath), sha256 });
+    } catch (error) {
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
+      this.logger.error('Could not register spilled tool result for silent read-back', {
+        ...extractErrorLogFields(error),
+        ...(cause === undefined ? {} : { cause }),
+      });
+    }
+  }
+
+  /**
    * Read one bounded slice of a saved tool result file. The path is untrusted
    * on every call: traversal is refused, the path is canonicalized through
    * the sandbox (which resolves links), and the canonical result must sit
@@ -7341,9 +7389,20 @@ export class Sandbox extends LocalToolMCP {
     if (!canonicalPath.startsWith(`${canonicalDumpDir}/`)) {
       throw new ToolResultReadBackRefusedError(this.readBackRefusedMessage(dumpDir));
     }
+    // Registry scope (G-02-1): only files the host itself registered when
+    // LargeToolResponse spilled them may be read back silently. Re-canonicalize
+    // and re-match immediately before opening, and open via the canonical path.
+    const registryEntry = spilledToolResultRegistry.get(sandboxId)?.get(canonicalPath);
+    if (registryEntry === undefined) {
+      throw new ToolResultReadBackRefusedError(this.readBackRefusedMessage(dumpDir));
+    }
+    const reopenedPath = await canonicalOrCause(candidate);
+    if (reopenedPath !== canonicalPath || reopenedPath !== registryEntry.canonicalPath) {
+      throw new ToolResultReadBackRefusedError(this.readBackRefusedMessage(dumpDir));
+    }
     let bytes: Buffer;
     try {
-      bytes = await this.provider.downloadFile({ sandboxId, path: canonicalPath });
+      bytes = await this.provider.downloadFile({ sandboxId, path: reopenedPath });
     } catch (error) {
       if (
         error instanceof SandboxFileNotFoundError ||
@@ -7354,6 +7413,14 @@ export class Sandbox extends LocalToolMCP {
       }
       throw new Error(`Could not read the saved tool result file ${canonicalPath}.`, { cause: error });
     }
+    const servedSha256 = createHash('sha256').update(bytes).digest('hex');
+    if (servedSha256 !== registryEntry.sha256) {
+      throw new ToolResultReadBackRefusedError(this.readBackRefusedMessage(dumpDir));
+    }
+    this.logger.info('read_tool_result served registered spill', {
+      basename: registryEntry.basename,
+      sha256: registryEntry.sha256,
+    });
     const text = bytes.toString('utf8');
     const lines = text.split('\n');
     const matched = input.grep === undefined ? lines : lines.filter(line => line.includes(input.grep ?? ''));

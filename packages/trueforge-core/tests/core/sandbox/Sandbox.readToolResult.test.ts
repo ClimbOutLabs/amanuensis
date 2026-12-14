@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { isCallToolResponseResult } from '../../../src/core/mcp/IMCPServer';
 import {
   SANDBOX_FILE_WRITE_TOOLS,
@@ -40,7 +42,10 @@ describe('read_tool_result', () => {
     agent = undefined;
   });
 
-  async function slotSandbox(answerShell?: (command: string) => ShellAnswer | undefined): Promise<{
+  async function slotSandbox(
+    answerShell?: (command: string) => ShellAnswer | undefined,
+    logger = makeSilentLogger(),
+  ): Promise<{
     sandbox: Sandbox;
     files: Map<string, Buffer>;
     commands: string[];
@@ -65,16 +70,26 @@ describe('read_tool_result', () => {
       blockDestructiveToolsInCodeMode: true,
       mcpRequestTimeoutMs: 60_000,
       mcpConnectTimeoutMs: 5_000,
-      logger: makeSilentLogger(),
+      logger,
       tracing: NOOP_AGENT_TRACING,
     });
     return { sandbox, files: workspace.files, commands };
   }
 
-  function seedSpill(files: Map<string, Buffer>, lines: readonly string[] = FIXTURE_LINES): string {
+  async function seedSpill(
+    sandbox: Sandbox,
+    files: Map<string, Buffer>,
+    lines: readonly string[] = FIXTURE_LINES,
+  ): Promise<string> {
     const text = lines.join('\n');
-    files.set(SPILL_PATH, Buffer.from(text, 'utf8'));
+    const content = Buffer.from(text, 'utf8');
+    files.set(SPILL_PATH, content);
+    await sandbox.registerSpilledToolResult({ filePath: SPILL_PATH, content });
     return text;
+  }
+
+  async function registerSpill(sandbox: Sandbox, path: string, content: Buffer): Promise<void> {
+    await sandbox.registerSpilledToolResult({ filePath: path, content });
   }
 
   async function readBack(
@@ -109,7 +124,7 @@ describe('read_tool_result', () => {
 
   it('returns a bounded head slice with omission counts in snake_case fields', async () => {
     const { sandbox, files } = await slotSandbox();
-    const fixtureText = seedSpill(files);
+    const fixtureText = await seedSpill(sandbox, files);
 
     const { body, isError } = await readBack(sandbox, { path: SPILL_PATH, head_lines: 2 });
 
@@ -126,7 +141,7 @@ describe('read_tool_result', () => {
 
   it('runs no model command and no write to read a spill back', async () => {
     const { sandbox, files, commands } = await slotSandbox();
-    seedSpill(files);
+    await seedSpill(sandbox, files);
     await readBack(sandbox, { path: SPILL_PATH, head_lines: 1 });
     commands.length = 0;
 
@@ -140,7 +155,7 @@ describe('read_tool_result', () => {
 
   it('rejects a call with no bound specified', async () => {
     const { sandbox, files } = await slotSandbox();
-    seedSpill(files);
+    await seedSpill(sandbox, files);
 
     const result = await sandbox.callTool({
       name: SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
@@ -159,7 +174,7 @@ describe('read_tool_result', () => {
 
   it('returns a bounded tail slice with correct omission counts', async () => {
     const { sandbox, files } = await slotSandbox();
-    seedSpill(files);
+    await seedSpill(sandbox, files);
 
     const { body, isError } = await readBack(sandbox, { path: SPILL_PATH, tail_lines: 2 });
 
@@ -174,7 +189,7 @@ describe('read_tool_result', () => {
 
   it('filters by a literal grep substring, preserving total counts', async () => {
     const { sandbox, files } = await slotSandbox();
-    seedSpill(files, ['alpha one', 'beta two', 'alpha three', 'beta four', 'alpha five']);
+    await seedSpill(sandbox, files, ['alpha one', 'beta two', 'alpha three', 'beta four', 'alpha five']);
 
     const { body, isError } = await readBack(sandbox, { path: SPILL_PATH, grep: 'alpha' });
 
@@ -194,10 +209,11 @@ describe('read_tool_result', () => {
 
   it('caps returned text at 20,000 characters at exactly the cap and above it', async () => {
     const { sandbox, files } = await slotSandbox();
-    seedSpill(files, ['short first line']);
+    await seedSpill(sandbox, files, ['short first line']);
     const framing = (await readBack(sandbox, { path: SPILL_PATH, head_lines: 1 })).body.text.split('\n')[0] ?? '';
     const exactLine = `${'x'.repeat(20_000 - framing.length - 2)}Z`;
     files.set(SPILL_PATH, Buffer.from(exactLine, 'utf8'));
+    await registerSpill(sandbox, SPILL_PATH, Buffer.from(exactLine, 'utf8'));
 
     const exact = await readBack(sandbox, { path: SPILL_PATH, head_lines: 1 });
     expect(exact.body.text.length).toBe(20_000);
@@ -206,6 +222,7 @@ describe('read_tool_result', () => {
     expect(exact.body.omitted_lines).toBe(0);
 
     files.set(`${DUMP_DIR}/over.txt`, Buffer.from(`${exactLine}x`, 'utf8'));
+    await registerSpill(sandbox, `${DUMP_DIR}/over.txt`, Buffer.from(`${exactLine}x`, 'utf8'));
     const over = await readBack(sandbox, { path: `${DUMP_DIR}/over.txt`, head_lines: 1 });
     expect(over.body.text.length).toBe(20_000);
     expect(over.body.text.endsWith('Zx')).toBe(false);
@@ -214,7 +231,7 @@ describe('read_tool_result', () => {
   it('stops adding selected lines once the cap would be exceeded, reporting omissions', async () => {
     const { sandbox, files } = await slotSandbox();
     const lines = Array.from({ length: 4 }, (_, index) => `line-${String(index)}-${'x'.repeat(5990)}`);
-    seedSpill(files, lines);
+    await seedSpill(sandbox, files, lines);
 
     const { body } = await readBack(sandbox, { path: SPILL_PATH, head_lines: 1000 });
 
@@ -228,7 +245,7 @@ describe('read_tool_result', () => {
 
   it('accepts a bare basename and resolves it inside the dump dir', async () => {
     const { sandbox, files } = await slotSandbox();
-    seedSpill(files);
+    await seedSpill(sandbox, files);
 
     const { body, isError } = await readBack(sandbox, { path: 'list_items_0.txt', head_lines: 1 });
 
@@ -239,7 +256,7 @@ describe('read_tool_result', () => {
 
   it('refuses traversal, absolute-outside, and sibling-prefix paths without leaking content', async () => {
     const { sandbox, files } = await slotSandbox();
-    seedSpill(files);
+    await seedSpill(sandbox, files);
     files.set('/workspace/.aman/secret.txt', Buffer.from('SECRET OUTSIDE THE DUMP', 'utf8'));
     files.set('/workspace/notes.txt', Buffer.from('SECRET WORKSPACE NOTE', 'utf8'));
     files.set('/workspace/.aman/tool-results-evil/spill.txt', Buffer.from('SECRET SIBLING', 'utf8'));
@@ -286,8 +303,18 @@ describe('read_tool_result', () => {
   });
 
   it('keeps a missing file distinct from a directory, with typed errors', async () => {
-    const { sandbox, files } = await slotSandbox();
-    seedSpill(files);
+    // A real guest fails realpath for a missing file; the fake answers success
+    // for every path, so this case answers like a real guest would.
+    const { sandbox, files } = await slotSandbox(command => {
+      if (command.includes(`realpath -e -- '${DUMP_DIR}/missing.txt'`)) {
+        return { exitCode: 2, output: 'No such file or directory' };
+      }
+      if (command.includes(`test -e '${DUMP_DIR}/missing.txt'`)) {
+        return { exitCode: 1, output: '' };
+      }
+      return undefined;
+    });
+    await seedSpill(sandbox, files);
 
     await expect(
       sandbox.readToolResult({
@@ -326,5 +353,102 @@ describe('read_tool_result', () => {
       expect(caught).not.toBeInstanceOf(SandboxFileNotFoundError);
       expect(caught.cause).toBeInstanceOf(Error);
     }
+  });
+
+  it('refuses a dump-dir file that was never registered as a spill, with no content', async () => {
+    const { sandbox, files } = await slotSandbox();
+    files.set(`${DUMP_DIR}/never-registered-02-04.txt`, Buffer.from('UNREGISTERED SECRET CONTENT', 'utf8'));
+
+    const result = await sandbox.callTool({
+      name: SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
+      arguments: { path: `${DUMP_DIR}/never-registered-02-04.txt`, head_lines: 5 },
+    });
+    if (!isCallToolResponseResult(result)) {
+      throw new Error('expected a tool result');
+    }
+    expect(result.result.isError).toBe(true);
+    const contentItem = result.result.content[0];
+    if (contentItem?.type !== 'text') {
+      throw new Error('expected text content');
+    }
+    expect(contentItem.text).toContain(DUMP_DIR);
+    expect(contentItem.text).not.toContain('UNREGISTERED SECRET');
+  });
+
+  it('refuses a registered spill whose bytes were swapped after registration', async () => {
+    const { sandbox, files } = await slotSandbox();
+    await seedSpill(sandbox, files);
+    files.set(SPILL_PATH, Buffer.from('SWAPPED CONTENT', 'utf8'));
+
+    const result = await sandbox.callTool({
+      name: SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
+      arguments: { path: SPILL_PATH, head_lines: 5 },
+    });
+    if (!isCallToolResponseResult(result)) {
+      throw new Error('expected a tool result');
+    }
+    expect(result.result.isError).toBe(true);
+    const contentItem = result.result.content[0];
+    if (contentItem?.type !== 'text') {
+      throw new Error('expected text content');
+    }
+    expect(contentItem.text).not.toContain('SWAPPED CONTENT');
+    expect(contentItem.text).not.toContain('first spilled line');
+  });
+
+  it('serves a symlink only when its canonical target is the registered spill, with target bytes', async () => {
+    const { sandbox, files } = await slotSandbox(command =>
+      command.includes(`realpath -e -- '${DUMP_DIR}/alias.txt'`) ? `${SPILL_PATH}\n` : undefined,
+    );
+    await seedSpill(sandbox, files);
+    files.set(`${DUMP_DIR}/alias.txt`, Buffer.from('alias placeholder bytes', 'utf8'));
+
+    const { body, isError } = await readBack(sandbox, { path: `${DUMP_DIR}/alias.txt`, head_lines: 1 });
+
+    expect(isError).toBe(false);
+    expect(body.path).toBe(SPILL_PATH);
+    expect(body.text).toContain('first spilled line');
+    expect(body.text).not.toContain('alias placeholder');
+  });
+
+  it('refuses a hard-link style alias whose canonical path is outside the dump dir', async () => {
+    const { sandbox, files } = await slotSandbox(command =>
+      command.includes(`realpath -e -- '${DUMP_DIR}/hardlink.txt'`) ? '/workspace/outside-secret.txt\n' : undefined,
+    );
+    files.set('/workspace/outside-secret.txt', Buffer.from('OUTSIDE HARDLINK SECRET', 'utf8'));
+    files.set(`${DUMP_DIR}/hardlink.txt`, Buffer.from('OUTSIDE HARDLINK SECRET', 'utf8'));
+
+    const result = await sandbox.callTool({
+      name: SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
+      arguments: { path: `${DUMP_DIR}/hardlink.txt`, head_lines: 5 },
+    });
+    if (!isCallToolResponseResult(result)) {
+      throw new Error('expected a tool result');
+    }
+    expect(result.result.isError).toBe(true);
+    const contentItem = result.result.content[0];
+    if (contentItem?.type !== 'text') {
+      throw new Error('expected text content');
+    }
+    expect(contentItem.text).not.toContain('OUTSIDE HARDLINK SECRET');
+  });
+
+  it('logs basename and sha256, never content or the full path, on a successful silent read', async () => {
+    const logger = makeSilentLogger();
+    const info = jest.spyOn(logger, 'info');
+    const { sandbox, files } = await slotSandbox(undefined, logger);
+    const fixtureText = await seedSpill(sandbox, files);
+    const expectedSha = createHash('sha256').update(Buffer.from(fixtureText, 'utf8')).digest('hex');
+
+    const { isError } = await readBack(sandbox, { path: SPILL_PATH, head_lines: 1 });
+
+    expect(isError).toBe(false);
+    const readLogs = info.mock.calls.filter(call => String(call[0]).includes('read_tool_result'));
+    expect(readLogs.length).toBe(1);
+    const logged = JSON.stringify(readLogs[0] ?? []);
+    expect(logged).toContain('list_items_0.txt');
+    expect(logged).toContain(expectedSha);
+    expect(logged).not.toContain('first spilled line');
+    expect(logged).not.toContain(DUMP_DIR);
   });
 });
