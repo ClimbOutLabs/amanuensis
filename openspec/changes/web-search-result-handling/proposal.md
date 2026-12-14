@@ -40,7 +40,7 @@ other existing conditions preserved by reference in WEB-01.
 ## Authority and decisions
 
 - Foundation: prod-spec (Discover stage) drafted the governing SPEC
-  (WEB-01..WEB-09, adopted into `specs/web-search/spec.md`). Record, model
+  (WEB-01..WEB-08 as renumbered by DEC-35, adopted into `specs/web-search/spec.md`). Record, model
   deviations, and the primary-mode substitution: `reviews/prod-spec.md`.
 - Owner direction, 2026-12-12, in session: send the draft to the factory.
   The writer's numeric recommendations were carried as proposals for panel
@@ -52,7 +52,9 @@ other existing conditions preserved by reference in WEB-01.
   and read-back parts capped at the inline cap and exempt from re-spill; a
   page read runs silently only for a URL a search in the same turn returned
   exactly. Recorded as DEC-30 and DEC-31 per GOV-11. Panel record:
-  `reviews/panel-2026-12-12.md`.
+  `reviews/panel-2026-12-12.md`. The spill-preservation and retention
+  clauses of this ratification were later superseded by DEC-35, which
+  deleted that requirement; the read-back clause was corrected by DEC-34.
 - Owner direction, 2026-12-12, in session: run the panel review with fresh
   subagents while the GPT reviewer quota is exhausted. Recorded deviation
   from the `scripts/run-panel.py` default model in `reviews/panel-2026-12-12.md`.
@@ -65,20 +67,24 @@ other existing conditions preserved by reference in WEB-01.
   capped at 20,000 returned characters, with slots parity through the
   existing `fs_read` download path and no Go change (D-06, D-07). Recorded
   as DEC-32 and DEC-33 per GOV-11, in the same commit as this
-  reconciliation. The WEB-04 and WEB-07 design mechanisms above are
+  reconciliation. The WEB-04 and WEB-06 design mechanisms above are
   superseded to the extent named in the Phase 2 reconciliation section.
-- Owner decisions, 2026-12-14 (gap closure G-02-2): the WEB-07 delta text
+- Owner decisions, 2026-12-14 (gap closure G-02-2): the WEB-06 delta text
   is amended in draft to the shipped registry-scoped guarantee, and the
   DEC-31 read-back clause is corrected to match. Recorded as DEC-34 per
   GOV-11, in the same commit as the draft. DEC-34 was ratified by the owner
   on 2026-12-14 at the plan 02-04 task 6 checkpoint (option ratify-amendment). It supersedes the
   DEC-33 framing that treated panel confirmation as sufficient. No panel
   verdict, including any panel re-run, amends the approved SPEC, and this
-  proposal does not present panel confirmation as an amendment of WEB-07.
+  proposal does not present panel confirmation as an amendment of WEB-06.
+  DEC-35 (owner-directed 2026-12-14) then deleted the former
+  spill-preservation requirement and renumbered the read-back requirement
+  to WEB-06, resolving the panel HZ-01 scope conflict in favor of the
+  all-spills registry-scoped read-back in DEC-34.
 - Existing authority preserved by reference: designated-provider permission
   rule, outbound secret guard, loop breaker, exact-URL rule, and grounding
   rules in `specs/web-search.md` and `specs/grounded-finder.md`. INV-02,
-  INV-05, INV-08, INV-09, INV-10, and INV-15 apply. WEB-07 is a new INV-15
+  INV-05, INV-08, INV-09, INV-10, and INV-15 apply. WEB-06 is a new INV-15
   standing-authorization designation and binds only on owner approval.
 - Existing behavior relied on: ingestion budgets and the large-tool-response
   processor in trueforge-core, the fetched-page grounding store, durable raw
@@ -102,8 +108,9 @@ them under trimming.
 Phase 2 shipped a subset of this change. This section is the record of that
 subset and of everything deferred. It records how Phase 2
 satisfied or deferred each item under owner decisions D-01 to D-10 in the
-Phase 2 context record. The WEB-07 delta text in this change is amended in
-draft by DEC-34, ratified by the owner on 2026-12-14.
+Phase 2 context record. The WEB-06 delta text in this change is amended in
+draft by DEC-34, ratified by the owner on 2026-12-14, and renumbered by
+DEC-35 on 2026-12-14.
 
 Shipped in Phase 2:
 
@@ -130,13 +137,13 @@ Recorded mechanism deviations:
   entries in `LargeToolResponse.ts`, with the helper owned by
   `permissions/webSearch.ts`. The pinning test that asserted append-after-
   JSON was rewritten per D-03.
-- WEB-07 is superseded by D-06 and D-07. The shipped read-back after gap
+- WEB-06 is superseded by D-06 and D-07. The shipped read-back after gap
   closure is a registry-scoped, canonical-path-confined, hash-verified,
   audited, serialized-size capped read of host-registered spills, with a
   dedicated pass-through marker and no tenant, chat, or digest identity
-  binding. The operative text is the amended WEB-07 delta, drafted as
+  binding. The operative text is the amended WEB-06 delta, drafted as
   ratified in DEC-34 by the owner on 2026-12-14. Panel confirmation is not
-  an amendment of WEB-07 and is nowhere presented as one.
+  an amendment of WEB-06 and is nowhere presented as one.
 
 Deferred beyond Phase 2, by name:
 
@@ -145,11 +152,13 @@ Deferred beyond Phase 2, by name:
 - WEB-01 search conditions and WEB-02 exact-URL page reads. No classifier
   search-path changes shipped.
 - The WEB-05 remainder beyond the existing budgets and fallback ladder.
-- WEB-06 canonical spill copy machinery (durable-event copy, digest-bound
-  preservation, structured 2,000-character preview, owner notice and
-  delete, retention). The dump message keeps its current preview.
-- WEB-08 honest accounting line and owner UI.
-- WEB-09 credential exclusion at the preservation seam. Phase 2 notes only
+- The former spill-preservation requirement (canonical spill copy
+  machinery: durable-event copy, digest-bound preservation, structured
+  2,000-character preview, owner notice and delete, retention,
+  export, and rollback), deleted by DEC-35 and superseded by the new
+  WEB-06 scope. The dump message keeps its current preview.
+- WEB-07 honest accounting line and owner UI.
+- WEB-08 credential exclusion at the preservation seam. Phase 2 notes only
   that read-back serves bytes already inside the sandbox dump file.
 
 ## Risk route

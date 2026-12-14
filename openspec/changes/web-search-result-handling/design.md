@@ -2,7 +2,7 @@
 
 Candidate: spec gate PASS at `dd73f18c6` (SubQ panel, DEC-30 deviation).
 Base code: `f89c57418` plus unrelated voice-confirmation commits on this
-branch. Authority: `specs/web-search/spec.md` WEB-01..WEB-09, DEC-31.
+branch. Authority: `specs/web-search/spec.md` WEB-01..WEB-08 (renumbered by DEC-35), DEC-31, DEC-34, DEC-35.
 Risk route: Critical (new INV-15 standing authorization, sandbox
 persistence, untrusted content).
 
@@ -42,7 +42,7 @@ Gap-closure corrections (2026-12-14, plan 02-04):
   `tool.response.v2` event re-embeds parsed result JSON, so the byte-exact
   and digest-verifiable claims in choice 3 and the boundary table below are
   withdrawn (V-01). No canonical-copy machinery is built by plan 02-04.
-- WEB-09 credential exclusion is not applied at any preservation seam in
+- WEB-08 credential exclusion is not applied at any preservation seam in
   the shipped subset. Read-back serves files already inside the sandbox
   dump, the durable event can carry unexcluded content, and previews and
   summaries derive from that same content. This is a named residual risk,
@@ -57,7 +57,9 @@ Gap-closure corrections (2026-12-14, plan 02-04):
   authorisation enforced host-side in the Sandbox handler through the
   spill registry (owned by `Sandbox.ts`, populated only by
   `LargeToolResponse`), canonical-path registry match, hash verification
-  at read time, and one audit row per successful silent read. This names
+  at read time, a classification-time audit row naming the requested
+  basename, and the sha256 in the handler log line when a read is served.
+  This names
   the registry owner the identity design left as an unnamed resolver (V-07).
 
 Deferred risks recorded by name, not dropped: V-08 lifecycle and
@@ -79,7 +81,7 @@ fallback needs no change because rendered markdown reaches it as text. The
 WEB-04 outcome (host annotations never break a result) is satisfied by
 this mechanism. The pinned append-after-JSON test was rewritten per D-03.
 
-Deviation: WEB-07 (design choice 5 superseded by D-06 and D-07).
+Deviation: WEB-06 (design choice 5 superseded by D-06 and D-07; renumbered by DEC-35).
 
 Choice 5 chose identity-bound read-back: tenant, chat, and digest
 verification against spill records rebuilt from durable events, audit
@@ -96,18 +98,22 @@ subset: silent reads serve only files the host itself registered when
 `LargeToolResponse` spilled them (the Sandbox spill registry, populated
 only in that spill path), the handler re-canonicalizes and matches the
 registry immediately before opening through the canonical path, verifies
-the downloaded bytes against the sha256 recorded at spill time, writes
-one audit row per successful silent read naming basename and sha256, caps
+the downloaded bytes against the sha256 recorded at spill time, a
+classification-time audit row naming the requested basename (with the
+sha256 in the handler log line when a read is served), caps
 the serialized result at 20,000 characters, and exempts stamped read-back
 results from ingestion budgets and both large-response passes through the
 dedicated `outputPassThrough` marker. The weaker guarantee (registry
 scope and same-session sandbox confinement instead of tenant, chat, and
-digest identity binding) is the text carried into the WEB-07 amendment
+digest identity binding) is the text carried into the WEB-06 amendment
 drafted in task 5 of plan 02-04. The operative guarantee is the amended
-WEB-07 text in `specs/web-search/spec.md` of this change. The amendment is
+WEB-06 text in `specs/web-search/spec.md` of this change. The amendment is
 recorded as DEC-34 and ratified by the owner on 2026-12-14 at the plan
-02-04 task 6 checkpoint (option ratify-amendment). No panel
-verdict, including the task 7 panel re-run, amends it.
+02-04 task 6 checkpoint (option ratify-amendment), and renumbered (with the
+former spill-preservation requirement deleted) by DEC-35 on 2026-12-14,
+which also aligned the audit wording to the built classification-time row
+and handler-log sha256. No panel verdict, including the task 7 panel
+re-run, amends it.
 
 Thresholds unchanged (design choice 2 deferred).
 
@@ -118,43 +124,46 @@ the 100-character preview stay unchanged. WEB-03 is deferred beyond
 Phase 2 by owner scope (D-05 acceptance uses the existing thresholds).
 
 Deferred beyond Phase 2: WEB-01 and WEB-02 search-path scope, the WEB-05
-remainder beyond existing budgets, WEB-06 canonical spill copy machinery
-(choice 3 and choice 8 owner surface), WEB-08 accounting line and UI,
-and WEB-09 credential exclusion at the preservation seam. Boundary table
+remainder beyond existing budgets, the former spill-preservation
+requirement (canonical spill copy machinery, choice 3 and the choice 8
+owner notice, plus retention, export, and rollback claims tied to it),
+deleted by DEC-35 and superseded by the new WEB-06 read-back scope,
+WEB-07 accounting line and UI, and WEB-08 credential exclusion at the
+preservation seam. Boundary table
 rows for those items describe the ratified design, not shipped Phase 2
 behaviour. Choice 6 (exact-URL enforcement) and choice 7 (provider-name
 independence) also did not ship in Phase 2.
 
 ## Boundary analysis (GOV-16)
 
-| Boundary / guarantee                                                   | Property                                                                                                                                                                                                                                       | Check                                                                                                                                                        | Evidence                                                                                                            |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Structured result integrity (WEB-04)                                   | A host annotation appended after a JSON result never prevents trimming, reduction, or summarisation of that result                                                                                                                             | Oversized Tavily extract whose page contains an https image delivers trimmed inline, with the pictures note still present after the JSON                     | New fixture through the real processor chain (rendering, budgets, large-response) in LargeToolResponseBudgets tests |
-| Inline cap arithmetic (WEB-03)                                         | A result trimmed to 10,000 tokens never spills, summarises, or is replaced for its trimmed size, individually or by batch total, under the aggregate ceiling                                                                                   | Two capped results in one step survive intact; a third beyond the ceiling is accounted whole and preserved, never severed                                    | Processor unit tests with fixture sizes at cap, ceiling, and ceiling-plus-one                                       |
-| Aggregate and listing bounds (WEB-03)                                  | Inline delivery plus listing tokens never exceed the ceiling. Selection is deterministic. The listing is bounded and itself reachable                                                                                                          | Excess-count fixture larger than the listing allowance shows header-only inline and the complete listing through read-back by its identity                   | Unit tests for header-only, partial-line, and full-listing cases                                                    |
-| Canonical spill copy (WEB-06)                                          | The preserved copy is the untouched provider result (rawContent), minus only recorded credential exclusions, digest-bound and identical on every sandbox provider                                                                              | Byte-compare preserved copy against fixture rawContent; tamper the sandbox working copy and verify digest refusal                                            | Core tests plus a slots sandbox test with a swapped working file                                                    |
-| Spill identity and read-back authority (WEB-07, INV-15)                | Silent read-back serves only the current chat's spill, verified by tenant, chat, and digest before each part. Mismatch, absence, deletion, copied files, and other chats' spills are never silent                                              | Negative tests: other-chat identity, copied file, altered bytes, deleted spill, unknown identity all fall back to normal permission rules                    | Classifier tests and read-back tool tests with synthetic identities                                                 |
-| Read-back integrity (WEB-07)                                           | A served part reaches the model whole as capped, with untrusted marking, position, and more-remains state. No later pass shortens it                                                                                                           | Part at exactly cap tokens arrives untruncated; hostile page instructions inside a part confer no authority                                                  | Tool tests plus classifier pass-through tests                                                                       |
-| Exact-URL enforcement (WEB-02, INV-09)                                 | A silent page read names only URLs a same-turn search returned exactly, verified before fetch                                                                                                                                                  | Composed and modified URLs ask. Search-returned URLs and person-given URLs stay silent. Guard, loop, and private-detail behaviour unchanged                  | Classifier tests beside the existing search-provider suite                                                          |
-| Provider naming independence (WEB-03)                                  | Tavily search and extract receive snippet rendering and page budgets through the declared provider record, not literal tool names                                                                                                              | Tavily search fixture renders top results with snippets; Tavily extract fixture trims per page                                                               | WebSearchRendering and budget tests keyed on declared names                                                         |
-| Grounding continuity (WEB-08)                                          | Trimming or spilling never weakens place grounding. The full fetched source stays in the grounding store for its 30-minute life, independent of spill retention                                                                                | Place whose mentioning paragraph the trimmer drops still grounds from the recorded page; field absent from full source still dropped                         | Existing LargeToolResponseBudgets grounding test extended to the spill case                                         |
-| Honest accounting (WEB-08)                                             | Counts and sizes told to the model and the owner line match items actually dropped, omitted, or spilled                                                                                                                                        | Fixtures with known page counts and sizes at every ladder rung                                                                                               | Processor and UI projection tests                                                                                   |
-| Credential boundary (WEB-09)                                           | Credentials Aman holds never enter a result, spill copy, log, or audit row. Exclusion wins over exactness, is recorded, and the digest binds the copy as preserved                                                                             | Synthetic held secret planted in provider page text is absent from model view, spill copy, preview, and accounting except a recorded omission                | New screen test at the preservation seam (see Risks)                                                                |
-| Lifecycle: replay, resume, deletion, export, rollback (WEB-06, WEB-07) | Replay creates no second copy. Authorization survives restart via durable records. Deletion with the chat removes copies verifiably. Export includes retained copies. Rollback never silently exposes or destroys and shows stored notice text | Memoized replay fixture, restart rebuild from durable events, chat-deletion exercise, export manifest check, stored rollback line present on the tool result | Core and server tests per wave                                                                                      |
-| Failure states (WEB-01, WEB-06)                                        | Host preservation failure yields a bounded structural summary and an honest not-saved statement to model and owner. A cancelled fetch ends the turn with no network-blame error                                                                | Failing writeArtifact fixture. AbortSignal fixture on the Tavily client                                                                                      | Processor and TavilySource tests                                                                                    |
-| Owner surface (WEB-06, WEB-08)                                         | The owner sees the spill notice with size and open/delete actions, delete asks first, and one updating accounting line with accessible names and a polite live region                                                                          | UI tests for notice states (saved, nothing-saved, deleted, rollback), confirmation, and live-region line                                                     | trueforge-ui tests plus journey coverage at verify                                                                  |
+| Boundary / guarantee                                                                                                    | Property                                                                                                                                                                                                                                                                            | Check                                                                                                                                         | Evidence                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Structured result integrity (WEB-04)                                                                                    | A host annotation appended after a JSON result never prevents trimming, reduction, or summarisation of that result                                                                                                                                                                  | Oversized Tavily extract whose page contains an https image delivers trimmed inline, with the pictures note still present after the JSON      | New fixture through the real processor chain (rendering, budgets, large-response) in LargeToolResponseBudgets tests |
+| Inline cap arithmetic (WEB-03)                                                                                          | A result trimmed to 10,000 tokens never spills, summarises, or is replaced for its trimmed size, individually or by batch total, under the aggregate ceiling                                                                                                                        | Two capped results in one step survive intact; a third beyond the ceiling is accounted whole and preserved, never severed                     | Processor unit tests with fixture sizes at cap, ceiling, and ceiling-plus-one                                       |
+| Aggregate and listing bounds (WEB-03)                                                                                   | Inline delivery plus listing tokens never exceed the ceiling. Selection is deterministic. The listing is bounded and itself reachable                                                                                                                                               | Excess-count fixture larger than the listing allowance shows header-only inline and the complete listing through read-back by its identity    | Unit tests for header-only, partial-line, and full-listing cases                                                    |
+| Canonical spill copy (former spill-preservation requirement, deleted by DEC-35)                                         | The preserved copy is the untouched provider result (rawContent), minus only recorded credential exclusions, digest-bound and identical on every sandbox provider                                                                                                                   | Byte-compare preserved copy against fixture rawContent; tamper the sandbox working copy and verify digest refusal                             | Core tests plus a slots sandbox test with a swapped working file                                                    |
+| Spill identity and read-back authority (WEB-06, INV-15)                                                                 | Silent read-back serves only the current chat's spill, verified by tenant, chat, and digest before each part. Mismatch, absence, deletion, copied files, and other chats' spills are never silent                                                                                   | Negative tests: other-chat identity, copied file, altered bytes, deleted spill, unknown identity all fall back to normal permission rules     | Classifier tests and read-back tool tests with synthetic identities                                                 |
+| Read-back integrity (WEB-06)                                                                                            | A served part reaches the model whole as capped, with untrusted marking, position, and more-remains state. No later pass shortens it                                                                                                                                                | Part at exactly cap tokens arrives untruncated; hostile page instructions inside a part confer no authority                                   | Tool tests plus classifier pass-through tests                                                                       |
+| Exact-URL enforcement (WEB-02, INV-09)                                                                                  | A silent page read names only URLs a same-turn search returned exactly, verified before fetch                                                                                                                                                                                       | Composed and modified URLs ask. Search-returned URLs and person-given URLs stay silent. Guard, loop, and private-detail behaviour unchanged   | Classifier tests beside the existing search-provider suite                                                          |
+| Provider naming independence (WEB-03)                                                                                   | Tavily search and extract receive snippet rendering and page budgets through the declared provider record, not literal tool names                                                                                                                                                   | Tavily search fixture renders top results with snippets; Tavily extract fixture trims per page                                                | WebSearchRendering and budget tests keyed on declared names                                                         |
+| Grounding continuity (WEB-07)                                                                                           | Trimming or spilling never weakens place grounding. The full fetched source stays in the grounding store for its 30-minute life, independent of spill retention                                                                                                                     | Place whose mentioning paragraph the trimmer drops still grounds from the recorded page; field absent from full source still dropped          | Existing LargeToolResponseBudgets grounding test extended to the spill case                                         |
+| Honest accounting (WEB-07)                                                                                              | Counts and sizes told to the model and the owner line match items actually dropped, omitted, or spilled                                                                                                                                                                             | Fixtures with known page counts and sizes at every ladder rung                                                                                | Processor and UI projection tests                                                                                   |
+| Credential boundary (WEB-08)                                                                                            | Credentials Aman holds never enter a result, spill copy, log, or audit row. Exclusion wins over exactness, is recorded, and the digest binds the copy as preserved                                                                                                                  | Synthetic held secret planted in provider page text is absent from model view, spill copy, preview, and accounting except a recorded omission | New screen test at the preservation seam (see Risks)                                                                |
+| Lifecycle: replay, resume, deletion, export, rollback (WEB-06; former spill-preservation requirement deleted by DEC-35) | No canonical-copy, retention, export, or rollback guarantee ships. The spill registry is in-memory and is lost on server restart within the same chat, accepted as a recorded residual by DEC-35; authorization does not survive restart via durable records in the shipped subset. | Restart-loss behavior is the accepted residual; replay, deletion, and export checks for the deleted requirement do not ship                   | Named deferred and accepted residuals in the Phase 2 reconciliation above                                           |
+| Failure states (WEB-01; former spill-preservation requirement deleted by DEC-35)                                        | Host preservation failure yields a bounded structural summary and an honest not-saved statement to model and owner. A cancelled fetch ends the turn with no network-blame error                                                                                                     | Failing writeArtifact fixture. AbortSignal fixture on the Tavily client                                                                       | Processor and TavilySource tests                                                                                    |
+| Owner surface (WEB-07; former spill notice under the deleted spill-preservation requirement, superseded by DEC-35)      | The owner sees the spill notice with size and open/delete actions, delete asks first, and one updating accounting line with accessible names and a polite live region                                                                                                               | UI tests for notice states (saved, nothing-saved, deleted, rollback), confirmation, and live-region line                                      | trueforge-ui tests plus journey coverage at verify                                                                  |
 
 ### Gap-closure boundary rows for the shipped mechanism (plan 02-04)
 
-| Boundary / guarantee | Property | Check | Evidence |
-| --- | --- | --- | --- |
-| Silent-read scope (G-02-1) | Only host-registered spill files are read back silently; every other dump-dir file is refused with no content | Unregistered fixture refused; registered spill served bounded | `Sandbox.readToolResult` tests (refused-unregistered, allowed-registered) |
-| Confinement integrity (G-02-1) | Canonical path is re-matched against the registry immediately before opening via the canonical path, and bytes are sha256-verified before any slice is served | Symlink-to-outside refused; alias to the registered target serves target bytes; content-swapped file refused on hash mismatch | `Sandbox.readToolResult` tests (symlink, hard-link alias, hash mismatch) |
-| Size accounting (G-02-3) | One read-back never exceeds 20,000 characters as serialized JSON, and stamped results bypass ingestion and both large-response passes | Dense-escaping fixture serialized length; two maximum read-backs delivered whole; truncated-transform negative stays eligible | `Sandbox.readToolResult` and `LargeToolResponseBudgets` tests |
-| Audit visibility (G-02-1) | Every successful silent read writes one audit row naming basename and sha256, with no content or full path | Exactly one row through `recordClassificationAudit`; handler log carries basename plus sha256 only | `classifier` audit test and `Sandbox.readToolResult` log test |
-| Working-copy lifecycle per provider (H-05) | DEFERRED. No shipped guarantee covers retention, deletion, export, or rollback of the sandbox working copy | None shipped | Named deferred risk in the gap-closure corrections above |
-| Concurrency of dump writes (H-07) | DEFERRED. No shipped guarantee covers concurrent dump writes or filename collisions beyond the existing timestamped names | None shipped | Named deferred risk in the gap-closure corrections above |
-| Public contracts (G-02-3) | `outputPassThrough` is internal only; `ToolOutputTransformSchema` and persisted transforms are unchanged, so older readers are unaffected | Schema untouched in the diff; marker never persisted | Task 2 diff audit in the plan 02-04 summary |
+| Boundary / guarantee                       | Property                                                                                                                                                           | Check                                                                                                                         | Evidence                                                                  |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Silent-read scope (G-02-1)                 | Only host-registered spill files are read back silently; every other dump-dir file is refused with no content                                                      | Unregistered fixture refused; registered spill served bounded                                                                 | `Sandbox.readToolResult` tests (refused-unregistered, allowed-registered) |
+| Confinement integrity (G-02-1)             | Canonical path is re-matched against the registry immediately before opening via the canonical path, and bytes are sha256-verified before any slice is served      | Symlink-to-outside refused; alias to the registered target serves target bytes; content-swapped file refused on hash mismatch | `Sandbox.readToolResult` tests (symlink, hard-link alias, hash mismatch)  |
+| Size accounting (G-02-3)                   | One read-back never exceeds 20,000 characters as serialized JSON, and stamped results bypass ingestion and both large-response passes                              | Dense-escaping fixture serialized length; two maximum read-backs delivered whole; truncated-transform negative stays eligible | `Sandbox.readToolResult` and `LargeToolResponseBudgets` tests             |
+| Audit visibility (G-02-1)                  | A classification-time audit row names the requested basename with no content or full path; when a read is served the handler log line carries basename plus sha256 | Exactly one row through `recordClassificationAudit` at classification time; handler log carries basename plus sha256 only     | `classifier` audit test and `Sandbox.readToolResult` log test             |
+| Working-copy lifecycle per provider (H-05) | DEFERRED. No shipped guarantee covers retention, deletion, export, or rollback of the sandbox working copy                                                         | None shipped                                                                                                                  | Named deferred risk in the gap-closure corrections above                  |
+| Concurrency of dump writes (H-07)          | DEFERRED. No shipped guarantee covers concurrent dump writes or filename collisions beyond the existing timestamped names                                          | None shipped                                                                                                                  | Named deferred risk in the gap-closure corrections above                  |
+| Public contracts (G-02-3)                  | `outputPassThrough` is internal only; `ToolOutputTransformSchema` and persisted transforms are unchanged, so older readers are unaffected                          | Schema untouched in the diff; marker never persisted                                                                          | Task 2 diff audit in the plan 02-04 summary                               |
 
 ## Design choices
 
@@ -194,6 +203,12 @@ starts a fresh ceiling.
 
 ### 3. Canonical copy is the durable event, sandbox file is a working copy
 
+Superseded by DEC-35: the former spill-preservation requirement that owned
+this choice (canonical copy, retention, export, and rollback claims) is
+deleted. This choice is retained only as the record of the ratified design
+that did not ship, superseded by the new WEB-06 registry-scoped read-back
+scope. It is not acceptance criteria.
+
 The spill uploads `rawContent` instead of the post-budget `message.content`
 when a result was transformed. That alone does not make the sandbox file
 canonical, because providers differ in retention and the sandbox is
@@ -220,8 +235,8 @@ turn tenant and creator. Excluded values reuse the existing
 one owner defines what counts as a held secret. The processor removes
 exact secret values from the preserved copy, records the omission count
 in the accounting, then digests the copy as preserved. If the provider
-throws or is unavailable, preservation fails honestly to the WEB-06
-not-saved path instead of storing an unexcluded copy. An empty secret list
+throws or is unavailable, preservation fails honestly to the deleted spill-preservation requirement's
+not-saved path (superseded by DEC-35) instead of storing an unexcluded copy. An empty secret list
 is a correct no-op, because it means this server holds no secrets to
 exclude. Acceptance evidence is the synthetic-secret fixture in wave 3.
 
@@ -323,6 +338,12 @@ starts, and waves 3 to 5 are individually revertible behind the existing
 spill behaviour for non-web tools.
 
 ## Migration and rollback
+
+Superseded in part by DEC-35: spill record events, durable canonical copies,
+export inclusion, and rollback notice claims tied to the deleted
+spill-preservation requirement do not ship and are superseded by the new
+WEB-06 scope. The paragraph below is retained as the record of that design.
+The shipped registry is in-memory; see the Phase 2 reconciliation.
 
 No stored data migration. Spill records are new event types in existing
 event storage. Older binaries ignore unknown spill record events and show

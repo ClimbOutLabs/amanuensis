@@ -44,8 +44,9 @@ Shipped in Phase 2 (plans 02-01 and 02-02):
       and schema tag from the dump path. Name the tool in the sub-agent
       sentence. (D-07)
 - [x] Defer explicitly, by name: WEB-03 threshold raises, WEB-01, WEB-02,
-      the WEB-05 remainder, WEB-06, WEB-08, and WEB-09. Record WEB-04 and
-      WEB-07 as mechanism deviations under D-02, D-04, D-06, and D-07.
+      the WEB-05 remainder, the former spill-preservation requirement
+      (deleted by DEC-35), WEB-07, and WEB-08. Record WEB-04 and
+      WEB-06 as mechanism deviations under D-02, D-04, D-06, and D-07.
       (D-09, GOV-11 as DEC-32 and DEC-33)
 
 Wave dispositions: Wave 1 is superseded by the shipped renderer and strip
@@ -89,54 +90,66 @@ carried by Phase 2 plans 02-01 to 02-03 and the phase evidence file.
       silent, Tavily search rendering fixture, Tavily extract budget fixture,
       cancelled search ends clean.
 
-## Wave 3 — Spill preservation (WEB-06, WEB-09)
+## Wave 3 — Spill preservation (former spill-preservation requirement, deleted by DEC-35; WEB-08)
+
+Superseded by DEC-35: the former spill-preservation requirement (canonical
+copy, structured preview, owner notice and delete, retention, export, and
+rollback) is deleted and superseded by the new WEB-06 read-back scope.
+The tasks below are retained only as the record of that design and are not
+executable Phase 2 work.
 
 - [ ] Upload `rawContent` for transformed results. Working copy stays
-      disposable. Requirement: WEB-06.
+      disposable. Requirement: deleted spill-preservation requirement (superseded by DEC-35).
 - [ ] Structured preview builder (search and page shapes, 2,000-character
       budget, item-boundary cuts, not-shown amount). Replace raw preview for
-      MCP category. Requirement: WEB-06.
+      MCP category. Requirement: deleted spill-preservation requirement (superseded by DEC-35).
 - [ ] Preservation-failure fallback: bounded structural summary plus
-      honest not-saved statement. Requirement: WEB-06.
+      honest not-saved statement. Requirement: deleted spill-preservation requirement (superseded by DEC-35).
 - [ ] Credential exclusion through the held-secrets provider threaded from
       turn-resource assembly into `largeToolResponse`, reusing
       `normalizeSecrets`, with recorded omission and digest over the copy
       as preserved. Provider failure takes the not-saved path.
-      Requirement: WEB-09.
+      Requirement: WEB-08.
 - [ ] Spill record events (identity, thread, tool-call id, digest, size,
       listing identity) through the processor event channel, idempotent on
-      replay. Requirement: WEB-06, WEB-07.
+      replay. Requirement: deleted spill-preservation requirement (superseded by DEC-35).
 - [ ] Tests: byte fidelity except recorded exclusion, tampered working
       copy refused at digest, failed-write fixture, replay single-copy.
 
-## Wave 4 — Read-back (WEB-07)
+## Wave 4 — Read-back (WEB-06)
 
 - [ ] Host read tool: parts by position and search within, untrusted
       marking, position and more-remains state, per-turn aggregate budget,
-      audit row per served read. Requirement: WEB-07.
+      audit row per served read. Requirement: WEB-06.
 - [ ] Registry rebuild from durable events for the current chat, verified
       before each part. Mismatch, absence, and deletion serve nothing
-      silently. Requirement: WEB-07, INV-15.
+      silently. Requirement: WEB-06, INV-15.
 - [ ] Classifier branch: tier 1 only for a resolved current-chat spill,
       ordinary rules otherwise. Results marked pass-through so budgets and
-      large-response passes skip them. Requirement: WEB-07.
+      large-response passes skip them. Requirement: WEB-06.
 - [ ] Tests: part-at-cap integrity, search-within positions, cross-chat,
       copied-file, altered-bytes, deleted-spill, and unknown-identity
       negatives, restart rebuild, scheduled-run audit row.
 
-## Wave 5 — Owner surface and lifecycle (WEB-06, WEB-08)
+## Wave 5 — Owner surface and lifecycle (WEB-07; former spill notice under the deleted spill-preservation requirement)
+
+Superseded in part by DEC-35: the spill notice, canonical-record routes,
+export, and rollback tasks below tied to the deleted spill-preservation
+requirement are superseded by the new WEB-06 scope and are not executable
+Phase 2 work. The WEB-07 accounting-line tasks remain deferred by name.
 
 - [ ] Stamped tool-info fields for spill state and accounting, following
       the searched-chip channel. Schema and SDK regeneration on the buildbox
-      only. Requirement: WEB-08.
+      only. Requirement: WEB-07.
 - [ ] Tool-card spill notice (size, open and delete, confirmation, deleted
       state, rolled-back stored line) and the updating owner accounting line
-      with accessible names and a polite live region. Requirement: WEB-06,
-      WEB-08.
+      with accessible names and a polite live region. Requirement: WEB-07
+      (former spill notice superseded by DEC-35).
 - [ ] Creator-only open/download and delete routes over the canonical
-      record. Requirement: WEB-06.
+      record. Requirement: deleted spill-preservation requirement (superseded by DEC-35).
 - [ ] Export inclusion, chat-deletion coverage, and held-action-after-
-      deletion copy. Requirement: WEB-06, WEB-07.
+      deletion copy. Requirement: deleted spill-preservation requirement
+      (superseded by DEC-35) and WEB-06.
 - [ ] Tests: UI units for each notice state, route authorization tests,
       deletion and export checks, journey coverage for the incident shape.
 
@@ -170,7 +183,7 @@ closes. No stale wave task above is executable instruction for this work.
 - [ ] G-02-5 (plan 02-04 task 4): commit the panel and cited review records,
       mark unexercised SHALLs DEFERRED, and correct design claims to the
       shipped subset.
-- [x] G-02-2 (plan 02-04 task 5): draft the WEB-07 amendment and DEC record
+- [x] G-02-2 (plan 02-04 task 5): draft the WEB-06 amendment and DEC record
       as PROPOSED text for owner ratification.
 - [x] Owner ratification checkpoint (plan 02-04 task 6, blocking): owner
       ratified the amendment on 2026-12-14 (option ratify-amendment,
