@@ -19,7 +19,9 @@ within stated bounds.
 
 ## Phase 2 disposition (2026-12-14)
 
-The requirement texts below are unchanged. This table records how Phase 2
+The requirement texts below are unchanged except WEB-07, whose text is
+amended in draft by plan 02-04 task 5 as PROPOSED text pending owner
+ratification (DEC-34). This table records how Phase 2
 (owner decisions in the Phase 2 context, recorded as DEC-32 and DEC-33)
 dispositioned each item. A deferred item is not Phase 2 acceptance
 criteria and must not be executed as Phase 2 work.
@@ -32,7 +34,7 @@ criteria and must not be executed as Phase 2 work.
 | WEB-04 | Satisfied in outcome by a superseded mechanism. Shipped via markdown rendering with the never-append-after-JSON guard (D-02) and the strip helper (D-04), not the design choice 1 tolerant parse.                                                                                             |
 | WEB-05 | Partial. Existing budgets and the generic bounded fallback carry the ladder, and rendered extracts are budgeted per page in gap closure. The whole-item reduction remainder beyond existing budgets is DEFERRED because no whole-item reduction machinery ships, and no scenario claims it.                                                                                                                                                               |
 | WEB-06 | DEFERRED except guidance. Canonical spill copy, digest, structured preview, owner surface, and retention machinery do not ship. The dump message keeps its current preview and now names the read-back tool. DEFERRED by name, because the owning machinery does not exist: the owner notice, open and delete with confirmation, export inclusion, chat deletion coverage, rollback behaviour, life-of-chat retention, and replay single-copy idempotence. No scenario claims any of them. |
-| WEB-07 | Superseded mechanism (D-06, D-07). Shipped as path-confined `read_tool_result` with Tier 1 classification reason `tool_result_read_back` and a 20,000-character cap. Identity-bound reads, audit rows, and pass-through exemption do not ship. Weaker guarantee named for panel confirmation. |
+| WEB-07 | Amended in draft (D-06, D-07; plan 02-04 tasks 1, 2, and 5). The requirement text below now states the shipped guarantee: registry-scoped, canonical-path-confined, hash-verified, audited, serialized-size capped read-back with a dedicated pass-through marker and no tenant, chat, or digest identity binding. The amendment is PROPOSED pending owner ratification (DEC-34). No panel verdict amends it. |
 | WEB-08 | DEFERRED. No owner accounting line or owner UI shipped. DEFERRED by name, because the owning machinery does not exist: the owner accounting line as a projection over a spill record, accessible names for its controls, and the polite live region. Grounding continuity under the existing grounding SPEC is unchanged and is not claimed as WEB-08 work. |
 | WEB-09 | Deferred. No credential-exclusion seam shipped. Phase 2 notes only that read-back serves bytes already inside the sandbox dump file.                                                                                                                                                          |
 
@@ -249,29 +251,34 @@ or pointer.
 
 ### Requirement: WEB-07 — Reading spilled material back
 
-The assistant SHALL be able to read spilled web material from this chat
-back in bounded parts by position, and to search within it, without a
-permission card and without executing code. Read-back SHALL use a
-server-issued spill identity bound to the tenant, the chat, and a digest
-of the preserved result. Aman SHALL verify that binding before serving
-each part. On mismatch, absence, or deletion, Aman SHALL serve nothing
-silently and the normal permission rules apply. Each part SHALL be capped
-at the 10,000-token inline cap, SHALL state its position and whether more
-remains, and SHALL be served whole as capped: read-back parts are exempt
-from ingestion budgets, the large-response truncation and spill passes,
-and edge trimming, so no later pass shortens a part the model requested.
-Read-back within one turn has its own aggregate budget, valued at the
-WEB-03 ceiling, independent of how much inline delivery the turn already
-used. When the next part cannot fit within that read-back budget, the
-part SHALL NOT be served truncated: the assistant is told how much
-remains, and parts already served keep their audit rows. Every silent read SHALL be
-recorded in the audit feed and shown to the owner as read-back of a saved
-search result. The owner SHALL be able to revoke this silent read by
-deleting the spill copy or the chat. This applies in interactive and
-scheduled runs, always with its audit record. Read-back output SHALL carry
-the same untrusted-data marking as the original result. Reading any other
-file, workspace content, or another chat's spill SHALL follow the normal
-permission rules and SHALL never be silent under this requirement.
+The assistant SHALL be able to read back, in bounded parts by head, tail,
+or search term and without a permission card and without executing code,
+only files the host itself registered when `LargeToolResponse` spilled an
+oversized tool result. Every other file in the dump directory, including
+exec raw output, write payloads, OCR temporary files, document reports,
+and any file placed there by other means, follows the normal permission
+rules and is never silent under this requirement. Classification grants
+Tier 1 by tool name. Authorisation is enforced host-side in the Sandbox
+handler on every call: the handler validates the requested path, resolves
+it to a canonical path through the sandbox, requires an exact registry
+match on that canonical path under the canonical dump directory,
+re-canonicalizes and re-checks the match immediately before opening,
+opens only via the canonical path, and verifies the downloaded bytes
+against the sha256 recorded at spill time before serving any slice. On
+any mismatch, unregistered path, symlink or alias escape, or hash
+mismatch, the handler refuses with a plain-language error and serves no
+content. Every successful silent read SHALL write one audit row naming
+the file basename and its sha256, with no file content in the row. Each
+returned part SHALL be capped at 20,000 characters measured on the
+serialized result, escaping and metadata included, and SHALL carry the
+same untrusted-data framing as the original result. Read-back results
+are stamped host-side with the dedicated pass-through marker and are
+exempt from ingestion budgets and from the large-response truncation,
+summarisation, and spill passes, so no later pass shortens a part the
+model requested. There is NO binding of a spill to tenant, chat, or
+digest identity beyond same-session sandbox confinement, and no per-read
+owner approval card occurs for a registered spill. This applies in
+interactive and scheduled runs, always with its audit record.
 
 #### Scenario: Read-back after spill
 
@@ -282,15 +289,17 @@ permission rules and SHALL never be silent under this requirement.
 
 #### Scenario: Search within a spill
 
-- **WHEN** the assistant searches its own spilled result for a term,
-  **THEN** matches arrive without a card, each marked with its position in
-  the preserved copy
+- **WHEN** the assistant searches a host-registered spill for a term,
+  **THEN** matches arrive without a card in a serialized result capped at
+  20,000 characters, and one audit row records the silent read
 
 #### Scenario: Out of scope read
 
-- **WHEN** the assistant tries to read a file, a copied spill, or another
-  chat's spill through the same path, **THEN** the normal permission rules
-  apply and no silent read occurs
+- **WHEN** the assistant tries to read a file that the host never
+  registered as a spill, including exec raw output, a write payload, a
+  document report, a copied spill, or a file reached through a symlink or
+  alias escape, **THEN** the handler refuses with no content served and
+  the normal permission rules apply to any other attempt
 
 #### Scenario: Held action after deletion
 
