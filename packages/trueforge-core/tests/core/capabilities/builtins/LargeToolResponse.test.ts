@@ -13,7 +13,11 @@ import type { ToolCallResult } from '../../../../src/core/mcp/executeToolCalls';
 import type { IToolSet } from '../../../../src/core/mcp/IMCPServer';
 import { getEmptyCurrentContextUsage } from '../../../../src/core/runtime/contextUsage';
 import { DEFERRED_TOOLS_SERVER_ID, GET_TOOL_INFO_NAME } from '../../../../src/core/runtime/DeferredTool';
-import type { Sandbox } from '../../../../src/core/sandbox/Sandbox';
+import {
+  SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
+  SANDBOX_SCHEMA_INFER_TAG,
+  type Sandbox,
+} from '../../../../src/core/sandbox/Sandbox';
 import type { ToolOutputScreenDecision } from '../../../../src/schemas/toolOutputScreen';
 import { makeMockIMCPServer, makeSilentLogger, makeStubPublicSandbox } from '../../harnessMocks';
 
@@ -524,9 +528,46 @@ describe('LargeToolResponseProcessor', () => {
       expect(result.message.content).toContain(
         'Content too large (16,000 characters; this result is over the 4,000-character limit for a single tool result). Result saved to: /tmp/tool-results/list_items_0.txt.',
       );
-      expect(result.message.content).toContain('to understand the schema');
-      expect(result.message.content).not.toContain('undertand');
+      expect(result.message.content).toContain(`Use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} to read parts of the saved file.`);
+      expect(result.message.content).toContain('head_lines');
+      expect(result.message.content).toContain('tail_lines');
+      expect(result.message.content).toContain('grep');
       expect(result.message.content).toContain('Plan reads against it');
+      expect(result.message.content).not.toContain('with a script');
+      expect(result.message.content).not.toContain('extract data');
+      expect(result.message.content).not.toContain(SANDBOX_SCHEMA_INFER_TAG);
+    });
+
+    it('names the read-back tool in the sub-agent sentence when sub-agents are present', async () => {
+      const sandbox = makeStubPublicSandbox();
+      jest.spyOn(sandbox, 'writeArtifact').mockResolvedValue({ filePath: '/tmp/tool-results/list_items_0.txt' });
+      const content = '\x00\x01\x02\x03'.repeat(4000);
+      const result = makeMcpResult({
+        content,
+        originalToolName: 'list_items',
+        toolSet: makeMockIMCPServer({ name: 'list-server', preload: false }),
+      });
+      const processor = new LargeToolResponseProcessor({
+        dynamicSubAgentsPresent: true,
+        individualTokenThreshold: 1000,
+        totalTokenThreshold: 2000,
+        previewNumberOfCharacters: 100,
+        logger: makeSilentLogger(),
+      });
+
+      await processor.process([result], {
+        threadId: 'thread-1',
+        sandbox,
+        currentContextUsage: getEmptyCurrentContextUsage(),
+        context: [],
+      });
+
+      expect(result.message.content).toContain(`/tmp/tool-results/list_items_0.txt`);
+      expect(result.message.content).toContain('pass the file path to a sub-agent');
+      expect(result.message.content).toContain(
+        `so it can use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} on the same saved file`,
+      );
+      expect(result.message.content).not.toContain('with a script');
     });
   });
 

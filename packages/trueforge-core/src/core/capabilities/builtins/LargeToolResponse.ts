@@ -5,7 +5,7 @@ import type { ToolCallResult } from '../../mcp/executeToolCalls';
 import { stripPagePicturesNote } from '../../permissions/webSearch';
 import type { ContextMessage } from '../../runtime/AgentThread.types';
 import type { Sandbox, SandboxInfo } from '../../sandbox/Sandbox';
-import { createSandboxLargeToolResponseGuidance, SANDBOX_SCHEMA_INFER_TAG } from '../../sandbox/Sandbox';
+import { createSandboxLargeToolResponseGuidance, SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../../sandbox/Sandbox';
 import { TAVILY_EXTRACT_TOOL_NAME } from '../../search/TavilyClient';
 import type { AgentTracing } from '../../tracing/AgentTracing';
 import { extractErrorLogFields } from '../../util/errorLogFields';
@@ -516,14 +516,13 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
   }): string {
     const { filePath, preview, originalContent, size, reason } = params;
     const steps: string[] = [
-      dedent`Use sandbox to read parts of the file or extract data.
-      Use ${SANDBOX_SCHEMA_INFER_TAG} to understand the schema.
-      The file's total size is given above. Plan reads against it, for example extract fields with a script or read sized ranges, instead of probing with small incremental reads.`,
+      dedent`Use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} to read parts of the saved file. Pass the path above as path, plus one of head_lines, tail_lines, or grep, to read sized ranges of the file itself.
+      The file's total size is given above. Plan reads against it instead of probing with small incremental reads.`,
     ];
 
     if (this.dynamicSubAgentsPresent) {
       steps.push(
-        `${createDynamicSubAgentLargeToolResponseGuidance()} The Agent must pass file path to sub-agent also.`,
+        `${createDynamicSubAgentLargeToolResponseGuidance()} The Agent must pass the file path to a sub-agent also so it can use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} on the same saved file.`,
       );
     }
 
