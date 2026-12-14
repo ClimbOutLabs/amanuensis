@@ -20,6 +20,7 @@ import {
   pagePicturesNote,
   recordToolResultProvenance,
   stripPagePicturesNote,
+  stripTrailingPicturesNoteForAccounting,
 } from '../../../src/core/permissions/webSearch';
 
 const COMMONS_PAGE = 'https://commons.wikimedia.org/wiki/File:Red_Fox.jpg';
@@ -116,6 +117,29 @@ describe('stripPagePicturesNote', () => {
   it('returns content unchanged when a suffix line is not note-shaped', () => {
     const annotated = `${JSON_PAYLOAD}\n\n${NOTE}\nnot a picture line`;
     expect(stripPagePicturesNote(annotated)).toBe(annotated);
+  });
+});
+
+describe('stripTrailingPicturesNoteForAccounting', () => {
+  const NOTE = `${PAGE_PICTURES_LABEL}:\n- https://cdn.dogs.example/two.jpg (Pug)`;
+
+  it('strips a trailing note block from rendered markdown', () => {
+    expect(stripTrailingPicturesNoteForAccounting(`# Dogs\n\nPage words.\n\n${NOTE}`)).toBe('# Dogs\n\nPage words.');
+  });
+
+  it('returns content unchanged when the heading is mentioned mid-text', () => {
+    const markdown = `# Dogs\n\n${NOTE}\n\nMore page words after the heading.`;
+    expect(stripTrailingPicturesNoteForAccounting(markdown)).toBe(markdown);
+  });
+
+  it('returns content unchanged when the trailing block ends with a non-note line', () => {
+    const annotated = `Page words.\n\n${NOTE}\nnot a picture line`;
+    expect(stripTrailingPicturesNoteForAccounting(annotated)).toBe(annotated);
+  });
+
+  it('returns content unchanged when a trailing dash line is not an https picture', () => {
+    const annotated = `Page words.\n\n${PAGE_PICTURES_LABEL}:\n- see the gallery page`;
+    expect(stripTrailingPicturesNoteForAccounting(annotated)).toBe(annotated);
   });
 });
 

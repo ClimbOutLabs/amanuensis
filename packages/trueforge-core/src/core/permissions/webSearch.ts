@@ -281,6 +281,50 @@ export function stripPagePicturesNote(content: string): string {
   return content;
 }
 
+function isPicturesNoteBlock(block: string): boolean {
+  const lines = block.split('\n');
+  if (lines[0] !== PAGE_PICTURES_HEADING || lines.length < 2) {
+    return false;
+  }
+  const pictureLines = lines.slice(1);
+  return (
+    pictureLines.length > 0 &&
+    pictureLines.every(line => /^-\shttps:\/\/\S+( \([^)]*\))?$/.test(line) || line === PAGE_PICTURES_HEADING)
+  );
+}
+
+/**
+ * The trailing host pictures block of `content`, or undefined when the final
+ * blank-line-separated block is not a note block in full. Rendered markdown
+ * has no JSON prefix, so unlike stripPagePicturesNote this needs none.
+ */
+export function trailingPicturesNoteBlock(content: string): string | undefined {
+  const blocks = content.split('\n\n');
+  const last = blocks[blocks.length - 1];
+  if (blocks.length < 2 || last === undefined || !isPicturesNoteBlock(last)) {
+    return undefined;
+  }
+  return last;
+}
+
+/**
+ * `content` with any trailing host pictures blocks removed, for budget,
+ * preview, and summary accounting only. Spill bytes and raw content keep the
+ * note. A mid-text heading mention, or a trailing block with any non-note
+ * line, is returned unchanged.
+ */
+export function stripTrailingPicturesNoteForAccounting(content: string): string {
+  let result = content;
+  for (;;) {
+    const blocks = result.split('\n\n');
+    const last = blocks[blocks.length - 1];
+    if (blocks.length < 2 || last === undefined || !isPicturesNoteBlock(last)) {
+      return result;
+    }
+    result = blocks.slice(0, -1).join('\n\n');
+  }
+}
+
 /** A tool's own name, without the server prefix a connector adds. */
 function baseToolName(toolName: string): string {
   const separator = toolName.lastIndexOf('__');
