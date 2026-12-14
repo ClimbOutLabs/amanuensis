@@ -19,6 +19,7 @@ import {
   pagePictures,
   pagePicturesNote,
   recordToolResultProvenance,
+  stripPagePicturesNote,
 } from '../../../src/core/permissions/webSearch';
 
 const COMMONS_PAGE = 'https://commons.wikimedia.org/wiki/File:Red_Fox.jpg';
@@ -81,6 +82,40 @@ describe('pagePicturesNote', () => {
     const lines = note?.split('\n').slice(1) ?? [];
     expect(lines).toHaveLength(8);
     expect(lines[0]).toBe(`- https://cdn.dogs.example/0.jpg (${'word '.repeat(60).trim().slice(0, 120)})`);
+  });
+});
+
+describe('stripPagePicturesNote', () => {
+  const JSON_PAYLOAD = JSON.stringify({ pages: [{ url: 'https://dogs.example/a', text: 'Dogs body.' }] });
+  const NOTE = `${PAGE_PICTURES_LABEL}:\n- https://cdn.dogs.example/two.jpg (Pug)`;
+
+  it('strips a trailing pictures block back to exactly the JSON prefix', () => {
+    expect(stripPagePicturesNote(`${JSON_PAYLOAD}\n\n${NOTE}`)).toBe(JSON_PAYLOAD);
+  });
+
+  it('returns valid JSON unchanged', () => {
+    expect(stripPagePicturesNote(JSON_PAYLOAD)).toBe(JSON_PAYLOAD);
+  });
+
+  it('returns markdown that merely mentions the heading unchanged', () => {
+    const markdown = `# Dogs\n\n${NOTE}\n\nMore page words after the heading.`;
+    expect(stripPagePicturesNote(markdown)).toBe(markdown);
+  });
+
+  it('returns content unchanged when the heading sits inside a JSON string value', () => {
+    const payload = JSON.stringify({
+      pages: [{ url: 'https://dogs.example/a', text: `Words\n\n${NOTE}\n\nmore words` }],
+    });
+    expect(stripPagePicturesNote(payload)).toBe(payload);
+  });
+
+  it('strips a double-suffixed note back to the JSON', () => {
+    expect(stripPagePicturesNote(`${JSON_PAYLOAD}\n\n${NOTE}\n\n${NOTE}`)).toBe(JSON_PAYLOAD);
+  });
+
+  it('returns content unchanged when a suffix line is not note-shaped', () => {
+    const annotated = `${JSON_PAYLOAD}\n\n${NOTE}\nnot a picture line`;
+    expect(stripPagePicturesNote(annotated)).toBe(annotated);
   });
 });
 

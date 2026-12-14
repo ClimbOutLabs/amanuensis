@@ -238,6 +238,49 @@ export function pagePicturesNote(input: { page_reader: boolean; text: string }):
   return [PAGE_PICTURES_HEADING, ...lines].join('\n');
 }
 
+/**
+ * `content` with a trailing host pictures block removed, or `content`
+ * unchanged. Valid JSON is returned as-is. Otherwise the strip is accepted
+ * only when some blank-line-plus-heading occurrence leaves a prefix that
+ * JSON-parses and a suffix made only of note lines (allowing repeated note
+ * blocks), so a page that merely mentions the heading, in markdown or
+ * inside a JSON string value, is never truncated.
+ */
+export function stripPagePicturesNote(content: string): string {
+  try {
+    JSON.parse(content);
+    return content;
+  } catch {
+    // A host suffix may follow, so candidate occurrences are checked below.
+  }
+  const marker = `\n\n${PAGE_PICTURES_HEADING}\n`;
+  const occurrences: number[] = [];
+  for (let at = content.indexOf(marker); at >= 0; at = content.indexOf(marker, at + marker.length)) {
+    occurrences.push(at);
+  }
+  for (let index = occurrences.length - 1; index >= 0; index -= 1) {
+    const at = occurrences[index] ?? -1;
+    if (at < 0) {
+      continue;
+    }
+    const suffixLines = content.slice(at + marker.length).split('\n');
+    const noteShaped = suffixLines.every(
+      line => line === '' || line === PAGE_PICTURES_HEADING || /^-\shttps:\/\/\S+/.test(line),
+    );
+    if (!noteShaped || !suffixLines.some(line => line.startsWith('- '))) {
+      continue;
+    }
+    const prefix = content.slice(0, at);
+    try {
+      JSON.parse(prefix);
+    } catch {
+      continue;
+    }
+    return prefix;
+  }
+  return content;
+}
+
 /** A tool's own name, without the server prefix a connector adds. */
 function baseToolName(toolName: string): string {
   const separator = toolName.lastIndexOf('__');

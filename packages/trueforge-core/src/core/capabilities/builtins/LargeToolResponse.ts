@@ -2,6 +2,7 @@ import dedent from 'dedent';
 import type { Logger } from 'winston';
 import { CHARS_PER_TOKEN, describeContentSize, estimateTokensForString } from '../../llm/usage';
 import type { ToolCallResult } from '../../mcp/executeToolCalls';
+import { stripPagePicturesNote } from '../../permissions/webSearch';
 import type { ContextMessage } from '../../runtime/AgentThread.types';
 import type { Sandbox, SandboxInfo } from '../../sandbox/Sandbox';
 import { createSandboxLargeToolResponseGuidance, SANDBOX_SCHEMA_INFER_TAG } from '../../sandbox/Sandbox';
@@ -163,7 +164,7 @@ export function jsonStructuralSummary(content: string): string | undefined {
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    parsed = JSON.parse(stripPagePicturesNote(content));
   } catch {
     return undefined;
   }
@@ -310,7 +311,7 @@ export function budgetPageText(input: { text: string; request: ReadonlySet<strin
 export function budgetExtractPages(input: { content: string; request: ReadonlySet<string> }): string | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(input.content);
+    parsed = JSON.parse(stripPagePicturesNote(input.content));
   } catch {
     return undefined;
   }
@@ -536,6 +537,8 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     return `The Agent has not seen this tool result. Do not present anything as if it came from this result.\n\nContent too large (${size}; ${reason}). Result saved to: ${filePath}.\n\n${guidance}${structureSection}\n\nIf the Agent cannot read the saved file, it must tell the user the result was too large to use and answer only from what it actually has, saying so.\n\nPreview (first and last ${String(this.previewNumberOfCharacters)} chars):\n${preview}`;
   }
 
+  // The pictures note is deliberately not stripped here: originalContent feeds
+  // spill bytes and preview provenance, which must keep their original meaning.
   private buildResultsWithInfo(results: ToolCallResult[], sandbox: Sandbox | undefined): ToolResultWithInfo[] {
     return results.map(toolCallResult => ({
       toolCallResult,
@@ -596,8 +599,9 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     // ~1MB allocation costing single-digit milliseconds once per oversized
     // result; threading the byte count through both exported summarizers
     // would not buy enough to justify the API churn.
+    const content = stripPagePicturesNote(entry.originalContent);
     const generic = summarizeOversizedResult({
-      content: entry.originalContent,
+      content,
       collectionField: undefined,
       totalCount: undefined,
       totalDisplay: undefined,
@@ -611,7 +615,7 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     // human-readable text, give a bounded excerpt rather than the panic path.
     // Binary/hostile blobs still return undefined -> panic.
     return summarizeGenericTextResult({
-      content: entry.originalContent,
+      content,
       toolName,
     });
   }
