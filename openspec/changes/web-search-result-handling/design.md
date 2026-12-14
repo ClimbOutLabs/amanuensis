@@ -105,8 +105,8 @@ scope and same-session sandbox confinement instead of tenant, chat, and
 digest identity binding) is the text carried into the WEB-07 amendment
 drafted in task 5 of plan 02-04. The operative guarantee is the amended
 WEB-07 text in `specs/web-search/spec.md` of this change. The amendment is
-recorded as DEC-34, PROPOSED pending owner ratification at the plan 02-04
-task 6 checkpoint, and it is operative only on that ratification. No panel
+recorded as DEC-34 and ratified by the owner on 2026-12-14 at the plan
+02-04 task 6 checkpoint (option ratify-amendment). No panel
 verdict, including the task 7 panel re-run, amends it.
 
 Thresholds unchanged (design choice 2 deferred).

@@ -70,8 +70,8 @@ other existing conditions preserved by reference in WEB-01.
 - Owner decisions, 2026-12-14 (gap closure G-02-2): the WEB-07 delta text
   is amended in draft to the shipped registry-scoped guarantee, and the
   DEC-31 read-back clause is corrected to match. Recorded as DEC-34 per
-  GOV-11, in the same commit as the draft. DEC-34 is PROPOSED pending owner
-  ratification at the plan 02-04 task 6 checkpoint. It supersedes the
+  GOV-11, in the same commit as the draft. DEC-34 was ratified by the owner
+  on 2026-12-14 at the plan 02-04 task 6 checkpoint (option ratify-amendment). It supersedes the
   DEC-33 framing that treated panel confirmation as sufficient. No panel
   verdict, including any panel re-run, amends the approved SPEC, and this
   proposal does not present panel confirmation as an amendment of WEB-07.
@@ -103,7 +103,7 @@ Phase 2 shipped a subset of this change. This section is the record of that
 subset and of everything deferred. It records how Phase 2
 satisfied or deferred each item under owner decisions D-01 to D-10 in the
 Phase 2 context record. The WEB-07 delta text in this change is amended in
-draft by DEC-34 (PROPOSED, pending owner ratification).
+draft by DEC-34, ratified by the owner on 2026-12-14.
 
 Shipped in Phase 2:
 
@@ -135,7 +135,7 @@ Recorded mechanism deviations:
   audited, serialized-size capped read of host-registered spills, with a
   dedicated pass-through marker and no tenant, chat, or digest identity
   binding. The operative text is the amended WEB-07 delta, drafted as
-  PROPOSED in DEC-34 pending owner ratification. Panel confirmation is not
+  ratified in DEC-34 by the owner on 2026-12-14. Panel confirmation is not
   an amendment of WEB-07 and is nowhere presented as one.
 
 Deferred beyond Phase 2, by name:

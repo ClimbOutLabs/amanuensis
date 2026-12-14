@@ -170,9 +170,10 @@ closes. No stale wave task above is executable instruction for this work.
 - [ ] G-02-5 (plan 02-04 task 4): commit the panel and cited review records,
       mark unexercised SHALLs DEFERRED, and correct design claims to the
       shipped subset.
-- [ ] G-02-2 (plan 02-04 task 5): draft the WEB-07 amendment and DEC record
+- [x] G-02-2 (plan 02-04 task 5): draft the WEB-07 amendment and DEC record
       as PROPOSED text for owner ratification.
-- [ ] Owner ratification checkpoint (plan 02-04 task 6, blocking): ratify
-      or reject the drafted WEB-07 amendment before any merge claim.
+- [x] Owner ratification checkpoint (plan 02-04 task 6, blocking): owner
+      ratified the amendment on 2026-12-14 (option ratify-amendment,
+      DEC-34) before any merge claim.
 - [ ] Close (plan 02-04 task 7): buildbox touched suites, changed-scope
       lint, repo-rules, GOV-14 panel re-run, and the evidence addendum.

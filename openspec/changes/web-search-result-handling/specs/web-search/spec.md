@@ -20,8 +20,8 @@ within stated bounds.
 ## Phase 2 disposition (2026-12-14)
 
 The requirement texts below are unchanged except WEB-07, whose text is
-amended in draft by plan 02-04 task 5 as PROPOSED text pending owner
-ratification (DEC-34). This table records how Phase 2
+amended by plan 02-04 task 5 and ratified by the owner on 2026-12-14
+at the plan 02-04 task 6 checkpoint (DEC-34, option ratify-amendment). This table records how Phase 2
 (owner decisions in the Phase 2 context, recorded as DEC-32 and DEC-33)
 dispositioned each item. A deferred item is not Phase 2 acceptance
 criteria and must not be executed as Phase 2 work.
@@ -34,7 +34,7 @@ criteria and must not be executed as Phase 2 work.
 | WEB-04 | Satisfied in outcome by a superseded mechanism. Shipped via markdown rendering with the never-append-after-JSON guard (D-02) and the strip helper (D-04), not the design choice 1 tolerant parse.                                                                                             |
 | WEB-05 | Partial. Existing budgets and the generic bounded fallback carry the ladder, and rendered extracts are budgeted per page in gap closure. The whole-item reduction remainder beyond existing budgets is DEFERRED because no whole-item reduction machinery ships, and no scenario claims it.                                                                                                                                                               |
 | WEB-06 | DEFERRED except guidance. Canonical spill copy, digest, structured preview, owner surface, and retention machinery do not ship. The dump message keeps its current preview and now names the read-back tool. DEFERRED by name, because the owning machinery does not exist: the owner notice, open and delete with confirmation, export inclusion, chat deletion coverage, rollback behaviour, life-of-chat retention, and replay single-copy idempotence. No scenario claims any of them. |
-| WEB-07 | Amended in draft (D-06, D-07; plan 02-04 tasks 1, 2, and 5). The requirement text below now states the shipped guarantee: registry-scoped, canonical-path-confined, hash-verified, audited, serialized-size capped read-back with a dedicated pass-through marker and no tenant, chat, or digest identity binding. The amendment is PROPOSED pending owner ratification (DEC-34). No panel verdict amends it. |
+| WEB-07 | Amended in draft (D-06, D-07; plan 02-04 tasks 1, 2, and 5). The requirement text below now states the shipped guarantee: registry-scoped, canonical-path-confined, hash-verified, audited, serialized-size capped read-back with a dedicated pass-through marker and no tenant, chat, or digest identity binding. The amendment was ratified by the owner on 2026-12-14 (DEC-34, checkpoint option ratify-amendment). No panel verdict amends it. |
 | WEB-08 | DEFERRED. No owner accounting line or owner UI shipped. DEFERRED by name, because the owning machinery does not exist: the owner accounting line as a projection over a spill record, accessible names for its controls, and the polite live region. Grounding continuity under the existing grounding SPEC is unchanged and is not claimed as WEB-08 work. |
 | WEB-09 | Deferred. No credential-exclusion seam shipped. Phase 2 notes only that read-back serves bytes already inside the sandbox dump file.                                                                                                                                                          |
 
