@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { createGoalsRouter } from '../../../src/apis/goals';
 import type { RequestContext } from '../../../src/auth/identity';
+import configuration from '../../../src/config';
 import type { SpaceRecord } from '../../../src/db/spaceStore';
 import {
   AGENT_ID,
@@ -178,6 +179,29 @@ function createBody() {
 }
 
 describe('goals API', () => {
+  const originalGoalsEnabled = configuration.GOALS_ENABLED;
+
+  beforeEach(() => {
+    configuration.GOALS_ENABLED = true;
+  });
+
+  afterEach(() => {
+    configuration.GOALS_ENABLED = originalGoalsEnabled;
+  });
+
+  it('refuses list and create with 404 and no store writes while GOALS_ENABLED is off', async () => {
+    configuration.GOALS_ENABLED = false;
+    const { app, store } = setup();
+
+    const listed = await call(app, 'GET', '/api/v1/goals');
+    expect(listed.status).toBe(404);
+
+    const created = await call(app, 'POST', '/api/v1/goals', createBody());
+    expect(created.status).toBe(404);
+
+    expect(store.goals.size).toBe(0);
+  });
+
   it('creates a draft, previews the card, and activates against the digest it showed', async () => {
     const { app } = setup();
     const created = await call(app, 'POST', '/api/v1/goals', createBody());

@@ -2169,6 +2169,13 @@ export interface SharedServerConfiguration {
    */
   MEMORY_SCREEN_ENABLED: boolean;
   /**
+   * Whether the Goals feature exists on this server. Off by default: with it off, the
+   * Goals API is not mounted, chat turns get no goal tools, and the guide teaches no
+   * Goals page. Stored goals are untouched and return exactly when this is turned on.
+   * Env: `GOALS_ENABLED`. Default false.
+   */
+  GOALS_ENABLED: boolean;
+  /**
    * Base URL of the `aman-content-screen` classifier the recall screen calls (`POST {url}/classify`).
    * Only consulted when `MEMORY_SCREEN_ENABLED` is true;
    * empty or unreachable degrades to an "unknown" screen result, never a thrown turn.
@@ -3087,6 +3094,7 @@ const shared: SharedServerConfiguration = {
     raw: getEnv('MEMORY_SCREEN_ENABLED'),
     defaultValue: false,
   }),
+  GOALS_ENABLED: parseBoolean({ envKey: 'GOALS_ENABLED', raw: getEnv('GOALS_ENABLED'), defaultValue: false }),
   MEMORY_SCREEN_URL: getEnv('MEMORY_SCREEN_URL', { defaultValue: '' }) ?? '',
   STT_URL: parseSpeechUrl({ envKey: 'STT_URL', raw: getEnv('STT_URL'), defaultValue: 'http://aman-stt:8001' }),
   TTS_URL: parseSpeechUrl({ envKey: 'TTS_URL', raw: getEnv('TTS_URL'), defaultValue: 'http://aman-tts:8002' }),

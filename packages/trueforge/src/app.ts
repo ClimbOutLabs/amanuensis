@@ -880,7 +880,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       authMiddleware,
     ),
   );
-  if (deps.goalStore !== undefined) {
+  if (configuration.GOALS_ENABLED && deps.goalStore !== undefined) {
     const goalStore = deps.goalStore;
     app.route(
       '/api/v1/goals',
@@ -1627,7 +1627,10 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         schedules: configuration.STANDALONE
           ? { store: deps.scheduleStore, withTransaction: deps.withTransaction }
           : undefined,
-        goals: configuration.STANDALONE && deps.goalStore !== undefined ? { goalStore: deps.goalStore } : undefined,
+        goals:
+          configuration.GOALS_ENABLED && configuration.STANDALONE && deps.goalStore !== undefined
+            ? { goalStore: deps.goalStore }
+            : undefined,
       }),
       authMiddleware,
     ),
