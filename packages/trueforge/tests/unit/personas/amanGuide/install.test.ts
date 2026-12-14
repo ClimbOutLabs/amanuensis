@@ -107,6 +107,25 @@ describe('ensureAmanGuide', () => {
     expect(enqueue).toHaveBeenCalledTimes(AMAN_GUIDE_TOPICS.length - 1);
   });
 
+  it('removes the Goals page when the flag goes off and restores it when it returns', async () => {
+    const { knowledgeDir, enqueue, install } = await setup();
+
+    await install();
+    expect(guideDocumentTitles(knowledgeDir)).toContain('Goals');
+
+    configuration.GOALS_ENABLED = false;
+    enqueue.mockClear();
+    await install();
+    expect(guideDocumentTitles(knowledgeDir)).not.toContain('Goals');
+    expect(enqueue).not.toHaveBeenCalled();
+
+    configuration.GOALS_ENABLED = true;
+    await install();
+    expect(guideDocumentTitles(knowledgeDir)).toContain('Goals');
+    expect(guideDocumentTitles(knowledgeDir)).toEqual(AMAN_GUIDE_TOPICS.map(topic => topic.title).sort());
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
   it('does nothing new when run again on the same build', async () => {
     const { personaStore, knowledgeDir, enqueue, install } = await setup();
     await install();
