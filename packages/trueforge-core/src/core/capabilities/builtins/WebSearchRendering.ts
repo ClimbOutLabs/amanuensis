@@ -262,13 +262,44 @@ function formatNotFetchedLines(failures: unknown): string[] {
   return lines;
 }
 
+/** The page body an extract item carries: `text`, `raw_content`, `content`, or joined excerpts. */
+function extractItemBody(item: Record<string, unknown>): string | undefined {
+  const direct =
+    stringField(item, 'text') ?? stringField(item, 'raw_content') ?? stringField(item, 'content');
+  if (direct !== undefined) {
+    return direct;
+  }
+  const excerpts = collectExcerpts(item);
+  return excerpts.length > 0 ? excerpts.join('\n\n') : undefined;
+}
+
+/**
+ * The record holding an extract payload's pages or results: the payload
+ * itself, or the `result` of a `tool.response.v2` dispatcher envelope.
+ */
+function extractPayloadRoot(parsed: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(parsed)) {
+    return undefined;
+  }
+  if (Array.isArray(parsed['pages']) || Array.isArray(parsed['results'])) {
+    return parsed;
+  }
+  const envelopeResult = parsed['result'];
+  if (isRecord(envelopeResult) && (Array.isArray(envelopeResult['pages']) || Array.isArray(envelopeResult['results']))) {
+    return envelopeResult;
+  }
+  return undefined;
+}
+
 /**
  * Render a Tavily extract JSON payload into markdown, or `undefined` when
- * `content` is not JSON or carries no pages to render. The in-process shape
- * is a top-level `pages` array whose items carry `text` as the page body.
- * The payload notice, when present, is the first rendered line, so the first
- * character is never a brace supplied by page content. Like the fetch
- * renderer, this does not truncate: the budgets own size downstream.
+ * `content` is not JSON or carries no pages to render. Two shapes are
+ * accepted: the in-process top-level `pages` array (items carry `text`) and
+ * the connector `results` array (items carry `raw_content`), each possibly
+ * wrapped in a `tool.response.v2` envelope. The payload notice, when
+ * present, is the first rendered line, so the first character is never a
+ * brace supplied by page content. Like the fetch renderer, this does not
+ * truncate: the budgets own size downstream.
  */
 export function renderTavilyExtractResultMarkdown(content: string): string | undefined {
   let parsed: unknown;
@@ -277,44 +308,63 @@ export function renderTavilyExtractResultMarkdown(content: string): string | und
   } catch {
     return undefined;
   }
-  if (!isRecord(parsed) || !Array.isArray(parsed['pages'])) {
+  const root = extractPayloadRoot(parsed);
+  if (root === undefined) {
     return undefined;
   }
 
+  const notice = stringField(root, 'notice') ?? (isRecord(parsed) ? stringField(parsed, 'notice') : undefined);
+  const rawPages = Array.isArray(root['pages']) ? root['pages'] : root['results'];
   const entries: string[] = [];
-  for (const page of parsed['pages']) {
-    if (!isRecord(page)) {
-      continue;
+  if (Array.isArray(rawPages)) {
+    for (const page of rawPages) {
+      if (!isRecord(page)) {
+        continue;
+      }
+      const url = stringField(page, 'url');
+      if (url === undefined) {
+        continue;
+      }
+      const title = stringField(page, 'title') ?? url;
+      // With no notice owning the first line, a title starting with a brace
+      // or bracket would make the whole render look like JSON downstream;
+      // the URL goes first instead.
+      const lines =
+        notice === undefined && entries.length === 0 && /^[{\[]/.test(title) ? [url, title] : [title, url];
+      const fetchedAt = stringField(page, 'fetched_at');
+      if (fetchedAt !== undefined) {
+        lines.push(`Fetched at: ${fetchedAt}`);
+      }
+      const body = extractItemBody(page);
+      if (body !== undefined) {
+        lines.push(body);
+      }
+      entries.push(lines.join('\n'));
     }
-    const url = stringField(page, 'url');
-    if (url === undefined) {
-      continue;
-    }
-    const lines = [stringField(page, 'title') ?? url, url];
-    const fetchedAt = stringField(page, 'fetched_at');
-    if (fetchedAt !== undefined) {
-      lines.push(`Fetched at: ${fetchedAt}`);
-    }
-    const body = stringField(page, 'text');
-    if (body !== undefined) {
-      lines.push(body);
-    }
-    entries.push(lines.join('\n'));
   }
 
-  const failureLines = formatNotFetchedLines(parsed['not_fetched']);
+  const failureLines = [
+    ...formatNotFetchedLines(root['not_fetched']),
+    ...formatNotFetchedLines(root['failed_results']),
+  ];
+  if (root !== parsed && isRecord(parsed)) {
+    failureLines.push(...formatNotFetchedLines(parsed['not_fetched']), ...formatNotFetchedLines(parsed['failed_results']));
+  }
   if (entries.length === 0 && failureLines.length === 0) {
     return undefined;
   }
 
   const sections: string[] = [];
-  const notice = stringField(parsed, 'notice');
   if (notice !== undefined) {
     sections.push(notice);
   }
   sections.push(...entries);
   if (failureLines.length > 0) {
     sections.push(failureLines.join('\n'));
+  }
+  const warningsLine = formatWarnings(root['warnings']);
+  if (warningsLine !== undefined) {
+    sections.push(warningsLine);
   }
   return sections.join('\n\n');
 }

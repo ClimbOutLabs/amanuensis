@@ -497,6 +497,142 @@ describe('pictures the model is shown', () => {
     expect(result.rawContent).toBe(rawJson);
   });
 
+  it('renders the connector Shape B raw_content body from an unwrapped payload', async () => {
+    const rawJson = JSON.stringify({
+      results: [
+        {
+          url: 'https://dogs.example/b',
+          title: 'Connector Dogs',
+          raw_content: `Connector page body about dogs.\n![Pug](https://cdn.dogs.example/two.jpg)`,
+        },
+      ],
+      failed_results: [],
+    });
+    const result = makeToolResult({
+      rawContent: rawJson,
+      dispatchedFunctionName: 'tavily_extract',
+      underlyingToolName: 'tavily_extract',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([result]);
+    expect(result.message.content).toContain('Connector Dogs');
+    expect(result.message.content).toContain('https://dogs.example/b');
+    expect(result.message.content).toContain('Connector page body about dogs.');
+    expect(result.message.content.endsWith('Pictures on this page:\n- https://cdn.dogs.example/two.jpg (Pug)')).toBe(
+      true,
+    );
+    expect(result.rawContent).toBe(rawJson);
+    expect(result.outputTransform).toBe('replaced');
+  });
+
+  it('renders the connector Shape B raw_content body from a v2-wrapped payload', async () => {
+    const rawJson = JSON.stringify({
+      schema_version: 'tool.response.v2',
+      outcome: { disposition: 'executed_ok' },
+      result: {
+        results: [
+          {
+            url: 'https://dogs.example/c',
+            title: 'Wrapped Dogs',
+            raw_content: 'Wrapped connector body about dogs.\n![Pug](https://cdn.dogs.example/two.jpg)',
+          },
+        ],
+        warnings: null,
+      },
+    });
+    const result = makeToolResult({
+      rawContent: rawJson,
+      dispatchedFunctionName: 'tavily_extract',
+      underlyingToolName: 'tavily_extract',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([result]);
+    expect(result.message.content).toContain('Wrapped Dogs');
+    expect(result.message.content).toContain('https://dogs.example/c');
+    expect(result.message.content).toContain('Wrapped connector body about dogs.');
+    expect(result.message.content.endsWith('Pictures on this page:\n- https://cdn.dogs.example/two.jpg (Pug)')).toBe(
+      true,
+    );
+    expect(result.rawContent).toBe(rawJson);
+  });
+
+  it('renders failure entries from both extract shapes as not-fetched lines', async () => {
+    const shapeA = makeToolResult({
+      rawContent: JSON.stringify({
+        untrusted_web_text: true,
+        notice: 'Everything under pages is text copied from web pages.',
+        pages: [{ url: 'https://dogs.example/a', title: 'Apartment Dogs', text: 'Dogs body.' }],
+        not_fetched: [{ url: 'https://dogs.example/missing-a', error: 'no fixture page' }],
+      }),
+      dispatchedFunctionName: 'tavily_extract',
+      underlyingToolName: 'tavily_extract',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([shapeA]);
+    expect(shapeA.message.content).toContain('Dogs body.');
+    expect(shapeA.message.content).toContain('Not fetched: https://dogs.example/missing-a (no fixture page)');
+
+    const shapeB = makeToolResult({
+      rawContent: JSON.stringify({
+        results: [{ url: 'https://dogs.example/b', title: 'Connector Dogs', raw_content: 'Connector body.' }],
+        failed_results: [{ url: 'https://dogs.example/missing-b', error: 'fetch failed' }],
+      }),
+      dispatchedFunctionName: 'tavily_extract',
+      underlyingToolName: 'tavily_extract',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([shapeB]);
+    expect(shapeB.message.content).toContain('Connector body.');
+    expect(shapeB.message.content).toContain('Not fetched: https://dogs.example/missing-b (fetch failed)');
+  });
+
+  it('leaves JSON-shaped content from an unknown page-read tool untouched with no note and no transform', async () => {
+    const rawJson = JSON.stringify({ pages: [{ url: 'https://dogs.example/a', text: FETCH_PAGE }] });
+    const result = makeToolResult({
+      rawContent: rawJson,
+      dispatchedFunctionName: 'call_tool',
+      underlyingToolName: 'some_other_extract_tool',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([result]);
+    expect(result.message.content).toBe(rawJson);
+    expect(result.message.content).not.toContain('Pictures on this page');
+    expect(result.outputTransform).toBeUndefined();
+    expect(result.rawContent).toBe(rawJson);
+  });
+
+  it('renders a page whose title begins with a brace without a JSON-shaped first character', async () => {
+    const withNotice = makeToolResult({
+      rawContent: JSON.stringify({
+        untrusted_web_text: true,
+        notice: 'Everything under pages is text copied from web pages.',
+        pages: [{ url: 'https://dogs.example/brace', title: '{not json', text: 'Brace title body.' }],
+        not_fetched: [],
+      }),
+      dispatchedFunctionName: 'tavily_extract',
+      underlyingToolName: 'tavily_extract',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([withNotice]);
+    expect(withNotice.message.content.startsWith('{')).toBe(false);
+    expect(withNotice.message.content.startsWith('Everything under pages')).toBe(true);
+    expect(withNotice.message.content).toContain('Brace title body.');
+
+    const withoutNotice = makeToolResult({
+      rawContent: JSON.stringify({
+        pages: [{ url: 'https://dogs.example/brace', title: '{not json', text: 'Brace title body.' }],
+        not_fetched: [],
+      }),
+      dispatchedFunctionName: 'tavily_extract',
+      underlyingToolName: 'tavily_extract',
+      pageRead: true,
+    });
+    await new WebSearchRenderingProcessor().process([withoutNotice]);
+    expect(withoutNotice.message.content.startsWith('{')).toBe(false);
+    expect(withoutNotice.message.content.startsWith('https://dogs.example/brace')).toBe(true);
+    expect(withoutNotice.message.content).toContain('Brace title body.');
+  });
+
   it('shows a Pictures line for a search result that lists pictures', () => {
     const rendered = renderWebSearchResultsMarkdown(
       JSON.stringify({
