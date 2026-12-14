@@ -236,6 +236,7 @@ export * from "./GithubRepositoriesData.js";
 export * from "./GithubRepositoryDetails.js";
 export * from "./GithubRepositoryOption.js";
 export * from "./GitSkill.js";
+export * from "./GoalsCapability.js";
 export * from "./GoogleClientCheck.js";
 export * from "./GoogleClientCredentials.js";
 export * from "./GoogleClientProblem.js";

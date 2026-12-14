@@ -4,6 +4,7 @@ import type * as TrueForge from "../index.js";
 
 export interface CapabilitiesData {
     build: TrueForge.BuildIdentity;
+    goals: TrueForge.GoalsCapability;
     memoryDefaults: TrueForge.MemoryDefaultsCapability;
     memoryEmbeddings: TrueForge.MemoryEmbeddingsCapability;
     memoryScreen: TrueForge.MemoryScreenCapability;

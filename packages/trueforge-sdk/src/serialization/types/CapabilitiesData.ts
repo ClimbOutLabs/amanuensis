@@ -4,6 +4,7 @@ import type * as TrueForge from "../../api/index.js";
 import * as core from "../../core/index.js";
 import type * as serializers from "../index.js";
 import { BuildIdentity } from "./BuildIdentity.js";
+import { GoalsCapability } from "./GoalsCapability.js";
 import { MemoryDefaultsCapability } from "./MemoryDefaultsCapability.js";
 import { MemoryEmbeddingsCapability } from "./MemoryEmbeddingsCapability.js";
 import { MemoryScreenCapability } from "./MemoryScreenCapability.js";
@@ -20,6 +21,7 @@ export const CapabilitiesData: core.serialization.ObjectSchema<
     TrueForge.CapabilitiesData
 > = core.serialization.object({
     build: BuildIdentity,
+    goals: GoalsCapability,
     memoryDefaults: core.serialization.property("memory_defaults", MemoryDefaultsCapability),
     memoryEmbeddings: core.serialization.property("memory_embeddings", MemoryEmbeddingsCapability),
     memoryScreen: core.serialization.property("memory_screen", MemoryScreenCapability),
@@ -35,6 +37,7 @@ export const CapabilitiesData: core.serialization.ObjectSchema<
 export declare namespace CapabilitiesData {
     export interface Raw {
         build: BuildIdentity.Raw;
+        goals: GoalsCapability.Raw;
         memory_defaults: MemoryDefaultsCapability.Raw;
         memory_embeddings: MemoryEmbeddingsCapability.Raw;
         memory_screen: MemoryScreenCapability.Raw;
