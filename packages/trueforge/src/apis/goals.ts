@@ -514,7 +514,7 @@ export function createGoalsRouter<TTransaction>(deps: GoalsRouterDeps<TTransacti
   };
 
   const router = new OpenAPIHono();
-  router.use('/', async (c, next) => {
+  router.use('*', async (c, next) => {
     if (!configuration.GOALS_ENABLED) {
       return c.json({ error: { message: `Route not found: ${c.req.method} ${c.req.path}` } }, 404);
     }

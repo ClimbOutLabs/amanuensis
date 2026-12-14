@@ -202,6 +202,40 @@ describe('goals API', () => {
     expect(store.goals.size).toBe(0);
   });
 
+  it('keeps a stored goal intact and unreachable while off, then reads it back unchanged when on', async () => {
+    const { app, store } = setup();
+    try {
+      configuration.GOALS_ENABLED = true;
+      const created = await call(app, 'POST', '/api/v1/goals', createBody());
+      expect(created.status).toBe(201);
+      const goalId = String(goalOf(created.json)['goal_id']);
+
+      const before = await call(app, 'GET', `/api/v1/goals/${goalId}`);
+      expect(before.status).toBe(200);
+      const goalWhileOn = goalOf(before.json);
+
+      configuration.GOALS_ENABLED = false;
+      const listedWhileOff = await call(app, 'GET', '/api/v1/goals');
+      expect(listedWhileOff.status).toBe(404);
+      const fetchedWhileOff = await call(app, 'GET', `/api/v1/goals/${goalId}`);
+      expect(fetchedWhileOff.status).toBe(404);
+
+      const storedWhileOff = store.goals.get(goalId);
+      expect(storedWhileOff).toBeDefined();
+      expect(storedWhileOff?.title).toBe(goalWhileOn['title']);
+      expect(storedWhileOff?.outcome).toBe(goalWhileOn['outcome']);
+      expect(storedWhileOff?.lifecycle).toBe(goalWhileOn['lifecycle']);
+
+      configuration.GOALS_ENABLED = true;
+      const after = await call(app, 'GET', `/api/v1/goals/${goalId}`);
+      expect(after.status).toBe(200);
+      expect(goalOf(after.json)['goal_id']).toBe(goalId);
+      expect(goalOf(after.json)).toEqual(goalWhileOn);
+    } finally {
+      configuration.GOALS_ENABLED = originalGoalsEnabled;
+    }
+  });
+
   it('creates a draft, previews the card, and activates against the digest it showed', async () => {
     const { app } = setup();
     const created = await call(app, 'POST', '/api/v1/goals', createBody());
