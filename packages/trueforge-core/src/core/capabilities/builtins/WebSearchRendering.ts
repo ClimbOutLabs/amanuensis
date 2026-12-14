@@ -330,7 +330,7 @@ export function renderTavilyExtractResultMarkdown(content: string): string | und
       // or bracket would make the whole render look like JSON downstream;
       // the URL goes first instead.
       const lines =
-        notice === undefined && entries.length === 0 && /^[{\[]/.test(title) ? [url, title] : [title, url];
+        notice === undefined && entries.length === 0 && /^[{[]/.test(title) ? [url, title] : [title, url];
       const fetchedAt = stringField(page, 'fetched_at');
       if (fetchedAt !== undefined) {
         lines.push(`Fetched at: ${fetchedAt}`);
