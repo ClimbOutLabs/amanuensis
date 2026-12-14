@@ -103,6 +103,12 @@ export interface ToolCallResult {
   remediation: ToolResultRemediation | undefined;
   /** Set by a response processor that changed the result text; absent when the model saw it as returned. */
   outputTransform?: ToolOutputTransform | undefined;
+  /**
+   * Host-set provenance marker: this result was already bounded at its source
+   * (read_tool_result) and must not be re-budgeted, summarized, or spilled.
+   * Internal only; never persisted as an output transform.
+   */
+  outputPassThrough?: boolean | undefined;
   admissionProvenance: ToolAdmissionProvenance;
   /** Image blocks of the provider result, set aside for the host. */
   images: readonly ToolResultImage[];

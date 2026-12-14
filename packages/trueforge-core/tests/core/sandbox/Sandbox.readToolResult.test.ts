@@ -216,16 +216,31 @@ describe('read_tool_result', () => {
     await registerSpill(sandbox, SPILL_PATH, Buffer.from(exactLine, 'utf8'));
 
     const exact = await readBack(sandbox, { path: SPILL_PATH, head_lines: 1 });
-    expect(exact.body.text.length).toBe(20_000);
-    expect(exact.body.text.endsWith('Z')).toBe(true);
+    // The cap binds the serialized result (escaping plus metadata), so the
+    // text field alone ends up a little under 20,000 characters.
+    expect(JSON.stringify(exact.body).length).toBeLessThanOrEqual(20_000);
+    expect(exact.body.text.length).toBeLessThanOrEqual(20_000);
     expect(exact.body.shown_lines).toBe(1);
-    expect(exact.body.omitted_lines).toBe(0);
 
     files.set(`${DUMP_DIR}/over.txt`, Buffer.from(`${exactLine}x`, 'utf8'));
     await registerSpill(sandbox, `${DUMP_DIR}/over.txt`, Buffer.from(`${exactLine}x`, 'utf8'));
     const over = await readBack(sandbox, { path: `${DUMP_DIR}/over.txt`, head_lines: 1 });
-    expect(over.body.text.length).toBe(20_000);
+    expect(JSON.stringify(over.body).length).toBeLessThanOrEqual(20_000);
+    expect(over.body.text.length).toBeLessThanOrEqual(20_000);
     expect(over.body.text.endsWith('Zx')).toBe(false);
+  });
+
+  it('caps the serialized result at 20,000 characters for quote and backslash dense content', async () => {
+    const { sandbox, files } = await slotSandbox();
+    const dense = Array.from({ length: 30 }, (_, index) => `q${String(index)} "${'a"b\\c'.repeat(400)}`);
+    await seedSpill(sandbox, files, dense);
+
+    const { body, isError } = await readBack(sandbox, { path: SPILL_PATH, head_lines: 1000 });
+
+    expect(isError).toBe(false);
+    expect(JSON.stringify(body).length).toBeLessThanOrEqual(20_000);
+    expect(body.omitted_lines).toBeGreaterThan(0);
+    expect(body.text).toContain('q0 ');
   });
 
   it('stops adding selected lines once the cap would be exceeded, reporting omissions', async () => {

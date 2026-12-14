@@ -23,6 +23,7 @@ import { getEmptyCurrentContextUsage } from '../../../../src/core/runtime/contex
 import { FetchedPageStore, recordFetchedPages } from '../../../../src/core/search/fetchedPages';
 import { groundPlace } from '../../../../src/core/search/groundPlace';
 import { TAVILY_EXTRACT_TOOL_NAME } from '../../../../src/core/search/TavilyClient';
+import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../../../../src/core/sandbox/Sandbox';
 import { SPACE_SERVER_ID } from '../../../../src/core/spaces/toolContract';
 import { makeMockIMCPServer, makeSilentLogger, makeStubPublicSandbox } from '../../harnessMocks';
 
@@ -562,5 +563,80 @@ describe('Phase 1 ladder cells through the ordered pipeline', () => {
     const summarized = results.filter(result => result.message.content.includes('# Dogs'));
     expect(summarized.length).toBeGreaterThanOrEqual(1);
     expect(estimateTokensForString(first.message.content)).toBeLessThan(estimateTokensForString(first.rawContent));
+  });
+});
+
+describe('read-back pass-through marker (G-02-3)', () => {
+  function largeProcessor() {
+    return new LargeToolResponseProcessor({
+      dynamicSubAgentsPresent: false,
+      individualTokenThreshold: DEFAULT_INDIVIDUAL_TOOL_TOKEN_THRESHOLD,
+      totalTokenThreshold: DEFAULT_TOTAL_TOOL_TOKEN_THRESHOLD,
+      previewNumberOfCharacters: 100,
+      logger: makeSilentLogger(),
+    });
+  }
+
+  function execLikeContent(lines: number): string {
+    return JSON.stringify({
+      status: 'exited',
+      exit_code: 0,
+      response: {
+        exitCode: 0,
+        result: Array.from({ length: lines }, (_, index) => `out ${String(index)} ${'x'.repeat(40)}`).join('\n'),
+      },
+    });
+  }
+
+  it('delivers two maximum-size read-backs whole through the large-response processor', async () => {
+    const content = JSON.stringify({ text: 'y'.repeat(21_000) });
+    const first = toolResult({ content, toolName: SANDBOX_READ_TOOL_RESULT_TOOL_NAME });
+    const second = toolResult({ content, toolName: SANDBOX_READ_TOOL_RESULT_TOOL_NAME });
+    const execution = { ...EXECUTION, sandbox: makeStubPublicSandbox() };
+
+    await new IngestionBudgetProcessor().process([first, second], execution);
+    expect(first.outputPassThrough).toBe(true);
+    expect(second.outputPassThrough).toBe(true);
+    const beforeFirst = first.message.content;
+    const beforeSecond = second.message.content;
+
+    await largeProcessor().process([first, second], execution);
+
+    expect(first.message.content).toBe(beforeFirst);
+    expect(second.message.content).toBe(beforeSecond);
+  });
+
+  it('keeps an ordinary truncated-transform sandbox result batch-eligible', async () => {
+    const sandbox = makeStubPublicSandbox();
+    const content = execLikeContent(500);
+    const first = toolResult({ content, toolName: 'exec', toolSet: sandbox });
+    const second = toolResult({ content, toolName: 'exec', toolSet: sandbox });
+    first.outputTransform = 'truncated';
+    second.outputTransform = 'truncated';
+
+    await largeProcessor().process([first, second], { ...EXECUTION, sandbox });
+
+    expect(first.outputPassThrough).toBeUndefined();
+    expect(second.outputPassThrough).toBeUndefined();
+    // At least one was replaced by the batch pass, proving truncated alone does not exempt.
+    expect(first.message.content === content && second.message.content === content).toBe(false);
+  });
+
+  it('leaves a read-back untouched in ingestion budgets while budgeting an ordinary sandbox result', async () => {
+    const sandbox = makeStubPublicSandbox();
+    const content = execLikeContent(500);
+    const readBack = toolResult({
+      content,
+      toolName: SANDBOX_READ_TOOL_RESULT_TOOL_NAME,
+      toolSet: sandbox,
+    });
+    const ordinary = toolResult({ content, toolName: 'exec', toolSet: sandbox });
+
+    await new IngestionBudgetProcessor().process([readBack, ordinary], { ...EXECUTION, sandbox });
+
+    expect(readBack.message.content).toBe(content);
+    expect(readBack.outputPassThrough).toBe(true);
+    expect(ordinary.message.content).toContain('lines left out');
+    expect(ordinary.outputPassThrough).toBeUndefined();
   });
 });

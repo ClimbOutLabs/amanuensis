@@ -403,6 +403,12 @@ function applyIngestionBudgets(input: {
     }
     const content = result.message.content;
     const toolName = result.info.originalToolName;
+    // Host provenance only: a read-back result was bounded at its source, so
+    // stamp the dedicated marker and never re-budget it (G-02-3, V-04).
+    if (toolName === SANDBOX_READ_TOOL_RESULT_TOOL_NAME) {
+      result.outputPassThrough = true;
+      continue;
+    }
     let budgeted: string | undefined;
     if (input.sandbox && result.info.toolSet === input.sandbox) {
       budgeted = budgetSandboxOutput(content);
@@ -764,7 +770,11 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     execution: Readonly<AgentThreadExecutionContext>,
   ): Promise<ToolResponseProcessorResult> {
     const sandbox = execution.sandbox;
-    const resultsWithInfo = this.buildResultsWithInfo(results, sandbox);
+    // Pass-through results (stamped read-backs) contribute nothing to totals
+    // and are never block targets in either pass; returned untouched.
+    const resultsWithInfo = this.buildResultsWithInfo(results, sandbox).filter(
+      entry => entry.toolCallResult.outputPassThrough !== true,
+    );
     let runningTotal = resultsWithInfo.reduce((sum, e) => sum + e.originalTokens, 0);
 
     if (runningTotal < this.individualTokenThreshold) {

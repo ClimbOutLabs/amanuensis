@@ -7440,14 +7440,36 @@ export class Sandbox extends LocalToolMCP {
       }
       break;
     }
-    return {
+    // The cap binds the serialized result the model receives (escaping and
+    // metadata counted), not the text field alone. Shrink trailing kept lines
+    // first, then cut the last kept line, re-serializing each step.
+    const buildSlice = (keptLines: readonly string[]): ReadToolResultSlice => ({
       path: canonicalPath,
       total_lines: lines.length,
       total_chars: text.length,
-      shown_lines: kept.length,
-      omitted_lines: Math.max(0, lines.length - kept.length),
-      text: kept.length === 0 ? READ_TOOL_RESULT_FRAMING_LINE : [READ_TOOL_RESULT_FRAMING_LINE, ...kept].join('\n'),
-    };
+      shown_lines: keptLines.length,
+      omitted_lines: Math.max(0, lines.length - keptLines.length),
+      text: keptLines.length === 0 ? READ_TOOL_RESULT_FRAMING_LINE : [READ_TOOL_RESULT_FRAMING_LINE, ...keptLines].join('\n'),
+    });
+    let slice = buildSlice(kept);
+    while (JSON.stringify(slice).length > READ_TOOL_RESULT_MAX_CHARS) {
+      if (kept.length > 1) {
+        kept.pop();
+      } else if (kept.length === 1) {
+        const excess = JSON.stringify(slice).length - READ_TOOL_RESULT_MAX_CHARS;
+        const last = kept[0] ?? '';
+        const cutTo = Math.max(0, last.length - excess - 16);
+        if (cutTo === 0) {
+          kept.pop();
+        } else {
+          kept[0] = last.slice(0, cutTo);
+        }
+      } else {
+        throw new ToolResultReadBackRefusedError(this.readBackRefusedMessage(dumpDir));
+      }
+      slice = buildSlice(kept);
+    }
+    return slice;
   }
 
   private async handleReadToolResult(input: SandboxReadToolResultInput): Promise<CallToolResponse> {
