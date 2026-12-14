@@ -528,7 +528,9 @@ describe('LargeToolResponseProcessor', () => {
       expect(result.message.content).toContain(
         'Content too large (16,000 characters; this result is over the 4,000-character limit for a single tool result). Result saved to: /tmp/tool-results/list_items_0.txt.',
       );
-      expect(result.message.content).toContain(`Use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} to read parts of the saved file.`);
+      expect(result.message.content).toContain(
+        `Use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} to read parts of the saved file.`,
+      );
       expect(result.message.content).toContain('head_lines');
       expect(result.message.content).toContain('tail_lines');
       expect(result.message.content).toContain('grep');

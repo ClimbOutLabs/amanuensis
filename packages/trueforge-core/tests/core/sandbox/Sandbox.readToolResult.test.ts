@@ -7,10 +7,10 @@ import {
   SANDBOX_TOOL_DECLARATIONS,
   Sandbox,
 } from '../../../src/core/sandbox/Sandbox';
+import { SandboxFileNotFoundError, SandboxPathIsDirectoryError } from '../../../src/core/sandbox/SandboxErrors';
 import { SlotSandboxProvider } from '../../../src/core/sandbox/slots/SlotSandboxProvider';
 import { NOOP_AGENT_TRACING } from '../../../src/core/tracing/NoopAgentTracing';
 import { MAX_BYTES_PER_DOCUMENT } from '../../../src/documents/documentExtraction';
-import { SandboxFileNotFoundError, SandboxPathIsDirectoryError } from '../../../src/core/sandbox/SandboxErrors';
 import { makeSilentLogger } from '../harnessMocks';
 import type { FakeAgent } from './slots/fakeAgent';
 import { fakeWorkspaceAgent, type ShellAnswer } from './slots/fakeWorkspace';

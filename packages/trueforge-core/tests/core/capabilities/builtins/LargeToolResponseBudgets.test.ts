@@ -19,12 +19,12 @@ import {
 import { estimateTokensForString } from '../../../../src/core/llm/usage';
 import type { ToolCallResult } from '../../../../src/core/mcp/executeToolCalls';
 import type { IToolSet } from '../../../../src/core/mcp/IMCPServer';
+import { PAGE_PICTURES_LABEL } from '../../../../src/core/permissions/webSearch';
 import { getEmptyCurrentContextUsage } from '../../../../src/core/runtime/contextUsage';
+import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../../../../src/core/sandbox/Sandbox';
 import { FetchedPageStore, recordFetchedPages } from '../../../../src/core/search/fetchedPages';
 import { groundPlace } from '../../../../src/core/search/groundPlace';
 import { TAVILY_EXTRACT_TOOL_NAME } from '../../../../src/core/search/TavilyClient';
-import { PAGE_PICTURES_LABEL } from '../../../../src/core/permissions/webSearch';
-import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../../../../src/core/sandbox/Sandbox';
 import { SPACE_SERVER_ID } from '../../../../src/core/spaces/toolContract';
 import { makeMockIMCPServer, makeSilentLogger, makeStubPublicSandbox } from '../../harnessMocks';
 

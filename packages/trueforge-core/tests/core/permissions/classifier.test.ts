@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { actionIdFor } from '../../../src/core/permissions/approvalTokens';
 import { recordClassificationAudit, type AuditRecordInput } from '../../../src/core/permissions/audit';
-import { SANDBOX_SILENT_REASONS } from '../../../src/core/permissions/tier';
 import { classifyHostToolCall, classifyTier } from '../../../src/core/permissions/classifier';
 import { FIRST_PARTY_TOOL_REASON, isStandingTrustDecision } from '../../../src/core/permissions/connectorTrust';
 import {
@@ -16,6 +15,7 @@ import {
 import { verifyPreDispatch } from '../../../src/core/permissions/dispatch';
 import { seedShellAllowlist, type ShellAllowlistConfig } from '../../../src/core/permissions/shellAllowlist';
 import type { Tier2ActionKind } from '../../../src/core/permissions/tier';
+import { SANDBOX_SILENT_REASONS } from '../../../src/core/permissions/tier';
 import type { ClassifyContext, SentinelAction } from '../../../src/core/permissions/tierTypes';
 import { TOOL_GRANT_REASON, type ToolGrantKey, type ToolGrantStore } from '../../../src/core/permissions/toolGrants';
 import { createWebSearchTurnState } from '../../../src/core/permissions/webSearch';

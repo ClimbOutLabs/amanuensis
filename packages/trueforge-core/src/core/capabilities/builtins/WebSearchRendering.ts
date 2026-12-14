@@ -264,8 +264,7 @@ function formatNotFetchedLines(failures: unknown): string[] {
 
 /** The page body an extract item carries: `text`, `raw_content`, `content`, or joined excerpts. */
 function extractItemBody(item: Record<string, unknown>): string | undefined {
-  const direct =
-    stringField(item, 'text') ?? stringField(item, 'raw_content') ?? stringField(item, 'content');
+  const direct = stringField(item, 'text') ?? stringField(item, 'raw_content') ?? stringField(item, 'content');
   if (direct !== undefined) {
     return direct;
   }
@@ -285,7 +284,10 @@ function extractPayloadRoot(parsed: unknown): Record<string, unknown> | undefine
     return parsed;
   }
   const envelopeResult = parsed['result'];
-  if (isRecord(envelopeResult) && (Array.isArray(envelopeResult['pages']) || Array.isArray(envelopeResult['results']))) {
+  if (
+    isRecord(envelopeResult) &&
+    (Array.isArray(envelopeResult['pages']) || Array.isArray(envelopeResult['results']))
+  ) {
     return envelopeResult;
   }
   return undefined;
@@ -329,8 +331,7 @@ export function renderTavilyExtractResultMarkdown(content: string): string | und
       // With no notice owning the first line, a title starting with a brace
       // or bracket would make the whole render look like JSON downstream;
       // the URL goes first instead.
-      const lines =
-        notice === undefined && entries.length === 0 && /^[{[]/.test(title) ? [url, title] : [title, url];
+      const lines = notice === undefined && entries.length === 0 && /^[{[]/.test(title) ? [url, title] : [title, url];
       const fetchedAt = stringField(page, 'fetched_at');
       if (fetchedAt !== undefined) {
         lines.push(`Fetched at: ${fetchedAt}`);
@@ -348,7 +349,10 @@ export function renderTavilyExtractResultMarkdown(content: string): string | und
     ...formatNotFetchedLines(root['failed_results']),
   ];
   if (root !== parsed && isRecord(parsed)) {
-    failureLines.push(...formatNotFetchedLines(parsed['not_fetched']), ...formatNotFetchedLines(parsed['failed_results']));
+    failureLines.push(
+      ...formatNotFetchedLines(parsed['not_fetched']),
+      ...formatNotFetchedLines(parsed['failed_results']),
+    );
   }
   if (entries.length === 0 && failureLines.length === 0) {
     return undefined;

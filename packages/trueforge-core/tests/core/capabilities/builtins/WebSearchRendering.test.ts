@@ -10,9 +10,9 @@ import {
   WebSearchRenderingProcessor,
 } from '../../../../src/core/capabilities/builtins/WebSearchRendering';
 import type { InternalToolCallInfo } from '../../../../src/core/llm/LLMTypes';
+import { estimateTokensForString } from '../../../../src/core/llm/usage';
 import type { ToolCallResult } from '../../../../src/core/mcp/executeToolCalls';
 import { buildCanonicalToolCallResult } from '../../../../src/core/runtime/AgentThread';
-import { estimateTokensForString } from '../../../../src/core/llm/usage';
 import { makeMockIMCPServer, makeSilentLogger, makeStubPublicSandbox } from '../../harnessMocks';
 
 const FIXTURE_PATH = path.join(__dirname, 'fixtures/parallel-web-web-search.json');

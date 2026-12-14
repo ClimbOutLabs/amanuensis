@@ -368,9 +368,7 @@ function budgetRenderedExtractPages(input: { content: string; request: ReadonlyS
   const stripped = stripTrailingPicturesNoteForAccounting(input.content);
   const note = trailingPicturesNoteBlock(input.content);
   const blocks = stripped.split('\n\n');
-  type Segment =
-    | { kind: 'pass'; text: string }
-    | { kind: 'page'; headerLines: string[]; bodyParts: string[] };
+  type Segment = { kind: 'pass'; text: string } | { kind: 'page'; headerLines: string[]; bodyParts: string[] };
   const segments: Segment[] = [];
   let trailingPass = false;
   for (const block of blocks) {
@@ -825,9 +823,9 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
       // unregistered and the spill guidance below unchanged.
       await sandbox.registerSpilledToolResult({ filePath: stored.filePath, content: spilledContent });
       const preview = createContentPreview(
-      stripTrailingPicturesNoteForAccounting(entry.originalContent),
-      this.previewNumberOfCharacters,
-    );
+        stripTrailingPicturesNoteForAccounting(entry.originalContent),
+        this.previewNumberOfCharacters,
+      );
       entry.toolCallResult.message.content = this.createFileDumpMessage({
         filePath: stored.filePath,
         preview,

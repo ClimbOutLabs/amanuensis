@@ -96,6 +96,7 @@ import {
   type SandboxCommandEffect,
   type SandboxInvocationPurpose,
 } from './commandClassification';
+import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from './constants';
 import { buildProvisioningEvent } from './driver/provisionEvents';
 import { RunCodeInputSchema, type RunCodeInput, type RunCodeResult } from './driver/RunCodeSchemas';
 import { type HarvestedFile, type RunCodeBackend, type TurnAttachment } from './driver/RunCodeService';
@@ -134,9 +135,6 @@ import {
   packageDownloadsOffNote,
   PYTHON_PROJECT_ENVIRONMENT_RULE,
 } from './packageMirrors';
-import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from './constants';
-
-export { SANDBOX_READ_TOOL_RESULT_TOOL_NAME };
 import {
   ensureExecSuccess,
   shellEscape,
@@ -151,8 +149,8 @@ import {
   SANDBOX_START_FAILED_MESSAGE,
   SandboxFileNotFoundError,
   SandboxFileTooLargeError,
-  SandboxPathIsDirectoryError,
   SandboxNotAvailableError,
+  SandboxPathIsDirectoryError,
   validateNoPathTraversal,
 } from './SandboxErrors';
 import { formatSandboxId, rawSandboxId } from './sandboxRef';
@@ -170,6 +168,8 @@ import {
   pathLostBytes,
   TRACKED_WORKTREE_COMMAND,
 } from './workspaceStateCapture';
+
+export { SANDBOX_READ_TOOL_RESULT_TOOL_NAME };
 // Import submodules, not the ./skills barrel, to avoid a cycle (the mounters import from Sandbox).
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, posix, relative } from 'node:path';
@@ -1114,12 +1114,9 @@ export const sandboxReadToolResultSchema = z
       .optional()
       .describe('Show only lines containing this text.'),
   })
-  .refine(
-    value => value.head_lines !== undefined || value.tail_lines !== undefined || value.grep !== undefined,
-    {
-      message: 'read_tool_result must specify head_lines, tail_lines, or grep',
-    },
-  );
+  .refine(value => value.head_lines !== undefined || value.tail_lines !== undefined || value.grep !== undefined, {
+    message: 'read_tool_result must specify head_lines, tail_lines, or grep',
+  });
 
 export const sandboxRunRegisteredCommandSchema = z.object({
   intent: z.string().describe('A brief, user-facing explanation of why the registered repository check is being run.'),
@@ -7449,7 +7446,10 @@ export class Sandbox extends LocalToolMCP {
       total_chars: text.length,
       shown_lines: keptLines.length,
       omitted_lines: Math.max(0, lines.length - keptLines.length),
-      text: keptLines.length === 0 ? READ_TOOL_RESULT_FRAMING_LINE : [READ_TOOL_RESULT_FRAMING_LINE, ...keptLines].join('\n'),
+      text:
+        keptLines.length === 0
+          ? READ_TOOL_RESULT_FRAMING_LINE
+          : [READ_TOOL_RESULT_FRAMING_LINE, ...keptLines].join('\n'),
     });
     let slice = buildSlice(kept);
     while (JSON.stringify(slice).length > READ_TOOL_RESULT_MAX_CHARS) {
