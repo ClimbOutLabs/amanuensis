@@ -2,6 +2,7 @@ import type { InternalToolCallInfo } from '../../llm/LLMTypes';
 import type { ToolCallResult } from '../../mcp/executeToolCalls';
 import { searchResultUrls } from '../../permissions/provenance';
 import { pagePicturesNote } from '../../permissions/webSearch';
+import { TAVILY_EXTRACT_TOOL_NAME } from '../../search/TavilyClient';
 import type { AgentCapability } from '../AgentCapability';
 import type { ToolResponseProcessor, ToolResponseProcessorResult } from '../ToolResponseProcessor';
 
@@ -39,6 +40,11 @@ function isSearchToolName(name: string): boolean {
 /** A tool is treated as a fetch tool when it is named exactly `web_fetch`. */
 function isFetchToolName(name: string): boolean {
   return name.toLowerCase() === 'web_fetch';
+}
+
+/** A tool is treated as an extract tool when it is named exactly `tavily_extract`. */
+function isExtractToolName(name: string): boolean {
+  return name.toLowerCase() === TAVILY_EXTRACT_TOOL_NAME;
 }
 
 /**
@@ -236,6 +242,83 @@ export function renderWebFetchResultMarkdown(content: string): string | undefine
   return warningsLine === undefined ? entries.join('\n\n') : `${entries.join('\n\n')}\n\n${warningsLine}`;
 }
 
+/** One not-fetched line per failed page, so a failure is never dropped silently. */
+function formatNotFetchedLines(failures: unknown): string[] {
+  if (!Array.isArray(failures)) {
+    return [];
+  }
+  const lines: string[] = [];
+  for (const failure of failures) {
+    if (!isRecord(failure)) {
+      continue;
+    }
+    const url = stringField(failure, 'url');
+    if (url === undefined) {
+      continue;
+    }
+    const error = stringField(failure, 'error');
+    lines.push(error === undefined ? `Not fetched: ${url}` : `Not fetched: ${url} (${error})`);
+  }
+  return lines;
+}
+
+/**
+ * Render a Tavily extract JSON payload into markdown, or `undefined` when
+ * `content` is not JSON or carries no pages to render. The in-process shape
+ * is a top-level `pages` array whose items carry `text` as the page body.
+ * The payload notice, when present, is the first rendered line, so the first
+ * character is never a brace supplied by page content. Like the fetch
+ * renderer, this does not truncate: the budgets own size downstream.
+ */
+export function renderTavilyExtractResultMarkdown(content: string): string | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(parsed) || !Array.isArray(parsed['pages'])) {
+    return undefined;
+  }
+
+  const entries: string[] = [];
+  for (const page of parsed['pages']) {
+    if (!isRecord(page)) {
+      continue;
+    }
+    const url = stringField(page, 'url');
+    if (url === undefined) {
+      continue;
+    }
+    const lines = [stringField(page, 'title') ?? url, url];
+    const fetchedAt = stringField(page, 'fetched_at');
+    if (fetchedAt !== undefined) {
+      lines.push(`Fetched at: ${fetchedAt}`);
+    }
+    const body = stringField(page, 'text');
+    if (body !== undefined) {
+      lines.push(body);
+    }
+    entries.push(lines.join('\n'));
+  }
+
+  const failureLines = formatNotFetchedLines(parsed['not_fetched']);
+  if (entries.length === 0 && failureLines.length === 0) {
+    return undefined;
+  }
+
+  const sections: string[] = [];
+  const notice = stringField(parsed, 'notice');
+  if (notice !== undefined) {
+    sections.push(notice);
+  }
+  sections.push(...entries);
+  if (failureLines.length > 0) {
+    sections.push(failureLines.join('\n'));
+  }
+  return sections.join('\n\n');
+}
+
 export class WebSearchRenderingProcessor implements ToolResponseProcessor {
   // The AgentThreadExecutionContext parameter is part of the ToolResponseProcessor
   // contract but this processor is text-only and needs none of it.
@@ -252,7 +335,9 @@ export class WebSearchRenderingProcessor implements ToolResponseProcessor {
         ? renderWebSearchResultsMarkdown(result.message.content)
         : isFetchToolName(toolName)
           ? renderWebFetchResultMarkdown(result.message.content)
-          : undefined;
+          : isExtractToolName(toolName)
+            ? renderTavilyExtractResultMarkdown(result.message.content)
+            : undefined;
       // The picture list is read from the provider's own text, the same text provenance recorded, and
       // follows the page text as a host-added section so the page's words keep their untrusted framing.
       const pictures = pagePicturesNote({
@@ -260,6 +345,12 @@ export class WebSearchRenderingProcessor implements ToolResponseProcessor {
         text: result.rawContent,
       });
       if (rendered === undefined && pictures === undefined) {
+        continue;
+      }
+      // Hard guard: never append host text after raw JSON. An unrendered
+      // JSON-shaped payload keeps its content untouched and omits the note,
+      // so no downstream parser is defeated by a host suffix.
+      if (rendered === undefined && /^\s*[[{]/.test(result.message.content)) {
         continue;
       }
       const shown = rendered ?? result.message.content;
