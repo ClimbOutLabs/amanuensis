@@ -20,6 +20,7 @@ import {
 import type { ToolBundleName } from '@truefoundry/trueforge-core/core/runtime/toolBundleCatalog';
 import type { Logger } from 'winston';
 import { z } from 'zod';
+import configuration from '../../config';
 import type { IAgentStore } from '../../db/agentStore';
 import type { ISkillStore } from '../../db/skillStore';
 import type { ISpaceStore } from '../../db/spaceStore';
@@ -226,6 +227,9 @@ export class GoalToolSet extends LocalToolMCP {
   }
 
   async #create(input: CreateGoalToolInput) {
+    if (!configuration.GOALS_ENABLED) {
+      return errorResult('Goals are turned off on this server. Tell the person goals are not available right now.');
+    }
     const actor = this.#actor();
     let agentId = await this.#options.resolve_chat_agent_id();
     if (input.agent_name !== undefined) {
@@ -263,6 +267,9 @@ export class GoalToolSet extends LocalToolMCP {
   }
 
   async #list(input: ListGoalsToolInput) {
+    if (!configuration.GOALS_ENABLED) {
+      return errorResult('Goals are turned off on this server. Tell the person goals are not available right now.');
+    }
     const actor = this.#actor();
     const { data } = await this.#service.listGoals(actor, {
       ...(input.lifecycle === undefined ? {} : { lifecycle: input.lifecycle }),
@@ -285,6 +292,9 @@ export class GoalToolSet extends LocalToolMCP {
   }
 
   async #get(input: GoalRefToolInput) {
+    if (!configuration.GOALS_ENABLED) {
+      return errorResult('Goals are turned off on this server. Tell the person goals are not available right now.');
+    }
     try {
       const goalId = await this.#resolveGoal(input.goal);
       const { goal, steps } = await this.#service.getGoal(this.#actor(), goalId);
@@ -309,6 +319,9 @@ export class GoalToolSet extends LocalToolMCP {
   }
 
   async #check(input: GoalRefToolInput) {
+    if (!configuration.GOALS_ENABLED) {
+      return errorResult('Goals are turned off on this server. Tell the person goals are not available right now.');
+    }
     try {
       const goalId = await this.#resolveGoal(input.goal);
       const actor = this.#actor();
