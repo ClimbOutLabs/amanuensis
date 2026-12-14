@@ -92,6 +92,21 @@ const spaces = createSpaceStore(authAwareFetch);
 const SERVER_CONFIG: TrueForgeServerConfig = { type: 'trueforge', baseUrl: API_BASE_URL, fetch: authAwareFetch };
 const firstRunGuideApi = createFirstRunGuideApi(authAwareFetch);
 
+/**
+ * Whether a capabilities payload reports Goals on. False when the field is absent or malformed,
+ * so a server that predates the goals capability reads as Goals off.
+ */
+function readGoalsEnabled(capabilities: unknown): boolean {
+  if (typeof capabilities !== 'object' || capabilities === null) {
+    return false;
+  }
+  const goals: unknown = Reflect.get(capabilities, 'goals');
+  if (typeof goals !== 'object' || goals === null) {
+    return false;
+  }
+  return Reflect.get(goals, 'enabled') === true;
+}
+
 /** Whether this owner has at least one chat; one page of one is enough to know. */
 async function hasAnyChat(): Promise<boolean> {
   const page = await bootClient.sessions.list({ limit: 1 });
@@ -367,7 +382,7 @@ export function App() {
         const first = models[0];
         const sandboxConfig = { sandbox: { enabled: capabilities.sandbox.enabled } };
         const build = capabilities.build;
-        const goalsEnabled = capabilities.goals?.enabled === true;
+        const goalsEnabled = readGoalsEnabled(capabilities);
         if (first === undefined) {
           setBoot({
             status: 'ready',
