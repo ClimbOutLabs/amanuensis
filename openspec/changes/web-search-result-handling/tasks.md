@@ -152,3 +152,27 @@ carried by Phase 2 plans 02-01 to 02-03 and the phase evidence file.
       candidate, and remaining risk. Independent Verify review against the
       built candidate, including Lightning panel findings converted to
       acceptance criteria.
+
+## Gap closure (2026-12-14, plan 02-04): pending work
+
+The Phase 02 panel recorded in `reviews/panel-phase02-e.md` returned HOLD
+from all three lenses at candidate `7a454b6`. The five gaps from `02-UAT.md`
+map to plan 02-04 as follows. These items are pending until that plan
+closes. No stale wave task above is executable instruction for this work.
+
+- [ ] G-02-1 (plan 02-04 task 1): registry-scoped, canonical-matched,
+      hash-verified silent read-back with one audit row per successful read.
+- [ ] G-02-3 (plan 02-04 task 2): serialized-size cap at 20,000 characters
+      and the dedicated `outputPassThrough` marker for read-back results.
+- [ ] G-02-4 (plan 02-04 task 3): page budget on the rendered extract form,
+      with the pictures note excluded from budget, preview, and summary
+      accounting.
+- [ ] G-02-5 (plan 02-04 task 4): commit the panel and cited review records,
+      mark unexercised SHALLs DEFERRED, and correct design claims to the
+      shipped subset.
+- [ ] G-02-2 (plan 02-04 task 5): draft the WEB-07 amendment and DEC record
+      as PROPOSED text for owner ratification.
+- [ ] Owner ratification checkpoint (plan 02-04 task 6, blocking): ratify
+      or reject the drafted WEB-07 amendment before any merge claim.
+- [ ] Close (plan 02-04 task 7): buildbox touched suites, changed-scope
+      lint, repo-rules, GOV-14 panel re-run, and the evidence addendum.

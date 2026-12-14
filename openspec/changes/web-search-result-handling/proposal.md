@@ -158,3 +158,10 @@ recorded in the panel record as design and build obligations and do not
 reopen the spec gate. Design gate PASSED on the Lightning design review
 panel after one correction round (see `reviews/design-review-2026-12-12.md`).
 Implementation waves in `tasks.md` are next.
+
+Superseded-history annotation (2026-12-14): the gate claims directly above
+are history pinned to their original revisions (`dd73f18c6` for the spec
+gate candidate). They are not present-tense PASS claims for the Phase 2
+candidate at `7a454b6` or for any later candidate. The Phase 2 candidate
+was reviewed in `reviews/panel-phase02-e.md` with verdict HOLD from all
+three lenses, and closure runs through plan 02-04 and its panel re-run.

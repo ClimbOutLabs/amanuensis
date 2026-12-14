@@ -35,6 +35,38 @@ Shipped subset:
   output cap and slots parity through the existing `fs_read` download
   path, with no Go change (D-06, Option A).
 
+Gap-closure corrections (2026-12-14, plan 02-04):
+
+- No canonical preserved copy ships in Phase 2. The served bytes are the
+  sandbox working-copy spill file registered by the host, and the durable
+  `tool.response.v2` event re-embeds parsed result JSON, so the byte-exact
+  and digest-verifiable claims in choice 3 and the boundary table below are
+  withdrawn (V-01). No canonical-copy machinery is built by plan 02-04.
+- WEB-09 credential exclusion is not applied at any preservation seam in
+  the shipped subset. Read-back serves files already inside the sandbox
+  dump, the durable event can carry unexcluded content, and previews and
+  summaries derive from that same content. This is a named residual risk,
+  not a shipped guarantee (V-02).
+- The batch exemption keys on the dedicated `outputPassThrough` marker
+  stamped by host tool provenance, not on the `outputTransform` truncated
+  value shared with sandbox-output budgeting and failure truncation (V-04).
+- The aggregate ceiling text is corrected to per step, matching the
+  ratified SPEC sentence. No per-turn ceiling state exists in the shipped
+  code (V-05).
+- The shipped read-back authority is: Tier 1 classification by tool name,
+  authorisation enforced host-side in the Sandbox handler through the
+  spill registry (owned by `Sandbox.ts`, populated only by
+  `LargeToolResponse`), canonical-path registry match, hash verification
+  at read time, and one audit row per successful silent read. This names
+  the registry owner the identity design left as an unnamed resolver (V-07).
+
+Deferred risks recorded by name, not dropped: V-08 lifecycle and
+durable-state ordering for spills; V-09 replay single-copy idempotence;
+V-11 read-back of spills larger than the download path serves; V-12
+search-within positions and part marking beyond the shipped slice counts;
+V-13 sandbox read confinement on the slots tree walk; V-14 WEB-01 clean
+cancellation wording. None of these is a shipped Phase 2 guarantee.
+
 Deviation: WEB-04 (design choice 1 superseded by D-02 and D-04).
 
 Choice 1 chose a tolerant leading-JSON parse in `OversizedResult.ts` that
@@ -59,12 +91,20 @@ path against the provider dump dir, and downloads through the provider
 (slots parity through the existing `fs_read` walk). Tier 1 comes from one
 explicit classifier branch (`tool_result_read_back`) with the
 `containsSecretPath` sensitive-read flag, mirroring the document-read
-branch. There are no spill records, no digest verification, no audit
-rows, and no pass-through exemption. The 20,000-character cap substitutes
-for the exemption by keeping every read-back result under the
-6,000-token individual threshold. The weaker guarantee (same-sandbox
-path confinement instead of spill identity) is named here for GOV-14
-panel confirmation before phase verification.
+branch. Gap closure (plan 02-04, tasks 1 and 2) strengthened the shipped
+subset: silent reads serve only files the host itself registered when
+`LargeToolResponse` spilled them (the Sandbox spill registry, populated
+only in that spill path), the handler re-canonicalizes and matches the
+registry immediately before opening through the canonical path, verifies
+the downloaded bytes against the sha256 recorded at spill time, writes
+one audit row per successful silent read naming basename and sha256, caps
+the serialized result at 20,000 characters, and exempts stamped read-back
+results from ingestion budgets and both large-response passes through the
+dedicated `outputPassThrough` marker. The weaker guarantee (registry
+scope and same-session sandbox confinement instead of tenant, chat, and
+digest identity binding) is the text carried into the WEB-07 amendment
+drafted in task 5 of plan 02-04. It is operative only on owner
+ratification.
 
 Thresholds unchanged (design choice 2 deferred).
 
@@ -100,6 +140,18 @@ independence) also did not ship in Phase 2.
 | Lifecycle: replay, resume, deletion, export, rollback (WEB-06, WEB-07) | Replay creates no second copy. Authorization survives restart via durable records. Deletion with the chat removes copies verifiably. Export includes retained copies. Rollback never silently exposes or destroys and shows stored notice text | Memoized replay fixture, restart rebuild from durable events, chat-deletion exercise, export manifest check, stored rollback line present on the tool result | Core and server tests per wave                                                                                      |
 | Failure states (WEB-01, WEB-06)                                        | Host preservation failure yields a bounded structural summary and an honest not-saved statement to model and owner. A cancelled fetch ends the turn with no network-blame error                                                                | Failing writeArtifact fixture. AbortSignal fixture on the Tavily client                                                                                      | Processor and TavilySource tests                                                                                    |
 | Owner surface (WEB-06, WEB-08)                                         | The owner sees the spill notice with size and open/delete actions, delete asks first, and one updating accounting line with accessible names and a polite live region                                                                          | UI tests for notice states (saved, nothing-saved, deleted, rollback), confirmation, and live-region line                                                     | trueforge-ui tests plus journey coverage at verify                                                                  |
+
+### Gap-closure boundary rows for the shipped mechanism (plan 02-04)
+
+| Boundary / guarantee | Property | Check | Evidence |
+| --- | --- | --- | --- |
+| Silent-read scope (G-02-1) | Only host-registered spill files are read back silently; every other dump-dir file is refused with no content | Unregistered fixture refused; registered spill served bounded | `Sandbox.readToolResult` tests (refused-unregistered, allowed-registered) |
+| Confinement integrity (G-02-1) | Canonical path is re-matched against the registry immediately before opening via the canonical path, and bytes are sha256-verified before any slice is served | Symlink-to-outside refused; alias to the registered target serves target bytes; content-swapped file refused on hash mismatch | `Sandbox.readToolResult` tests (symlink, hard-link alias, hash mismatch) |
+| Size accounting (G-02-3) | One read-back never exceeds 20,000 characters as serialized JSON, and stamped results bypass ingestion and both large-response passes | Dense-escaping fixture serialized length; two maximum read-backs delivered whole; truncated-transform negative stays eligible | `Sandbox.readToolResult` and `LargeToolResponseBudgets` tests |
+| Audit visibility (G-02-1) | Every successful silent read writes one audit row naming basename and sha256, with no content or full path | Exactly one row through `recordClassificationAudit`; handler log carries basename plus sha256 only | `classifier` audit test and `Sandbox.readToolResult` log test |
+| Working-copy lifecycle per provider (H-05) | DEFERRED. No shipped guarantee covers retention, deletion, export, or rollback of the sandbox working copy | None shipped | Named deferred risk in the gap-closure corrections above |
+| Concurrency of dump writes (H-07) | DEFERRED. No shipped guarantee covers concurrent dump writes or filename collisions beyond the existing timestamped names | None shipped | Named deferred risk in the gap-closure corrections above |
+| Public contracts (G-02-3) | `outputPassThrough` is internal only; `ToolOutputTransformSchema` and persisted transforms are unchanged, so older readers are unaffected | Schema untouched in the diff; marker never persisted | Task 2 diff audit in the plan 02-04 summary |
 
 ## Design choices
 
