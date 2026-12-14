@@ -1,6 +1,7 @@
 import { AMAN_GUIDE_NAME } from '@truefoundry/trueforge-core/core/personas/guide';
 import { createHash } from 'node:crypto';
 import { rm } from 'node:fs/promises';
+import configuration from '../../config';
 import { PersonaNameConflictError, type IPersonaStore } from '../../db/personaStore';
 import { blobPath, writeKnowledgeBlob } from '../../personaKnowledge/knowledgeIndexer';
 import { ensurePersonaKnowledgeRoot, personaKnowledgeLocation } from '../../personaKnowledge/knowledgePaths';
@@ -59,7 +60,12 @@ async function refreshGuideKnowledge(input: GuideKnowledgeInput): Promise<void> 
     // Pages still to place, by label. Two pages with the same title and text share a label, so each label
     // holds a list and one stored document is kept for each page in it.
     const missing = new Map<string, AmanGuideTopic[]>();
-    for (const topic of AMAN_GUIDE_TOPICS) {
+    // While Goals is off, the Goals page is left out of the set below. The stale-document deletion then
+    // removes any already-indexed Goals page, and turning the flag back on re-indexes it unchanged.
+    const topics = configuration.GOALS_ENABLED
+      ? AMAN_GUIDE_TOPICS
+      : AMAN_GUIDE_TOPICS.filter(topic => topic.id !== 'goals');
+    for (const topic of topics) {
       const label = amanGuideTopicLabel(topic);
       missing.set(label, [...(missing.get(label) ?? []), topic]);
     }

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { AMAN_GUIDE_NAME } from '@truefoundry/trueforge-core/core/personas/guide';
+import configuration from '../../../../src/config';
 import { migrateSqliteToLatest } from '../../../../src/db/migrateSqlite';
 import { createSqliteDb } from '../../../../src/db/sqlite/client';
 import { SqlitePersonaStore } from '../../../../src/db/sqlite/persona-store/SqlitePersonaStore';
@@ -57,6 +58,16 @@ function guideDocumentTitles(knowledgeDir: string): string[] {
   }
 }
 
+const originalGoalsEnabled = configuration.GOALS_ENABLED;
+
+beforeEach(() => {
+  configuration.GOALS_ENABLED = true;
+});
+
+afterEach(() => {
+  configuration.GOALS_ENABLED = originalGoalsEnabled;
+});
+
 describe('ensureAmanGuide', () => {
   it('installs the guide with its name, instructions and model, and indexes every topic', async () => {
     const { personaStore, knowledgeDir, enqueue, install } = await setup();
@@ -76,7 +87,24 @@ describe('ensureAmanGuide', () => {
       aliases: [],
     });
     expect(guideDocumentTitles(knowledgeDir)).toEqual(AMAN_GUIDE_TOPICS.map(topic => topic.title).sort());
+    expect(guideDocumentTitles(knowledgeDir)).toContain('Goals');
     expect(enqueue).toHaveBeenCalledTimes(AMAN_GUIDE_TOPICS.length);
+  });
+
+  it('omits the Goals topic while GOALS_ENABLED is off', async () => {
+    configuration.GOALS_ENABLED = false;
+    const { knowledgeDir, enqueue, install } = await setup();
+
+    await install();
+
+    const titles = guideDocumentTitles(knowledgeDir);
+    expect(titles).not.toContain('Goals');
+    expect(titles).toEqual(
+      AMAN_GUIDE_TOPICS.filter(topic => topic.id !== 'goals')
+        .map(topic => topic.title)
+        .sort(),
+    );
+    expect(enqueue).toHaveBeenCalledTimes(AMAN_GUIDE_TOPICS.length - 1);
   });
 
   it('does nothing new when run again on the same build', async () => {
