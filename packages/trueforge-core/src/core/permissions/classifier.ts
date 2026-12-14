@@ -48,6 +48,7 @@ import {
   PERSONA_SERVER_ID,
   USE_PERSONA_TOOL_NAME,
 } from '../personas/toolContract';
+import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../sandbox/constants';
 import {
   CANCEL_REMINDER_TOOL_NAME,
   isReminderToolName,
@@ -4036,6 +4037,13 @@ async function classifyBranch(action: SentinelAction, ctx: ClassifyContext): Pro
     }
     if (name === 'write_file' || name === 'apply_patch' || name === 'replace_text') {
       return classifySandboxWrite(action, ctx);
+    }
+    if (name === SANDBOX_READ_TOOL_RESULT_TOOL_NAME) {
+      return tier1Decision({
+        reason: 'tool_result_read_back',
+        reason_detail: 'Read back part of a saved tool result.',
+        sensitive_read: containsSecretPath(action.canonical_params),
+      });
     }
     if (
       name === 'run_registered_command' ||

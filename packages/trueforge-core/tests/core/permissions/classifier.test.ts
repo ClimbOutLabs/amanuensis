@@ -18,6 +18,7 @@ import type { Tier2ActionKind } from '../../../src/core/permissions/tier';
 import type { ClassifyContext, SentinelAction } from '../../../src/core/permissions/tierTypes';
 import { TOOL_GRANT_REASON, type ToolGrantKey, type ToolGrantStore } from '../../../src/core/permissions/toolGrants';
 import { createWebSearchTurnState } from '../../../src/core/permissions/webSearch';
+import { SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../../../src/core/sandbox/Sandbox';
 import { TEST_TOKEN_SCOPE, testApprovalOwner } from './approvalTokenFixtures';
 
 /**
@@ -80,6 +81,38 @@ function action(tool_name: string, canonical_params: Record<string, unknown>): S
     mcp_hints: {},
   };
 }
+
+describe('read-back tool classification', () => {
+  test('read_tool_result at a dump-dir path is Tier 1 with no card and no approval token', async () => {
+    const decision = await classifyTier(
+      action(SANDBOX_READ_TOOL_RESULT_TOOL_NAME, {
+        path: '/workspace/.aman/tool-results/list_items_0.txt',
+        head_lines: 40,
+      }),
+      makeCtx(),
+    );
+    expect(decision.tier).toBe(1);
+    expect(decision.reason).toBe('tool_result_read_back');
+    expect(decision.card).toBeNull();
+    expect(decision.approval_token_id).toBeNull();
+    expect(decision.sensitive_read).toBe(false);
+  });
+
+  test('a secret-looking read-back path still flags sensitive_read at Tier 1', async () => {
+    const decision = await classifyTier(
+      action(SANDBOX_READ_TOOL_RESULT_TOOL_NAME, {
+        path: '/workspace/.aman/tool-results/.git-credentials',
+        grep: 'token',
+      }),
+      makeCtx(),
+    );
+    expect(decision.tier).toBe(1);
+    expect(decision.reason).toBe('tool_result_read_back');
+    expect(decision.card).toBeNull();
+    expect(decision.approval_token_id).toBeNull();
+    expect(decision.sensitive_read).toBe(true);
+  });
+});
 
 describe('classifyTier shell matrix', () => {
   test('allowlisted mycmd runs silently as Tier 1', async () => {
