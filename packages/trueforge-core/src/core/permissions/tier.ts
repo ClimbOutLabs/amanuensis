@@ -18,10 +18,12 @@ export const TierSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]).de
 export const SANDBOX_COMMAND_REASON = 'sandbox_command';
 export const SANDBOX_FILE_WRITE_REASON = 'sandbox_file_write';
 export const SANDBOX_RUN_CODE_REASON = 'sandbox_run_code';
+export const TOOL_RESULT_READ_BACK_REASON = 'tool_result_read_back';
 export const SANDBOX_SILENT_REASONS: ReadonlySet<string> = new Set([
   SANDBOX_COMMAND_REASON,
   SANDBOX_FILE_WRITE_REASON,
   SANDBOX_RUN_CODE_REASON,
+  TOOL_RESULT_READ_BACK_REASON,
 ]);
 
 /** Tier 3 reason codes for cancelling a reminder and for pausing or resuming a schedule. Each asks every time. */

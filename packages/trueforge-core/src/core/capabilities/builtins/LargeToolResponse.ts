@@ -2,9 +2,14 @@ import dedent from 'dedent';
 import type { Logger } from 'winston';
 import { CHARS_PER_TOKEN, describeContentSize, estimateTokensForString } from '../../llm/usage';
 import type { ToolCallResult } from '../../mcp/executeToolCalls';
+import {
+  stripPagePicturesNote,
+  stripTrailingPicturesNoteForAccounting,
+  trailingPicturesNoteBlock,
+} from '../../permissions/webSearch';
 import type { ContextMessage } from '../../runtime/AgentThread.types';
 import type { Sandbox, SandboxInfo } from '../../sandbox/Sandbox';
-import { createSandboxLargeToolResponseGuidance, SANDBOX_SCHEMA_INFER_TAG } from '../../sandbox/Sandbox';
+import { createSandboxLargeToolResponseGuidance, SANDBOX_READ_TOOL_RESULT_TOOL_NAME } from '../../sandbox/Sandbox';
 import { TAVILY_EXTRACT_TOOL_NAME } from '../../search/TavilyClient';
 import type { AgentTracing } from '../../tracing/AgentTracing';
 import { extractErrorLogFields } from '../../util/errorLogFields';
@@ -163,7 +168,7 @@ export function jsonStructuralSummary(content: string): string | undefined {
   }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
+    parsed = JSON.parse(stripPagePicturesNote(content));
   } catch {
     return undefined;
   }
@@ -310,7 +315,7 @@ export function budgetPageText(input: { text: string; request: ReadonlySet<strin
 export function budgetExtractPages(input: { content: string; request: ReadonlySet<string> }): string | undefined {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(input.content);
+    parsed = JSON.parse(stripPagePicturesNote(input.content));
   } catch {
     return undefined;
   }
@@ -332,6 +337,77 @@ export function budgetExtractPages(input: { content: string; request: ReadonlySe
     pages.push({ ...page, text });
   }
   return changed ? JSON.stringify({ ...parsed, pages }) : undefined;
+}
+
+function renderedPageHeader(block: string): { headerLines: string[]; bodyRemainder: string } | undefined {
+  const lines = block.split('\n');
+  const isUrlLine = (line: string | undefined): boolean => line !== undefined && /^https?:\/\/\S+$/.test(line.trim());
+  let headerCount: number;
+  if (isUrlLine(lines[1])) {
+    headerCount = 2;
+  } else if (isUrlLine(lines[0])) {
+    // Brace-title render puts the URL first, then the title.
+    headerCount = 2;
+  } else {
+    return undefined;
+  }
+  if ((lines[headerCount] ?? '').startsWith('Fetched at: ')) {
+    headerCount += 1;
+  }
+  return { headerLines: lines.slice(0, headerCount), bodyRemainder: lines.slice(headerCount).join('\n') };
+}
+
+/**
+ * Budgets a rendered (markdown) Tavily extract per page with the shared
+ * budgetPageText core at the same equal-share rule as budgetExtractPages.
+ * The leading notice and trailing failure/warnings sections pass through
+ * whole. Returns undefined when nothing was trimmed. The pictures note is
+ * excluded from counting and re-appended once.
+ */
+function budgetRenderedExtractPages(input: { content: string; request: ReadonlySet<string> }): string | undefined {
+  const stripped = stripTrailingPicturesNoteForAccounting(input.content);
+  const note = trailingPicturesNoteBlock(input.content);
+  const blocks = stripped.split('\n\n');
+  type Segment = { kind: 'pass'; text: string } | { kind: 'page'; headerLines: string[]; bodyParts: string[] };
+  const segments: Segment[] = [];
+  let trailingPass = false;
+  for (const block of blocks) {
+    if (trailingPass || block.startsWith('Not fetched:') || block.startsWith('Warnings:')) {
+      trailingPass = true;
+      segments.push({ kind: 'pass', text: block });
+      continue;
+    }
+    const header = renderedPageHeader(block);
+    const current = segments[segments.length - 1];
+    if (header !== undefined) {
+      segments.push({ kind: 'page', headerLines: header.headerLines, bodyParts: [header.bodyRemainder] });
+    } else if (current?.kind === 'page') {
+      current.bodyParts.push(block);
+    } else {
+      segments.push({ kind: 'pass', text: block });
+    }
+  }
+  const pageCount = segments.filter(segment => segment.kind === 'page').length;
+  if (pageCount === 0) {
+    return undefined;
+  }
+  const maxTokens = Math.min(PAGE_READ_TOKEN_BUDGET, Math.floor(EXTRACT_READ_TOKEN_BUDGET / pageCount));
+  const assembled = segments
+    .map(segment => {
+      if (segment.kind === 'pass') {
+        return segment.text;
+      }
+      const parts = segment.bodyParts[0] === '' ? segment.bodyParts.slice(1) : segment.bodyParts;
+      const bodyText = parts.join('\n\n');
+      const budgetedBody = bodyText === '' ? '' : budgetPageText({ text: bodyText, request: input.request, maxTokens });
+      const headerText = segment.headerLines.join('\n');
+      return budgetedBody === '' ? headerText : `${headerText}\n${budgetedBody}`;
+    })
+    .join('\n\n');
+  if (assembled === stripped) {
+    return undefined;
+  }
+  return note === undefined ? assembled : `${assembled}\n\n${note}`;
 }
 
 /** Keeps the first and last lines of a long stream; a short one is returned unchanged. */
@@ -402,16 +478,24 @@ function applyIngestionBudgets(input: {
     }
     const content = result.message.content;
     const toolName = result.info.originalToolName;
+    // Host provenance only: a read-back result was bounded at its source, so
+    // stamp the dedicated marker and never re-budget it (G-02-3, V-04).
+    if (toolName === SANDBOX_READ_TOOL_RESULT_TOOL_NAME) {
+      result.outputPassThrough = true;
+      continue;
+    }
     let budgeted: string | undefined;
     if (input.sandbox && result.info.toolSet === input.sandbox) {
       budgeted = budgetSandboxOutput(content);
     } else if (toolName === TAVILY_EXTRACT_TOOL_NAME) {
       request ??= requestWordsOf(input.context);
-      budgeted = budgetExtractPages({ content, request });
+      budgeted = budgetExtractPages({ content, request }) ?? budgetRenderedExtractPages({ content, request });
     } else if (toolName === 'web_fetch') {
       request ??= requestWordsOf(input.context);
-      const text = budgetPageText({ text: content, request, maxTokens: PAGE_READ_TOKEN_BUDGET });
-      budgeted = text === content ? undefined : text;
+      const stripped = stripTrailingPicturesNoteForAccounting(content);
+      const note = trailingPicturesNoteBlock(content);
+      const text = budgetPageText({ text: stripped, request, maxTokens: PAGE_READ_TOKEN_BUDGET });
+      budgeted = text === stripped ? undefined : note === undefined ? text : `${text}\n\n${note}`;
     }
     if (budgeted !== undefined) {
       result.message.content = budgeted;
@@ -515,14 +599,13 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
   }): string {
     const { filePath, preview, originalContent, size, reason } = params;
     const steps: string[] = [
-      dedent`Use sandbox to read parts of the file or extract data.
-      Use ${SANDBOX_SCHEMA_INFER_TAG} to understand the schema.
-      The file's total size is given above. Plan reads against it, for example extract fields with a script or read sized ranges, instead of probing with small incremental reads.`,
+      dedent`Use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} to read parts of the saved file. Pass the path above as path, plus one of head_lines, tail_lines, or grep, to read sized ranges of the file itself.
+      The file's total size is given above. Plan reads against it instead of probing with small incremental reads.`,
     ];
 
     if (this.dynamicSubAgentsPresent) {
       steps.push(
-        `${createDynamicSubAgentLargeToolResponseGuidance()} The Agent must pass file path to sub-agent also.`,
+        `${createDynamicSubAgentLargeToolResponseGuidance()} The Agent must pass the file path to a sub-agent also so it can use ${SANDBOX_READ_TOOL_RESULT_TOOL_NAME} on the same saved file.`,
       );
     }
 
@@ -536,6 +619,8 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     return `The Agent has not seen this tool result. Do not present anything as if it came from this result.\n\nContent too large (${size}; ${reason}). Result saved to: ${filePath}.\n\n${guidance}${structureSection}\n\nIf the Agent cannot read the saved file, it must tell the user the result was too large to use and answer only from what it actually has, saying so.\n\nPreview (first and last ${String(this.previewNumberOfCharacters)} chars):\n${preview}`;
   }
 
+  // The pictures note is deliberately not stripped here: originalContent feeds
+  // spill bytes and preview provenance, which must keep their original meaning.
   private buildResultsWithInfo(results: ToolCallResult[], sandbox: Sandbox | undefined): ToolResultWithInfo[] {
     return results.map(toolCallResult => ({
       toolCallResult,
@@ -596,8 +681,9 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     // ~1MB allocation costing single-digit milliseconds once per oversized
     // result; threading the byte count through both exported summarizers
     // would not buy enough to justify the API churn.
+    const content = stripTrailingPicturesNoteForAccounting(stripPagePicturesNote(entry.originalContent));
     const generic = summarizeOversizedResult({
-      content: entry.originalContent,
+      content,
       collectionField: undefined,
       totalCount: undefined,
       totalDisplay: undefined,
@@ -611,7 +697,7 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     // human-readable text, give a bounded excerpt rather than the panic path.
     // Binary/hostile blobs still return undefined -> panic.
     return summarizeGenericTextResult({
-      content: entry.originalContent,
+      content,
       toolName,
     });
   }
@@ -635,7 +721,10 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     if (entry.toolCallResult.screen?.action === 'withheld') {
       return Promise.resolve(0);
     }
-    const preview = createContentPreview(entry.originalContent, this.previewNumberOfCharacters);
+    const preview = createContentPreview(
+      stripTrailingPicturesNoteForAccounting(entry.originalContent),
+      this.previewNumberOfCharacters,
+    );
 
     let newContent: string;
     let structured = false;
@@ -723,12 +812,20 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     const epoch = Date.now();
     const fileName = `${sanitizedName}_${String(index)}_${String(epoch)}.txt`;
     try {
+      const spilledContent = Buffer.from(entry.originalContent);
       const stored = await sandbox.writeArtifact({
         fileName,
-        content: Buffer.from(entry.originalContent),
+        content: spilledContent,
         sourceTool: entry.toolCallResult.info,
       });
-      const preview = createContentPreview(entry.originalContent, this.previewNumberOfCharacters);
+      // Sole registry population site (G-02-1): only this host spill path makes
+      // a file silently readable later. Registration failure leaves the file
+      // unregistered and the spill guidance below unchanged.
+      await sandbox.registerSpilledToolResult({ filePath: stored.filePath, content: spilledContent });
+      const preview = createContentPreview(
+        stripTrailingPicturesNoteForAccounting(entry.originalContent),
+        this.previewNumberOfCharacters,
+      );
       entry.toolCallResult.message.content = this.createFileDumpMessage({
         filePath: stored.filePath,
         preview,
@@ -756,7 +853,11 @@ export class LargeToolResponseProcessor implements ToolResponseProcessor {
     execution: Readonly<AgentThreadExecutionContext>,
   ): Promise<ToolResponseProcessorResult> {
     const sandbox = execution.sandbox;
-    const resultsWithInfo = this.buildResultsWithInfo(results, sandbox);
+    // Pass-through results (stamped read-backs) contribute nothing to totals
+    // and are never block targets in either pass; returned untouched.
+    const resultsWithInfo = this.buildResultsWithInfo(results, sandbox).filter(
+      entry => entry.toolCallResult.outputPassThrough !== true,
+    );
     let runningTotal = resultsWithInfo.reduce((sum, e) => sum + e.originalTokens, 0);
 
     if (runningTotal < this.individualTokenThreshold) {
