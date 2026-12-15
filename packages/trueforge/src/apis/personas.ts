@@ -93,7 +93,7 @@ export interface PersonasRouterDeps {
   /** Deleting a persona also removes its knowledge library database and pending upload blobs. */
   knowledgeDir: string;
   /** Installs or refreshes the built-in Aman guide for the requester, so the list shows it current. */
-  ensureAmanGuide: (input: { userId: string; modelProviderStore: IModelProviderStore }) => Promise<void>;
+  ensureAmanGuide: (input: { userId: string; modelProviderStore: IModelProviderStore }) => Promise<boolean>;
 }
 
 class PersonaDisclosureStaleError extends Error {

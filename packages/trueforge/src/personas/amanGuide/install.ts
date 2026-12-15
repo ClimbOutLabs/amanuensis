@@ -109,6 +109,7 @@ async function refreshGuideKnowledge(input: GuideKnowledgeInput): Promise<void> 
  * Installs Iris for one person, or refreshes her instructions and knowledge. Creates the persona on
  * first sight and keeps its id, so existing chats stay attached. Her name, model and aliases are
  * never rewritten after that. A name clash with a persona the person already made leaves it alone.
+ * Resolves true when her knowledge was refreshed, and false when a name clash left her alone.
  */
 export async function ensureAmanGuide(input: {
   personaStore: IPersonaStore;
@@ -118,7 +119,7 @@ export async function ensureAmanGuide(input: {
   knowledgeDir: string;
   enqueue: GuideKnowledgeInput['enqueue'];
   logger: { warn(message: string): void };
-}): Promise<void> {
+}): Promise<boolean> {
   const { personaStore, tenantId, userId, modelName, knowledgeDir, enqueue, logger } = input;
   const personaId = amanGuidePersonaId(userId);
   const key = { tenant_id: tenantId, created_by: userId, id: personaId };
@@ -147,9 +148,10 @@ export async function ensureAmanGuide(input: {
   } catch (error) {
     if (error instanceof PersonaNameConflictError) {
       logger.warn(`${AMAN_GUIDE_NAME} was not installed: the name "${AMAN_GUIDE_NAME}" is already in use.`);
-      return;
+      return false;
     }
     throw error;
   }
   await refreshGuideKnowledge({ knowledgeDir, tenantId, personaId, enqueue });
+  return true;
 }

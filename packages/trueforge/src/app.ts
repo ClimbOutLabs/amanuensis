@@ -502,7 +502,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
   }: {
     userId: string;
     modelProviderStore: IModelProviderStore;
-  }): Promise<void> => {
+  }): Promise<boolean> => {
     const modelName = await resolveDefaultChatModel({
       tenantId: TENANT_ID,
       modelProviderStore,
@@ -510,14 +510,14 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       logger: deps.logger,
     });
     if (modelName === undefined) {
-      return;
+      return false;
     }
     const indexer = getPersonaKnowledgeIndexer({
       knowledgeDir: configuration.PERSONA_KNOWLEDGE_DIR,
       modelDir: configuration.MEMORY_EMBEDDINGS_MODEL_DIR,
       logger: deps.logger,
     });
-    await ensureAmanGuide({
+    return ensureAmanGuide({
       personaStore: deps.personaStore,
       tenantId: TENANT_ID,
       userId,
