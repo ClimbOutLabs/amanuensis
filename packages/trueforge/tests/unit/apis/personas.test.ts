@@ -98,7 +98,7 @@ async function setup() {
       resolveModelProviderStore: () => modelProviderStore,
       resolveRequestContext: () => user,
       knowledgeDir,
-      ensureAmanGuide: () => Promise.resolve(),
+      ensureAmanGuide: () => Promise.resolve(true),
     }),
   );
   const sessionPersonas = mount(
