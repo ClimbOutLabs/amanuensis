@@ -518,7 +518,8 @@ export function createGoalsRouter<TTransaction>(deps: GoalsRouterDeps<TTransacti
     if (!configuration.GOALS_ENABLED) {
       return c.json({ error: { message: `Route not found: ${c.req.method} ${c.req.path}` } }, 404);
     }
-    return await next();
+    await next();
+    return;
   });
   router.openapi(listGoalsRoute, listHandler);
   router.openapi(createGoalRoute, createHandler);
