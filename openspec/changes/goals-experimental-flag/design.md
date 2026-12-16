@@ -1,10 +1,10 @@
 # Design: Goals behind an experimental feature flag
 
 Candidate: Phase 4 plans 04-01 to 04-04 at the candidate revision recorded in the plan summaries.
-Authority: openspec/changes/goals-experimental-flag/specs/goals-flag/spec.md, DEC-34, and owner decisions D-01 to D-05.
+Authority: openspec/changes/goals-experimental-flag/specs/goals-flag/spec.md, DEC-36, and owner decisions D-01 to D-05.
 Risk route: Standard.
 GOV-13 applies because this change owns one spec in its own pull request.
-GOV-11 applies because DEC-34 records the owner decisions in the same commit stream as the work.
+GOV-11 applies because DEC-36 records the owner decisions in the same commit stream as the work.
 
 ## Owner decisions
 
@@ -75,6 +75,16 @@ The committed OpenAPI spec still carries an empty Goals tag with zero paths.
 That tag is accepted documentation chrome because the spec is built without a goal store dep.
 No /api/v1/goals path appears in the committed spec or the generated SDK.
 The manual built-app signed-in journey with the flag unset remains for /gsd-verify-work per VALIDATION.md and is not claimed as passed here.
+
+## Panel disposition (GOV-14)
+
+Panel run 2026-12-15 on `opencode/muse-ember-1.1-free` (author `anthropic/claude-sonnet-5`, provider-separated), four lenses, all HOLD. Disposition by the owner on 2026-12-15:
+
+- Vertical V-01 (P1, stale open tab after restart): FIXED. The frontend refresh loop now re-reads capabilities and updates the Goals mount state, so an open tab follows an operator restart without a manual reload.
+- UI UI-01 (P1, `goals.enabled` mirrors the flag while chat tools also need standalone plus a goal store): ACCEPTED for this change. The page and API paths work in every topology that supplies a store; the chat-tool gap in distributed deployments is documented in `docs/goals.md` and is a follow-up owner decision, not a silent promise.
+- Decision citations in this change now name DEC-36 (the Goals decision), not DEC-34 (the WEB-07 amendment).
+- Operator documentation for `GOALS_ENABLED` added at `docs/goals.md`.
+- Remaining P2/P3 items (boundary-matrix completeness, multi-replica and stale-tab copy nuances, evidence wording) are accepted as recorded residuals by the owner on 2026-12-15; dissent is preserved in the panel records at `/tmp/panel-phase04-ember`.
 
 ## Panel requirement
 

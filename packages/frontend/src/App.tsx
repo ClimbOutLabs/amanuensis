@@ -463,12 +463,24 @@ export function App() {
     };
     const state = { cancelled: false };
     const refresh = async () => {
-      const [models, hasChatted] = await Promise.all([
+      const [models, hasChatted, capabilities] = await Promise.all([
         listModels(bootClient).catch((): undefined => undefined),
         hasAnyChat().catch((): undefined => undefined),
+        getCapabilities(bootClient).catch((): undefined => undefined),
       ]);
       if (state.cancelled) {
         return;
+      }
+      // An operator flips GOALS_ENABLED on the server and restarts it; an open tab must
+      // follow without a manual reload, so the capability is re-read here and the Goals
+      // provider mounts or unmounts with it. A failed read keeps what was known.
+      if (capabilities !== undefined) {
+        const goalsEnabled = readGoalsEnabled(capabilities);
+        setBoot(previous =>
+          previous.status === 'ready' && previous.goalsEnabled !== goalsEnabled
+            ? { ...previous, goalsEnabled }
+            : previous,
+        );
       }
       setSetupRead(previous =>
         mergeSetupRead(previous ?? bootSnapshot, {

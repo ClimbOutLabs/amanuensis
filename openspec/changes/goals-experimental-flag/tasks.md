@@ -31,7 +31,7 @@ Each wave ends green on its own tests plus changed-scope lint and the new-assert
 - [x] Prove a goal created while on stays intact in the store while off and reads back identical when on. (D-03)
 - [x] Widen the router guard pattern found by that proof so nested goal routes also refuse while off. (D-04)
 - [x] Run the full buildbox regression across test:trueforge, test:trueforge-ui, test:frontend, guide:check, and test:help-coverage. (D-05)
-- [x] Create this OpenSpec change and the DEC-34 record in openspec/DECISIONS.md. (GOV-11, GOV-13, GOV-16)
+- [x] Create this OpenSpec change and the DEC-36 record in openspec/DECISIONS.md. (GOV-11, GOV-13, GOV-16)
 - [ ] Keep the manual built-app signed-in journey with the flag unset for /gsd-verify-work. It is not claimed as passed by the automated suites.
 
 ## Merge gate

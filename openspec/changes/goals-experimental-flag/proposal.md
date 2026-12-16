@@ -37,7 +37,7 @@ Removing Goals entirely is a separate future phase if the owner wants it.
 - D-03 preserves stored goals untouched and unreachable while off.
 - D-04 requires absence rather than refusal as the primary behavior, with a dispatch recheck as defense in depth.
 - D-05 requires dormancy rather than deletion.
-- These decisions are recorded in openspec/DECISIONS.md as DEC-34 per GOV-11.
+- These decisions are recorded in openspec/DECISIONS.md as DEC-36 per GOV-11.
 - INV-01 least privilege applies to the dispatch rechecks.
 - INV-14 applies if any conflict with the invariants appears.
 
