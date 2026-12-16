@@ -54,6 +54,7 @@ const TOOL_KINDS: Record<string, Kind> = {
   'web-search/tavily_search': 'reads',
   'web-search/tavily_extract': 'reads',
   'sandbox/apply_patch': 'inside',
+  'sandbox/read_tool_result': 'inside',
   'sandbox/replace_text': 'inside',
   'sandbox/write_file': 'inside',
   'documents/create_document_report': 'inside',
