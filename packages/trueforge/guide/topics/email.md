@@ -30,7 +30,9 @@ Click **Answer the one that's waiting** on the new chat screen. Aman finds the o
 
 ## Write and send a reply
 
-Sending an email takes two steps, and you approve each one. Aman can't send anything you have not first approved as a draft.
+Sending an email always asks you first. Nothing goes out without your OK on a card that shows the whole email. You can save a draft first, or send in one step.
+
+Save a draft first:
 
 1. Ask Aman to reply, such as "Reply to Dana and say Thursday works".
 2. Aman writes the email. A card asks "Save this draft?" It shows the account it goes from, who it goes to, the subject and the full text. Anything else that goes with the email, such as an attached file, is listed under the text.
@@ -41,12 +43,21 @@ Sending an email takes two steps, and you approve each one. Aman can't send anyt
 4. Tell Aman to send it, such as "Send it". A second card asks "Send this email?" It shows the same email again.
 5. Choose a button on the send card.
    - **Send** sends it.
-   - **Change it** goes back to the draft step. Aman shows you a new draft, and sends only after you approve that one.
+   - **Change it** asks Aman to change it first. You get a new card with the changed email, and Aman sends only after you approve that one.
    - **Don't send** stops it. Nothing is sent, and the draft stays in your Drafts folder.
 
-If Aman tries to send an email you have not approved as a draft, or one that differs from the draft you approved, the send is refused and no send card appears. Aman has to show you a draft first.
+Send in one step, with an account connected with an app password:
 
-A forward works the same way. The first card shows your note, the message being forwarded and the names of the files sent with it, and approving it only keeps the forward as a draft. The second card sends it.
+1. Ask Aman to send the email, such as "Email Dana and say Thursday works".
+2. One card asks "Send this email?" It shows the account it goes from, who it goes to, the subject and the full text.
+3. Choose a button on the send card.
+   - **Send** sends it.
+   - **Change it** asks Aman to change it first. You get a new card with the changed email.
+   - **Don't send** stops it. Nothing is sent.
+
+What goes out is exactly what the card showed. If the email changed after you approved the card, Aman does not send it and asks again. With Gmail, sending still takes the draft step first.
+
+A forward works in two steps. The first card shows your note, the message being forwarded and the names of the files sent with it, and approving it only keeps the forward as a draft. The second card sends it.
 
 Saving a draft asks every time, and so does sending.
 

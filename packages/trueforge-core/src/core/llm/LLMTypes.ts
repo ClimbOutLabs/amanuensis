@@ -295,6 +295,18 @@ export const InternalToolCallInfoSchema = z.object({
     .describe(
       "Set when the call is a send through the host's own Email sidecar, so approving it checks the Email list. Never model-authored.",
     ),
+  mail_step: z
+    .enum(['keep', 'send'])
+    .optional()
+    .describe(
+      'What the card for a mail call through the host\'s own Email sidecar presented, settled when the card was made: "keep" saves the message as a draft and sends nothing, "send" sends it. Dispatch runs this, never a fresh read of the draft state. Never model-authored.',
+    ),
+  mail_draft_backed: z
+    .boolean()
+    .optional()
+    .describe(
+      'Set beside mail_step on a mail call: true when its card presented a send backed by an approved draft, so the send must use that draft up and must not go out without it. Never model-authored.',
+    ),
   standing_grant_barred: z
     .boolean()
     .optional()

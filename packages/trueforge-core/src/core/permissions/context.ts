@@ -74,8 +74,9 @@ export interface SentinelServices {
    */
   mail_list_loaded: (input: { tenant_id: string; created_by: string }) => Promise<MailListLoadedResult>;
   /**
-   * The Email drafts the person approved and has not sent yet. A send or a forward through the Email
-   * connector goes out only when it matches one. The default keeps them in memory.
+   * The Email drafts the person approved and has not sent yet. A send backed by one uses it up, and
+   * a forward through the Email connector is kept as one before it can go out. The default keeps
+   * them in memory.
    */
   mail_approved_drafts: ApprovedMailDrafts;
   /**

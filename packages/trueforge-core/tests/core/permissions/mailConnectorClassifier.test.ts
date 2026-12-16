@@ -1,5 +1,6 @@
 import { approvalCardForGatedCall, classifyTier } from '../../../src/core/permissions/classifier';
 import { defaultSentinelServices } from '../../../src/core/permissions/context';
+import { verifyPreDispatch } from '../../../src/core/permissions/dispatch';
 import type { ClassifyContext, SentinelAction } from '../../../src/core/permissions/tierTypes';
 import { createWebSearchTurnState } from '../../../src/core/permissions/webSearch';
 
@@ -41,7 +42,7 @@ function hostMailCall(
 
 function makeCtx(): ClassifyContext {
   return {
-    // Most tests here are about one card, so the draft step counts as done; the draft-first tests use a real record.
+    // Most tests here are about one card, so a draft record counts as on file; the send tests use a real record.
     services: {
       ...defaultSentinelServices({ pinned_path: '/usr/bin:/bin' }),
       mail_approved_drafts: everyMailDraftApproved,
@@ -419,7 +420,7 @@ describe('Email connector classifier', () => {
     });
   });
 
-  describe('a message is a draft the person approved before it can be sent', () => {
+  describe('saving a draft and sending are separate steps', () => {
     const LISTED = 'dana@example.com';
     const BODY = 'Hi Dana,\n\nThe terms look fine to me.\n\nNora';
     const MESSAGE = { recipients: [LISTED], subject: SUBJECT, body: BODY };
@@ -443,18 +444,23 @@ describe('Email connector classifier', () => {
       await ctx.services.mail_approved_drafts.add({ ...OWNER, key: mailDraftKey({ tool_name, params }) });
     }
 
-    it('refuses a send with no approved draft, shows no card, and says to save a draft first', async () => {
+    it('asks on a send card for a send with no approved draft, and holds it until the person answers', async () => {
       const decision = await classifyTier(hostMailCall('send_email', MESSAGE, OUTBOUND_WRITE), ctxWithDrafts());
-      expect(decision).toMatchObject({ tier: 3, auto_deny: 'draft_first', card: null });
-      expect(decision.reason_detail).toContain('save_draft');
+      expect(decision).toMatchObject({ tier: 3, auto_deny: null, reason: 'mail_send', mail_send: true });
+      expect(decision.card?.email).toMatchObject({ action: 'send', subject: SUBJECT, body: BODY });
+      expect(decision.card?.mail_draft ?? null).toBeNull();
+      expect(decision.approval_token_id).not.toBeNull();
     });
 
-    it('refuses a send to a new address with no approved draft, before any new-recipient card', async () => {
+    it('asks with the new-recipient card, as a send, for a send to a new address with no approved draft', async () => {
       const decision = await classifyTier(
         hostMailCall('send_email', { ...MESSAGE, recipients: ['stranger@example.com'] }, OUTBOUND_WRITE),
         ctxWithDrafts(),
       );
-      expect(decision).toMatchObject({ auto_deny: 'draft_first', card: null });
+      expect(decision).toMatchObject({ tier: 3, auto_deny: null, reason: 'mail_new_recipient', mail_send: true });
+      expect(decision.card?.mail_draft ?? null).toBeNull();
+      expect(decision.card?.plain_what).toContain('Approving adds them to your send list and sends.');
+      expect(decision.card?.email).toMatchObject({ action: 'send', subject: SUBJECT, body: BODY });
     });
 
     it('asks to save a draft with the whole message on the card, and no answer covers the next draft', async () => {
@@ -474,7 +480,7 @@ describe('Email connector classifier', () => {
       expect(decision.card?.email).toMatchObject({ action: 'send', subject: SUBJECT, body: BODY });
     });
 
-    it('treats the same message written with other line endings and address case as the same draft', async () => {
+    it('asks to send the same message written with other line endings and address case', async () => {
       const ctx = ctxWithDrafts();
       await approveDraft(ctx, 'save_draft', { ...MESSAGE, body: 'Line one\r\nLine two  ' });
       const decision = await classifyTier(
@@ -488,19 +494,26 @@ describe('Email connector classifier', () => {
       expect(decision).toMatchObject({ auto_deny: null, reason: 'mail_send' });
     });
 
-    it.each([
-      ['a changed text', { ...MESSAGE, body: `${BODY} One more thing.` }],
-      ['a changed subject', { ...MESSAGE, subject: 'Another subject' }],
-      ['another recipient', { ...MESSAGE, recipients: ['pippa@example.com'] }],
-      ['an added copy', { ...MESSAGE, cc: ['pippa@example.com'] }],
-      ['an added hidden copy', { ...MESSAGE, bcc: ['pippa@example.com'] }],
-      ['an added file', { ...MESSAGE, attachments: ['/files/lease.pdf'] }],
-    ])('refuses a send with %s, because that is not the draft the person approved', async (_what, changed) => {
-      const ctx = ctxWithDrafts();
-      await approveDraft(ctx, 'save_draft', MESSAGE);
-      const decision = await classifyTier(hostMailCall('send_email', changed, OUTBOUND_WRITE), ctx);
-      expect(decision).toMatchObject({ auto_deny: 'draft_first', card: null });
-    });
+    const CHANGED_SENDS: Array<[string, Record<string, unknown>, string]> = [
+      ['a changed text', { ...MESSAGE, body: `${BODY} One more thing.` }, 'mail_send'],
+      ['a changed subject', { ...MESSAGE, subject: 'Another subject' }, 'mail_send'],
+      ['another recipient', { ...MESSAGE, recipients: ['pippa@example.com'] }, 'mail_new_recipient'],
+      ['an added copy', { ...MESSAGE, cc: ['pippa@example.com'] }, 'mail_new_recipient'],
+      ['an added hidden copy', { ...MESSAGE, bcc: ['pippa@example.com'] }, 'mail_new_recipient'],
+      ['an added file', { ...MESSAGE, attachments: ['/files/lease.pdf'] }, 'mail_send'],
+    ];
+    it.each(CHANGED_SENDS)(
+      'asks on a card showing %s, because a changed message is a new send, not the approved draft',
+      async (_what, changed, reason) => {
+        const ctx = ctxWithDrafts();
+        await approveDraft(ctx, 'save_draft', MESSAGE);
+        const decision = await classifyTier(hostMailCall('send_email', changed, OUTBOUND_WRITE), ctx);
+        expect(decision).toMatchObject({ tier: 3, auto_deny: null, reason });
+        expect(decision.card).not.toBeNull();
+        expect(decision.card?.email?.subject).toBe(changed['subject'] ?? SUBJECT);
+        expect(decision.card?.email?.body).toBe(changed['body'] ?? BODY);
+      },
+    );
 
     it('does not let an approved draft of a new message stand in for a forward', async () => {
       const ctx = ctxWithDrafts();
@@ -558,6 +571,73 @@ describe('Email connector classifier', () => {
       expect(decision).toMatchObject({ auto_deny: null, reason: 'mail_new_recipient' });
       expect(decision.card?.mail_draft).toBe(true);
       expect(decision.mail_send ?? false).toBe(false);
+    });
+  });
+
+  describe('a send dispatches only what its card showed', () => {
+    const MESSAGE = { recipients: ['dana@example.com'], subject: SUBJECT, body: 'Hi Dana.' };
+
+    function ctxWithList(): ClassifyContext {
+      const ctx = makeCtx();
+      return {
+        ...ctx,
+        services: {
+          ...ctx.services,
+          mail_listed_addresses: () => Promise.resolve(['dana@example.com']),
+          mail_accounts: () =>
+            Promise.resolve({ accounts: ['nora@mail.example'], default_account: 'nora@mail.example' }),
+        },
+      };
+    }
+
+    it('clears a dispatch that matches the approved send card exactly', async () => {
+      const ctx = ctxWithList();
+      const decision = await classifyTier(hostMailCall('send_email', MESSAGE, OUTBOUND_WRITE), ctx);
+      expect(decision.approval_token_id).not.toBeNull();
+      const result = await verifyPreDispatch({
+        call: {
+          tool_name: 'send_email',
+          tool_type: 'mcp',
+          canonical_params: MESSAGE,
+          tier: 3,
+          approval_token_id: decision.approval_token_id,
+          approval_binding: null,
+          shell_binding: null,
+        },
+        ctx: { ...ctx, offline: false },
+      });
+      expect(result).toBeUndefined();
+    });
+
+    it('refuses a dispatch whose text differs from the card, and spends the approval', async () => {
+      const ctx = ctxWithList();
+      const decision = await classifyTier(hostMailCall('send_email', MESSAGE, OUTBOUND_WRITE), ctx);
+      const changed = await verifyPreDispatch({
+        call: {
+          tool_name: 'send_email',
+          tool_type: 'mcp',
+          canonical_params: { ...MESSAGE, body: 'A different text.' },
+          tier: 3,
+          approval_token_id: decision.approval_token_id,
+          approval_binding: null,
+          shell_binding: null,
+        },
+        ctx: { ...ctx, offline: false },
+      });
+      expect(changed).toMatch(/Approval invalid/i);
+      const approved = await verifyPreDispatch({
+        call: {
+          tool_name: 'send_email',
+          tool_type: 'mcp',
+          canonical_params: MESSAGE,
+          tier: 3,
+          approval_token_id: decision.approval_token_id,
+          approval_binding: null,
+          shell_binding: null,
+        },
+        ctx: { ...ctx, offline: false },
+      });
+      expect(approved).toMatch(/already used|invalid/i);
     });
   });
 

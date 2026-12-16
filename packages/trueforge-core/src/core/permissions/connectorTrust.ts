@@ -19,7 +19,7 @@ export const CALDAV_PRIVATE_READ_REASON = 'caldav_private_read';
 /** A send through the operator's own Email sidecar. It always asks, and approving it checks the Email list. */
 export const MAIL_SEND_REASON = 'mail_send';
 
-/** A draft through the operator's own Email sidecar. It always asks, and only an approved draft can be sent. */
+/** A draft through the operator's own Email sidecar. It always asks, and saving one sends nothing. */
 export const MAIL_DRAFT_REASON = 'mail_draft';
 
 /** A send or a draft through the operator's own Email sidecar to an address not yet on the Email list. */
