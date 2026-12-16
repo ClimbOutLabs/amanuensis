@@ -10,8 +10,8 @@ Goals is off by default. To turn it on, set this in `packages/trueforge/.env` an
 GOALS_ENABLED=true
 ```
 
-| Variable | What it does | Default |
-| --- | --- | --- |
+| Variable        | What it does                                                                                                                                            | Default |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `GOALS_ENABLED` | Turns Goals on. While it is off, Aman has no Goals at all: no Goals entry in the sidebar, no Goals page, no goal tools in chat, and no Goals help page. | `false` |
 
 There is no in-app switch. The value is read once at server start, so a change takes effect only after a restart. Any open browser tab picks the change up on its next focus or refresh, without a manual reload.
