@@ -50,6 +50,14 @@ export const VoiceCapabilitySchema = z
 
 export type VoiceCapability = z.infer<typeof VoiceCapabilitySchema>;
 
+export const GoalsCapabilitySchema = z
+  .object({
+    enabled: z.boolean().describe('Whether the Goals feature is turned on for this server (`GOALS_ENABLED`).'),
+  })
+  .openapi('GoalsCapability');
+
+export type GoalsCapability = z.infer<typeof GoalsCapabilitySchema>;
+
 /**
  * Read-only status of the memory recall screen: it classifies recalled memory as it would be
  * injected into the model's context. The classifier sidecar's URL and token are
@@ -219,6 +227,7 @@ const CapabilitiesDataSchema = z
     skill: SkillCapabilitySchema,
     settings: SettingsCapabilitySchema,
     voice: VoiceCapabilitySchema,
+    goals: GoalsCapabilitySchema,
     memory_screen: MemoryScreenCapabilitySchema,
     tool_output_screen: ToolOutputScreenCapabilitySchema.optional(),
     memory_defaults: MemoryDefaultsCapabilitySchema,

@@ -4,15 +4,28 @@ import path from 'node:path';
 
 import { createLogger } from 'winston';
 
+import configuration from '../../../../src/config';
 import { migrateSqliteToLatest } from '../../../../src/db/migrateSqlite';
 import { createSqliteDb } from '../../../../src/db/sqlite/client';
 import { SqlitePersonaStore } from '../../../../src/db/sqlite/persona-store/SqlitePersonaStore';
+import { personaKnowledgeLocation } from '../../../../src/personaKnowledge/knowledgePaths';
+import { openPersonaKnowledgeRepository } from '../../../../src/personaKnowledge/sqliteKnowledgeRepository';
 import { amanGuidePersonaId } from '../../../../src/personas/amanGuide/identity';
 import { ensureAmanGuide } from '../../../../src/personas/amanGuide/install';
 import { createGuideSeeder, seedExistingGuides } from '../../../../src/personas/amanGuide/seed';
+import { EMBEDDING_DIMENSIONS } from '../../../../src/runtime/memory/embeddingModel';
 
 const TENANT = 'default';
 const MODEL = 'tokenfactory/guide-model';
+const originalGoalsEnabled = configuration.GOALS_ENABLED;
+
+beforeEach(() => {
+  configuration.GOALS_ENABLED = true;
+});
+
+afterEach(() => {
+  configuration.GOALS_ENABLED = originalGoalsEnabled;
+});
 
 async function setup() {
   const db = createSqliteDb(':memory:');
@@ -32,7 +45,23 @@ async function setup() {
       enqueue: jest.fn(),
       logger,
     });
-  return { personaStore, logger, installFor };
+  return { personaStore, knowledgeDir, logger, installFor };
+}
+
+function guideDocumentTitles(knowledgeDir: string, userId: string): string[] {
+  const repo = openPersonaKnowledgeRepository({
+    dbPath: personaKnowledgeLocation({ knowledgeDir, tenantId: TENANT, personaId: amanGuidePersonaId(userId) }).dbPath,
+    dimensions: EMBEDDING_DIMENSIONS,
+  });
+  try {
+    return repo
+      .listDocuments()
+      .filter(document => document.source_label.startsWith('Iris, build '))
+      .map(document => document.title)
+      .sort();
+  } finally {
+    repo.close();
+  }
 }
 
 async function irisFor(personaStore: SqlitePersonaStore, userId: string) {
@@ -97,7 +126,39 @@ describe('createGuideSeeder', () => {
     expect(await personaStore.listPersonas({ tenant_id: TENANT, created_by: 'person-b' })).toHaveLength(1);
   });
 
-  it('logs a failed install once and resolves, so boot and sign-in are not blocked', async () => {
+  it('retries after a no-model seed and removes the Goals page on the next call while the flag is off', async () => {
+    configuration.GOALS_ENABLED = true;
+    const { knowledgeDir, logger, installFor } = await setup();
+    const userId = 'person-goals-off';
+    await installFor(userId)();
+    expect(guideDocumentTitles(knowledgeDir, userId)).toContain('Goals');
+
+    configuration.GOALS_ENABLED = false;
+    const seed = createGuideSeeder({ logger });
+    const noModel = jest.fn(() => Promise.resolve(false));
+
+    await expect(seed(userId, noModel)).resolves.toBeUndefined();
+    expect(guideDocumentTitles(knowledgeDir, userId)).toContain('Goals');
+
+    await seed(userId, installFor(userId));
+
+    expect(noModel).toHaveBeenCalledTimes(1);
+    expect(guideDocumentTitles(knowledgeDir, userId)).not.toContain('Goals');
+  });
+
+  it('does not cache a no-op install, and caches a completed install', async () => {
+    const { logger } = await setup();
+    const seed = createGuideSeeder({ logger });
+    const install = jest.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+
+    await seed('person-noop', install);
+    await seed('person-noop', install);
+    await seed('person-noop', install);
+
+    expect(install).toHaveBeenCalledTimes(2);
+  });
+
+  it('logs a failed install, resolves, and retries it on the next request, so boot and sign-in are not blocked', async () => {
     const { logger } = await setup();
     const seed = createGuideSeeder({ logger });
     const failing = jest.fn(() => Promise.reject(new Error('disk is full')));
@@ -105,12 +166,11 @@ describe('createGuideSeeder', () => {
     await expect(seed('person-c', failing)).resolves.toBeUndefined();
     await expect(seed('person-c', failing)).resolves.toBeUndefined();
 
-    expect(failing).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(
-      'Iris could not be set up. Aman will try again the next time the server starts.',
-      { reason: 'disk is full' },
-    );
+    expect(failing).toHaveBeenCalledTimes(2);
+    expect(logger.warn).toHaveBeenCalledTimes(2);
+    expect(logger.warn).toHaveBeenCalledWith('Iris could not be set up. Aman will try again on the next request.', {
+      reason: 'disk is full',
+    });
   });
 });
 

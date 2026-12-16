@@ -5,6 +5,7 @@
 import { OpenAPIHono, type RouteHandler } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import type { ResolveRequestContext } from '../auth/identity';
+import configuration from '../config';
 import type { IAgentStore } from '../db/agentStore';
 import type { ISkillStore } from '../db/skillStore';
 import type { ISpaceStore } from '../db/spaceStore';
@@ -513,6 +514,13 @@ export function createGoalsRouter<TTransaction>(deps: GoalsRouterDeps<TTransacti
   };
 
   const router = new OpenAPIHono();
+  router.use('*', async (c, next) => {
+    if (!configuration.GOALS_ENABLED) {
+      return c.json({ error: { message: `Route not found: ${c.req.method} ${c.req.path}` } }, 404);
+    }
+    await next();
+    return;
+  });
   router.openapi(listGoalsRoute, listHandler);
   router.openapi(createGoalRoute, createHandler);
   router.openapi(getGoalRoute, getHandler);

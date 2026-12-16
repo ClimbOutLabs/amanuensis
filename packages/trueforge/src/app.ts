@@ -502,7 +502,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
   }: {
     userId: string;
     modelProviderStore: IModelProviderStore;
-  }): Promise<void> => {
+  }): Promise<boolean> => {
     const modelName = await resolveDefaultChatModel({
       tenantId: TENANT_ID,
       modelProviderStore,
@@ -510,14 +510,14 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       logger: deps.logger,
     });
     if (modelName === undefined) {
-      return;
+      return false;
     }
     const indexer = getPersonaKnowledgeIndexer({
       knowledgeDir: configuration.PERSONA_KNOWLEDGE_DIR,
       modelDir: configuration.MEMORY_EMBEDDINGS_MODEL_DIR,
       logger: deps.logger,
     });
-    await ensureAmanGuide({
+    return ensureAmanGuide({
       personaStore: deps.personaStore,
       tenantId: TENANT_ID,
       userId,
@@ -880,7 +880,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
       authMiddleware,
     ),
   );
-  if (deps.goalStore !== undefined) {
+  if (configuration.GOALS_ENABLED && deps.goalStore !== undefined) {
     const goalStore = deps.goalStore;
     app.route(
       '/api/v1/goals',
@@ -1627,7 +1627,10 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         schedules: configuration.STANDALONE
           ? { store: deps.scheduleStore, withTransaction: deps.withTransaction }
           : undefined,
-        goals: configuration.STANDALONE && deps.goalStore !== undefined ? { goalStore: deps.goalStore } : undefined,
+        goals:
+          configuration.GOALS_ENABLED && configuration.STANDALONE && deps.goalStore !== undefined
+            ? { goalStore: deps.goalStore }
+            : undefined,
       }),
       authMiddleware,
     ),

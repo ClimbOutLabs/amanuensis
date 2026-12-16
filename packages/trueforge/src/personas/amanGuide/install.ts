@@ -1,6 +1,7 @@
 import { AMAN_GUIDE_NAME } from '@truefoundry/trueforge-core/core/personas/guide';
 import { createHash } from 'node:crypto';
 import { rm } from 'node:fs/promises';
+import configuration from '../../config';
 import { PersonaNameConflictError, type IPersonaStore } from '../../db/personaStore';
 import { blobPath, writeKnowledgeBlob } from '../../personaKnowledge/knowledgeIndexer';
 import { ensurePersonaKnowledgeRoot, personaKnowledgeLocation } from '../../personaKnowledge/knowledgePaths';
@@ -59,7 +60,12 @@ async function refreshGuideKnowledge(input: GuideKnowledgeInput): Promise<void> 
     // Pages still to place, by label. Two pages with the same title and text share a label, so each label
     // holds a list and one stored document is kept for each page in it.
     const missing = new Map<string, AmanGuideTopic[]>();
-    for (const topic of AMAN_GUIDE_TOPICS) {
+    // While Goals is off, the Goals page is left out of the set below. The stale-document deletion then
+    // removes any already-indexed Goals page, and turning the flag back on re-indexes it unchanged.
+    const topics = configuration.GOALS_ENABLED
+      ? AMAN_GUIDE_TOPICS
+      : AMAN_GUIDE_TOPICS.filter(topic => topic.id !== 'goals');
+    for (const topic of topics) {
       const label = amanGuideTopicLabel(topic);
       missing.set(label, [...(missing.get(label) ?? []), topic]);
     }
@@ -103,6 +109,7 @@ async function refreshGuideKnowledge(input: GuideKnowledgeInput): Promise<void> 
  * Installs Iris for one person, or refreshes her instructions and knowledge. Creates the persona on
  * first sight and keeps its id, so existing chats stay attached. Her name, model and aliases are
  * never rewritten after that. A name clash with a persona the person already made leaves it alone.
+ * Resolves true when her knowledge was refreshed, and false when a name clash left her alone.
  */
 export async function ensureAmanGuide(input: {
   personaStore: IPersonaStore;
@@ -112,7 +119,7 @@ export async function ensureAmanGuide(input: {
   knowledgeDir: string;
   enqueue: GuideKnowledgeInput['enqueue'];
   logger: { warn(message: string): void };
-}): Promise<void> {
+}): Promise<boolean> {
   const { personaStore, tenantId, userId, modelName, knowledgeDir, enqueue, logger } = input;
   const personaId = amanGuidePersonaId(userId);
   const key = { tenant_id: tenantId, created_by: userId, id: personaId };
@@ -141,9 +148,10 @@ export async function ensureAmanGuide(input: {
   } catch (error) {
     if (error instanceof PersonaNameConflictError) {
       logger.warn(`${AMAN_GUIDE_NAME} was not installed: the name "${AMAN_GUIDE_NAME}" is already in use.`);
-      return;
+      return false;
     }
     throw error;
   }
   await refreshGuideKnowledge({ knowledgeDir, tenantId, personaId, enqueue });
+  return true;
 }

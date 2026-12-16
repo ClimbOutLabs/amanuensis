@@ -27,6 +27,7 @@ import { SandboxCatalog } from '../../src/catalog/SandboxCatalog';
 import { SkillCatalog } from '../../src/catalog/SkillCatalog';
 import configuration, { TrueForgeAuthMode } from '../../src/config';
 import { BriefItemCompletionStore } from '../../src/db/briefItemCompletionStore';
+import { GoalStore } from '../../src/db/goalStore';
 import type { IMcpServerStore } from '../../src/db/mcpServerStore';
 import { McpServerWithAuthStore } from '../../src/db/McpServerWithAuthStore';
 import { migrateSqliteToLatest } from '../../src/db/migrateSqlite';
@@ -64,6 +65,7 @@ import { createChatImageService } from '../../src/runtime/chatImages/chatImageSe
 import { createImageReencoder } from '../../src/runtime/chatImages/reencodeInSandbox';
 import { ChatSearchIndexer } from '../../src/runtime/chatSearchIndexing';
 import { EventSubscriptionRegistry } from '../../src/runtime/event-subscription';
+import { createGoalStoreAdapter } from '../../src/runtime/goals/goalStoreAdapter';
 import { allowedRecipientsFileHash, renderAllowedRecipientsFile } from '../../src/runtime/mailAllowedRecipients';
 import { memoryBackgroundWorkSettled } from '../../src/runtime/memory/memoryBackgroundWork';
 import { startNightlyMemoryJob, type NightlyMemoryJob } from '../../src/runtime/memory/nightlyService';
@@ -147,6 +149,7 @@ function buildApp(input: {
   /** The tidy-up the Memory settings page starts, for this database. */
   memoryTidy: (db: SqliteDb) => NightlyMemoryJob;
   mailSendList: MailSendListFiles | undefined;
+  goals?: boolean | undefined;
 }): ReturnType<typeof createServerApp> {
   const { db, sandboxProvider, turnDrains, mailSendList } = input;
   const sessionStore = new SqliteSessionStore(db);
@@ -262,6 +265,7 @@ function buildApp(input: {
     resolveImportAgentStore: () => agentStore,
     resolveSandboxProviderStore: () => sandboxProviderStore,
     resolveSkillStore: () => skillStore,
+    ...(input.goals === true ? { goalStore: createGoalStoreAdapter({ store: new GoalStore(db), db }) } : {}),
   });
 }
 
@@ -284,6 +288,8 @@ export async function startApprovalTestServer(options?: {
   memoryTidy?: boolean | undefined;
   /** Gives the server an Email send list and the stand-in mail accounts, so an approved Email send can go out. */
   mailSendList?: boolean | undefined;
+  /** Hands the app a goal store, as main.ts does, so the Goals routes can be mounted. */
+  goals?: boolean | undefined;
 }): Promise<ApprovalTestServer> {
   const localSignIn = options?.localSignIn === true;
   const authenticator = options?.authenticator ?? createAuthenticator({ mode: TrueForgeAuthMode.Standalone });
@@ -406,6 +412,7 @@ export async function startApprovalTestServer(options?: {
     turnDrains,
     memoryTidy,
     mailSendList,
+    goals: options?.goals,
   });
 
   return {
@@ -425,6 +432,7 @@ export async function startApprovalTestServer(options?: {
         turnDrains,
         memoryTidy,
         mailSendList,
+        goals: options?.goals,
       });
     },
     mcp,

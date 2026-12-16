@@ -222,6 +222,20 @@ describe('SidebarLayout Chats entry', () => {
   });
 });
 
+describe('SidebarLayout without a GoalsProvider', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('shows no Goals rail button and no Goals page', () => {
+    renderSidebarLayout();
+
+    expect(screen.queryByRole('button', { name: 'Goals' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Goals' })).toBeNull();
+    expect(screen.queryByText('New goal')).toBeNull();
+  });
+});
+
 function mockSpaceStore(): SpaceStore {
   return {
     list: vi.fn(async () => []),

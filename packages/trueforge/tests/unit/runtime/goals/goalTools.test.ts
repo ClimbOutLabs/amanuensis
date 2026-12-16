@@ -2,6 +2,7 @@ import type { CallToolResponse } from '@truefoundry/trueforge-core/core';
 import { isCallToolResponseResult } from '@truefoundry/trueforge-core/core/mcp/IMCPServer';
 import { NOOP_AGENT_TRACING } from '@truefoundry/trueforge-core/core/tracing/NoopAgentTracing';
 import winston from 'winston';
+import configuration from '../../../../src/config';
 import { GoalToolSet } from '../../../../src/runtime/goals/goalCapability';
 import { createGoalService } from '../../../../src/runtime/goals/goalService';
 import {
@@ -44,6 +45,50 @@ function setup() {
 }
 
 describe('goal tools', () => {
+  const originalGoalsEnabled = configuration.GOALS_ENABLED;
+
+  beforeEach(() => {
+    configuration.GOALS_ENABLED = true;
+  });
+
+  afterEach(() => {
+    configuration.GOALS_ENABLED = originalGoalsEnabled;
+  });
+
+  it('refuses create_goal with an error and no store write while GOALS_ENABLED is off', async () => {
+    configuration.GOALS_ENABLED = false;
+    const { store, tools } = setup();
+    const draftInput = fundraiserDraft();
+
+    const refused = toolText(
+      await tools.callTool({
+        name: 'create_goal',
+        arguments: {
+          title: draftInput.title,
+          outcome: draftInput.outcome,
+          agent_name: 'fundraiser-helper',
+        },
+      }),
+    );
+
+    expect(refused).toContain('Goals are turned off on this server');
+    expect([...store.goals.values()]).toHaveLength(0);
+  });
+
+  it('refuses request_goal_check with an error and no new cycle while GOALS_ENABLED is off', async () => {
+    const { store, agents, skills, tools } = setup();
+    const service = createGoalService({ store, agentStore: agents, skillStore: skills, now: () => FIXED_NOW });
+    const draft = await service.createDraft(ownerActor(), fundraiserDraft());
+
+    configuration.GOALS_ENABLED = false;
+    const refused = toolText(
+      await tools.callTool({ name: 'request_goal_check', arguments: { goal: draft.goal.goal_id } }),
+    );
+
+    expect(refused).toContain('Goals are turned off on this server');
+    expect([...store.cycles.values()]).toHaveLength(0);
+  });
+
   it('makes a draft from a conversation and leaves activation to the owner', async () => {
     const { store, tools } = setup();
     const draftInput = fundraiserDraft();

@@ -337,6 +337,7 @@ async function capabilitiesFromSandboxStatus({
       : { enabled: false, reason: skillDisabledReason({ status, reason: failureReason }) },
     settings: { enabled: isAdmin },
     voice: { enabled: isVoiceAvailable() },
+    goals: { enabled: configuration.GOALS_ENABLED },
     memory_screen: await memoryScreenCapability({
       globalSettingsStore,
       logger,

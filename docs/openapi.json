@@ -1551,6 +1551,9 @@
           "build": {
             "$ref": "#/components/schemas/BuildIdentity"
           },
+          "goals": {
+            "$ref": "#/components/schemas/GoalsCapability"
+          },
           "memory_defaults": {
             "$ref": "#/components/schemas/MemoryDefaultsCapability"
           },
@@ -1587,6 +1590,7 @@
           "skill",
           "settings",
           "voice",
+          "goals",
           "memory_screen",
           "memory_defaults",
           "memory_embeddings",
@@ -4828,6 +4832,18 @@
           "default_branch",
           "size_kb",
           "private"
+        ],
+        "type": "object"
+      },
+      "GoalsCapability": {
+        "properties": {
+          "enabled": {
+            "description": "Whether the Goals feature is turned on for this server (`GOALS_ENABLED`).",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
         ],
         "type": "object"
       },

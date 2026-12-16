@@ -92,6 +92,21 @@ const spaces = createSpaceStore(authAwareFetch);
 const SERVER_CONFIG: TrueForgeServerConfig = { type: 'trueforge', baseUrl: API_BASE_URL, fetch: authAwareFetch };
 const firstRunGuideApi = createFirstRunGuideApi(authAwareFetch);
 
+/**
+ * Whether a capabilities payload reports Goals on. False when the field is absent or malformed,
+ * so a server that predates the goals capability reads as Goals off.
+ */
+function readGoalsEnabled(capabilities: unknown): boolean {
+  if (typeof capabilities !== 'object' || capabilities === null) {
+    return false;
+  }
+  const goals: unknown = Reflect.get(capabilities, 'goals');
+  if (typeof goals !== 'object' || goals === null) {
+    return false;
+  }
+  return Reflect.get(goals, 'enabled') === true;
+}
+
 /** Whether this owner has at least one chat; one page of one is enough to know. */
 async function hasAnyChat(): Promise<boolean> {
   const page = await bootClient.sessions.list({ limit: 1 });
@@ -148,6 +163,8 @@ type BootState =
       openSettings: boolean;
       /** Undefined against a server that predates the build identity in its capabilities. */
       build: BuildIdentity | undefined;
+      /** Whether Goals is turned on server-side (`GOALS_ENABLED`); false against a server that predates the field. */
+      goalsEnabled: boolean;
       /** Whether a chat exists yet; undefined when the boot read failed. */
       hasChatted: boolean | undefined;
       /** Whether the owner has put the first-run checklist away; a failed read shows it. */
@@ -365,11 +382,13 @@ export function App() {
         const first = models[0];
         const sandboxConfig = { sandbox: { enabled: capabilities.sandbox.enabled } };
         const build = capabilities.build;
+        const goalsEnabled = readGoalsEnabled(capabilities);
         if (first === undefined) {
           setBoot({
             status: 'ready',
             openSettings: true,
             build,
+            goalsEnabled,
             hasChatted,
             firstRunGuideDismissed,
             defaultAgentSpec: {
@@ -387,6 +406,7 @@ export function App() {
           status: 'ready',
           openSettings: false,
           build,
+          goalsEnabled,
           hasChatted,
           firstRunGuideDismissed,
           defaultAgentSpec: {
@@ -443,12 +463,24 @@ export function App() {
     };
     const state = { cancelled: false };
     const refresh = async () => {
-      const [models, hasChatted] = await Promise.all([
+      const [models, hasChatted, capabilities] = await Promise.all([
         listModels(bootClient).catch((): undefined => undefined),
         hasAnyChat().catch((): undefined => undefined),
+        getCapabilities(bootClient).catch((): undefined => undefined),
       ]);
       if (state.cancelled) {
         return;
+      }
+      // An operator flips GOALS_ENABLED on the server and restarts it; an open tab must
+      // follow without a manual reload, so the capability is re-read here and the Goals
+      // provider mounts or unmounts with it. A failed read keeps what was known.
+      if (capabilities !== undefined) {
+        const goalsEnabled = readGoalsEnabled(capabilities);
+        setBoot(previous =>
+          previous.status === 'ready' && previous.goalsEnabled !== goalsEnabled
+            ? { ...previous, goalsEnabled }
+            : previous,
+        );
       }
       setSetupRead(previous =>
         mergeSetupRead(previous ?? bootSnapshot, {
@@ -579,6 +611,58 @@ export function App() {
     );
   }
 
+  const innerTree = (
+    <PersonalizationProvider api={personalizationApi}>
+      <ImplementationPlanGrantProvider api={implementationPlanGrantApi}>
+        <RepositoryWorkProvider api={repositoryWorkApi}>
+          <BugReportProvider api={bugReportApi}>
+            <VoiceInputProvider api={voiceInputApi}>
+              <SpokenReplyProvider serverVoice={serverVoiceApi}>
+                <RunCodeStatusProvider api={runCodeStatusApi}>
+                  <SandboxWorkspacesProvider api={sandboxWorkspacesApi}>
+                    <MemoryRecallProvider api={memoryRecallApi}>
+                      <ModelUsageProvider api={modelUsageApi}>
+                        <PersonaProvider api={personaApi}>
+                          <HelpProvider api={helpApi}>
+                            <AmanSetupProvider
+                              value={{
+                                modelName: setup?.modelName ?? (boot.defaultAgentSpec.model.name || null),
+                                hasChatted: setup === null ? boot.hasChatted : setup.hasChatted,
+                                firstRunGuide,
+                                settingsHref: '/settings',
+                              }}
+                            >
+                              <ComposerDraftScopeProvider scope={draftScope}>
+                                <SignOutConfirmProvider>
+                                  <AmanShell
+                                    defaultAgentSpec={boot.defaultAgentSpec}
+                                    openSettings={boot.openSettings}
+                                    displayName={session.displayName}
+                                    overrides={overrides}
+                                    railDeskApi={railDeskApi}
+                                    modelName={
+                                      setup?.modelName ?? (boot.defaultAgentSpec.model.name || 'Choose a model')
+                                    }
+                                    version={boot.build?.version}
+                                    buildRef={boot.build?.ref}
+                                  />
+                                </SignOutConfirmProvider>
+                              </ComposerDraftScopeProvider>
+                            </AmanSetupProvider>
+                          </HelpProvider>
+                        </PersonaProvider>
+                      </ModelUsageProvider>
+                    </MemoryRecallProvider>
+                  </SandboxWorkspacesProvider>
+                </RunCodeStatusProvider>
+              </SpokenReplyProvider>
+            </VoiceInputProvider>
+          </BugReportProvider>
+        </RepositoryWorkProvider>
+      </ImplementationPlanGrantProvider>
+    </PersonalizationProvider>
+  );
+
   return (
     <div className="app-root">
       <ThemeProvider theme={AMAN_THEME}>
@@ -587,59 +671,7 @@ export function App() {
             <LocalAccountProvider api={localAccountApi}>
               <ChatAnswerMarksProvider api={chatAnswerMarksApi}>
                 <ReminderListProvider api={remindersApi}>
-                  <GoalsProvider api={goalsApi}>
-                    <PersonalizationProvider api={personalizationApi}>
-                      <ImplementationPlanGrantProvider api={implementationPlanGrantApi}>
-                        <RepositoryWorkProvider api={repositoryWorkApi}>
-                          <BugReportProvider api={bugReportApi}>
-                            <VoiceInputProvider api={voiceInputApi}>
-                              <SpokenReplyProvider serverVoice={serverVoiceApi}>
-                                <RunCodeStatusProvider api={runCodeStatusApi}>
-                                  <SandboxWorkspacesProvider api={sandboxWorkspacesApi}>
-                                    <MemoryRecallProvider api={memoryRecallApi}>
-                                      <ModelUsageProvider api={modelUsageApi}>
-                                        <PersonaProvider api={personaApi}>
-                                          <HelpProvider api={helpApi}>
-                                            <AmanSetupProvider
-                                              value={{
-                                                modelName:
-                                                  setup?.modelName ?? (boot.defaultAgentSpec.model.name || null),
-                                                hasChatted: setup === null ? boot.hasChatted : setup.hasChatted,
-                                                firstRunGuide,
-                                                settingsHref: '/settings',
-                                              }}
-                                            >
-                                              <ComposerDraftScopeProvider scope={draftScope}>
-                                                <SignOutConfirmProvider>
-                                                  <AmanShell
-                                                    defaultAgentSpec={boot.defaultAgentSpec}
-                                                    openSettings={boot.openSettings}
-                                                    displayName={session.displayName}
-                                                    overrides={overrides}
-                                                    railDeskApi={railDeskApi}
-                                                    modelName={
-                                                      setup?.modelName ??
-                                                      (boot.defaultAgentSpec.model.name || 'Choose a model')
-                                                    }
-                                                    version={boot.build?.version}
-                                                    buildRef={boot.build?.ref}
-                                                  />
-                                                </SignOutConfirmProvider>
-                                              </ComposerDraftScopeProvider>
-                                            </AmanSetupProvider>
-                                          </HelpProvider>
-                                        </PersonaProvider>
-                                      </ModelUsageProvider>
-                                    </MemoryRecallProvider>
-                                  </SandboxWorkspacesProvider>
-                                </RunCodeStatusProvider>
-                              </SpokenReplyProvider>
-                            </VoiceInputProvider>
-                          </BugReportProvider>
-                        </RepositoryWorkProvider>
-                      </ImplementationPlanGrantProvider>
-                    </PersonalizationProvider>
-                  </GoalsProvider>
+                  {boot.goalsEnabled ? <GoalsProvider api={goalsApi}>{innerTree}</GoalsProvider> : innerTree}
                 </ReminderListProvider>
               </ChatAnswerMarksProvider>
             </LocalAccountProvider>

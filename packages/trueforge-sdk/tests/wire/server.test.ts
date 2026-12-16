@@ -12,6 +12,7 @@ describe("ServerClient", () => {
         const rawResponseBody = {
             data: {
                 build: { ref: "ref", version: "version" },
+                goals: { enabled: true },
                 memory_defaults: {
                     markdown_dir: "markdown_dir",
                     prerecall_gate_enabled: true,
@@ -63,6 +64,9 @@ describe("ServerClient", () => {
                 build: {
                     ref: "ref",
                     version: "version",
+                },
+                goals: {
+                    enabled: true,
                 },
                 memoryDefaults: {
                     markdownDir: "markdown_dir",

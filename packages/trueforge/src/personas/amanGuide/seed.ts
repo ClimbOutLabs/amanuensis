@@ -27,21 +27,28 @@ export async function seedExistingGuides({
 }
 
 /**
- * Runs the guide install at most once per person for this process, and never rejects. A failure is
- * logged once; the next start of the server tries again, so a broken install never blocks boot or sign-in.
+ * Runs the guide install at most once per person for this process, and never rejects. A no-op or
+ * failed install is not cached, so the next request tries again. A completed install still runs
+ * once per process, so a broken install never blocks boot or sign-in.
  */
 export function createGuideSeeder({ logger }: { logger: Logger }) {
   const runs = new Map<string, Promise<void>>();
-  const seed = (userId: string, install: () => Promise<void>): Promise<void> => {
+  const seed = (userId: string, install: () => Promise<boolean>): Promise<void> => {
     const existing = runs.get(userId);
     if (existing !== undefined) {
       return existing;
     }
     const run = Promise.resolve()
       .then(install)
+      .then(completed => {
+        if (!completed) {
+          runs.delete(userId);
+        }
+      })
       .catch((error: unknown) => {
+        runs.delete(userId);
         const reason = error instanceof Error ? error.message : String(error);
-        logger.warn('Iris could not be set up. Aman will try again the next time the server starts.', { reason });
+        logger.warn('Iris could not be set up. Aman will try again on the next request.', { reason });
       });
     runs.set(userId, run);
     return run;

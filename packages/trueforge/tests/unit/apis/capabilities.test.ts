@@ -169,6 +169,7 @@ describe('capabilities routers', () => {
         memory_defaults: expectedMemoryDefaults,
         sandbox_isolation: expectedSandboxIsolation,
         voice: { enabled: false },
+        goals: { enabled: false },
         memory_embeddings: memoryEmbeddingsStarting,
         sign_in: { mode: 'standalone' },
         build: expectedBuild,
@@ -199,6 +200,7 @@ describe('capabilities routers', () => {
         memory_defaults: expectedMemoryDefaults,
         sandbox_isolation: expectedSandboxIsolation,
         voice: { enabled: false },
+        goals: { enabled: false },
         memory_embeddings: memoryEmbeddingsStarting,
         sign_in: { mode: 'standalone' },
         build: expectedBuild,
@@ -223,6 +225,7 @@ describe('capabilities routers', () => {
         memory_defaults: expectedMemoryDefaults,
         sandbox_isolation: expectedSandboxIsolation,
         voice: { enabled: false },
+        goals: { enabled: false },
         memory_embeddings: memoryEmbeddingsStarting,
         sign_in: { mode: 'standalone' },
         build: expectedBuild,
@@ -442,6 +445,7 @@ describe('capabilities routers', () => {
           memory_defaults: expectedMemoryDefaults,
           sandbox_isolation: expectedSandboxIsolation,
           voice: { enabled: false },
+          goals: { enabled: false },
           memory_embeddings: memoryEmbeddingsStarting,
           sign_in: { mode: 'standalone' },
           build: expectedBuild,
@@ -472,11 +476,38 @@ describe('capabilities routers', () => {
           },
           sandbox_isolation: expectedSandboxIsolation,
           voice: { enabled: false },
+          goals: { enabled: false },
           memory_embeddings: memoryEmbeddingsStarting,
           sign_in: { mode: 'standalone' },
           build: expectedBuild,
         },
       });
+    });
+  });
+
+  describe('goals enabled status', () => {
+    const originalGoalsEnabled = configuration.GOALS_ENABLED;
+
+    afterEach(() => {
+      configuration.GOALS_ENABLED = originalGoalsEnabled;
+    });
+
+    it('mirrors GOALS_ENABLED in data.goals.enabled in both states', async () => {
+      disableOidcAuth();
+      const { router } = await makeRouter();
+      try {
+        configuration.GOALS_ENABLED = true;
+        const onResponse = await router.request('/');
+        expect(onResponse.status).toBe(200);
+        expect(await onResponse.json()).toMatchObject({ data: { goals: { enabled: true } } });
+
+        configuration.GOALS_ENABLED = false;
+        const offResponse = await router.request('/');
+        expect(offResponse.status).toBe(200);
+        expect(await offResponse.json()).toMatchObject({ data: { goals: { enabled: false } } });
+      } finally {
+        configuration.GOALS_ENABLED = originalGoalsEnabled;
+      }
     });
   });
 

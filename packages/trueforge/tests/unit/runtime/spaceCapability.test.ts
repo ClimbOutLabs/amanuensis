@@ -7,6 +7,12 @@ import type {
 } from '@truefoundry/trueforge-core/core';
 import { createWebSearchTurnState, InstructionBuilder, isAuthRequired } from '@truefoundry/trueforge-core/core';
 import {
+  CREATE_GOAL_TOOL_NAME,
+  GET_GOAL_TOOL_NAME,
+  LIST_GOALS_TOOL_NAME,
+  REQUEST_GOAL_CHECK_TOOL_NAME,
+} from '@truefoundry/trueforge-core/core/goals/toolContract';
+import {
   CREATE_SPACE_TOOL_NAME,
   EDIT_SPACE_TOOL_NAME,
   GET_SPACE_TOOL_NAME,
@@ -117,6 +123,36 @@ describe('space capability', () => {
     });
     expect(capability.instructionBuilders?.length).toBe(1);
     expect(capability.preLLMProcessors).toBeUndefined();
+  });
+
+  it('offers no goal tools and no goals instruction while the turns goals context is undefined', async () => {
+    const capability = spaceCapability({
+      store: makeStore(),
+      authority: { tenantId: 'default', userRef: 'user-a' },
+      tracing: NOOP_TRACING,
+      webSearch: createWebSearchTurnState(),
+    });
+
+    const offeredNames: string[] = [];
+    for (const toolSet of capability.systemToolSets ?? []) {
+      const listed = await toolSet.listTools();
+      if (isAuthRequired(listed)) {
+        throw new Error('space tools should not require auth');
+      }
+      offeredNames.push(...listed.result.tools.map(tool => tool.name));
+    }
+    expect(offeredNames).not.toContain(CREATE_GOAL_TOOL_NAME);
+    expect(offeredNames).not.toContain(LIST_GOALS_TOOL_NAME);
+    expect(offeredNames).not.toContain(GET_GOAL_TOOL_NAME);
+    expect(offeredNames).not.toContain(REQUEST_GOAL_CHECK_TOOL_NAME);
+
+    const builder = InstructionBuilder.createSystemPrompt('test');
+    for (const buildInstruction of capability.instructionBuilders ?? []) {
+      buildInstruction(builder);
+    }
+    const rendered = builder.build();
+    expect(rendered).not.toContain('create_goal makes a goal draft');
+    expect(rendered).toContain('Author every html space');
   });
 
   it('instructs the model to author every html space unconditionally', () => {

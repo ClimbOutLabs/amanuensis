@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import {
+import configuration, {
   assertNetworkAuthRequirement,
   assertOidcIssuerTransportAllowed,
   getPublicBaseUrl,
@@ -576,5 +576,11 @@ describe('parsePageSortMode', () => {
 
   it('throws on anything else', () => {
     expect(() => parse('true')).toThrow('MEMORY_PAGE_SORTING must be one of off, report, on');
+  });
+});
+
+describe('GOALS_ENABLED', () => {
+  it('defaults to false when GOALS_ENABLED is unset in the environment', () => {
+    expect(configuration.GOALS_ENABLED).toBe(false);
   });
 });
