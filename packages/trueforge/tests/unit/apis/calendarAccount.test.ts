@@ -172,6 +172,26 @@ describe('the calendar settings endpoints', () => {
     return { status: response.status, text: await response.text() };
   }
 
+  it.each([
+    ['google', 'reader@gmail.com', 'https://calendar.google.com/calendar/dav/reader%40gmail.com/'],
+    ['fastmail', 'reader@example.test', 'https://caldav.fastmail.com/dav/'],
+    ['yahoo', 'reader@example.test', 'https://caldav.calendar.yahoo.com'],
+    ['gmx', 'reader@gmx.net', 'https://caldav.gmx.net/'],
+    ['webde', 'reader@example.test', 'https://caldav.web.de'],
+    ['other', 'reader@example.test', 'https://calendar.example.test/dav/'],
+  ])('connects the %s preset through Settings', async (key, email, url) => {
+    agent.script([{ status: 200, body: connectedBody({ url, email, username: email }) }]);
+    const { status } = await call({
+      method: 'POST',
+      path: '/',
+      body: { provider_key: key, email, password: 'example', ...(key === 'other' && { calendar_url: url }) },
+    });
+    expect(status).toBe(201);
+    expect(agent.calls).toHaveLength(1);
+    expect(JSON.parse(agent.calls[0]?.body ?? '{}')).toMatchObject({ url, username: email });
+    expect([...fakeStore.rows.values()].map(row => row.name)).toEqual(['Calendar']);
+  });
+
   it('reports Not connected, with the provider list and the help for each, when no account is saved', async () => {
     agent.script([{ status: 200, body: NOT_CONNECTED }]);
     const { status, text } = await call({ method: 'GET', path: '/status' });

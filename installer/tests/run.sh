@@ -19,6 +19,8 @@ while IFS= read -r t; do
   # Each file gets its own stdin, so a test that reads input cannot take the list of the files still to run.
   if ! bash "$t" </dev/null; then
     failed=1
+  elif [ -n "${AMAN_WEEKLY_SHELL:-}" ]; then
+    printf '%s\t%s\n' "$GITHUB_SHA" "${t#./}" >> "$AMAN_WEEKLY_SHELL"
   fi
 done < <(find . -name '*.test.sh' | LC_ALL=C sort)
 exit "$failed"

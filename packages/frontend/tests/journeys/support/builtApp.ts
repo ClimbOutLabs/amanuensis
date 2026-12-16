@@ -14,6 +14,8 @@ import {
   readLoginServiceImage,
 } from '../../../../../scripts/login-service-config.mjs';
 
+import { createLocalAccount } from '../../support/createLocalAccount.ts';
+
 const REPO_ROOT = fileURLToPath(new URL('../../../../../', import.meta.url));
 const SERVER_DIR = join(REPO_ROOT, 'packages', 'trueforge');
 const SERVER_ENTRY = join(SERVER_DIR, 'dist', 'main.js');
@@ -24,6 +26,7 @@ const CLIENT_SECRET = 'journey-secret';
 export interface BuiltApp {
   /** The address a person opens. */
   origin: string;
+  memoryDir: string;
   close: () => Promise<void>;
 }
 
@@ -141,33 +144,53 @@ async function startLoginService({
  * Starts the sign-in service and the built server on free loopback ports, with an empty data folder.
  * Loopback model servers the journey uses must be listed, because the app refuses unlisted local addresses.
  */
-export async function startBuiltApp({ localModelEndpoints }: { localModelEndpoints: string[] }): Promise<BuiltApp> {
+export async function startBuiltApp({
+  localModelEndpoints,
+  localAccount,
+}: {
+  localModelEndpoints: string[];
+  localAccount?: { email: string; password: string };
+}): Promise<BuiltApp> {
   if (!existsSync(SERVER_ENTRY)) {
     throw new Error(`The built app is missing at ${SERVER_ENTRY}. Run "pnpm build" first.`);
   }
   const workDir = await mkdtemp(join(tmpdir(), 'aman-journey-'));
   const port = await freePort();
   const origin = `http://localhost:${String(port)}`;
-  const login = await startLoginService({ appOrigin: origin, workDir });
+  const login = localAccount ? undefined : await startLoginService({ appOrigin: origin, workDir });
+  const memoryDir = join(workDir, 'memory');
+  const env = {
+    ...process.env,
+    ...(login
+      ? loginEnv({ issuer: login.issuer, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET })
+      : { TRUEFORGE_AUTH_MODE: 'local' }),
+    STANDALONE: 'true',
+    NODE_ENV: 'production',
+    NODE_OPTIONS: '',
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    PUBLIC_BASE_URL: origin,
+    APP_DATA_DIR: join(workDir, 'data'),
+    MEMORY_MARKDOWN_DIR: memoryDir,
+    SQLITE_PATH: join(workDir, 'db.sqlite'),
+    LOCAL_MODEL_ENDPOINTS: localModelEndpoints.join(','),
+  };
+  if (localAccount) {
+    try {
+      await createLocalAccount({ env, ...localAccount });
+    } catch (error) {
+      await rm(workDir, { recursive: true, force: true });
+      throw error;
+    }
+  }
   const server = spawn(process.execPath, [SERVER_ENTRY], {
     cwd: SERVER_DIR,
-    env: {
-      ...process.env,
-      ...loginEnv({ issuer: login.issuer, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET }),
-      STANDALONE: 'true',
-      NODE_ENV: 'production',
-      NODE_OPTIONS: '',
-      HOST: '127.0.0.1',
-      PORT: String(port),
-      PUBLIC_BASE_URL: origin,
-      APP_DATA_DIR: join(workDir, 'data'),
-      LOCAL_MODEL_ENDPOINTS: localModelEndpoints.join(','),
-    },
+    env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   const close = async () => {
     await stop(server);
-    await stop(login.child);
+    if (login) await stop(login.child);
     await rm(workDir, { recursive: true, force: true });
   };
   try {
@@ -176,5 +199,5 @@ export async function startBuiltApp({ localModelEndpoints }: { localModelEndpoin
     await close();
     throw error;
   }
-  return { origin, close };
+  return { origin, memoryDir, close };
 }

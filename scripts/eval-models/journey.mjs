@@ -114,7 +114,7 @@ export async function checkMemorySaved({ client, before, expect, settleMs }) {
   return results;
 }
 
-async function waitForRunChat({ client, runId, pollIntervalMs, timeoutMs }) {
+export async function waitForRunChat({ client, runId, pollIntervalMs, timeoutMs }) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const sessions = await client.listRecentSessions();
