@@ -112,6 +112,7 @@ import type { IDeliveryStore } from './db/deliveryStore';
 import type { IGlobalSettingsStore } from './db/globalSettingsStore';
 import type { IGoogleConnectionStore } from './db/googleConnectionStore';
 import type { ILocalUserStore } from './db/localUserStore';
+import type { IMcpConnectorReadGrantStore } from './db/mcpConnectorReadGrantStore';
 import type { IMcpServerWithAuthStore } from './db/mcpServerStore';
 import type { IMcpToolGrantStore } from './db/mcpToolGrantStore';
 import type { IModelPrivacyStore } from './db/modelPrivacyStore';
@@ -329,6 +330,8 @@ export interface ServerDeps<TTransaction> {
   tokenStore: IOAuthTokenStore<TTransaction>;
   /** Per-user Always allow grants; the same store backs Sentinel classification. */
   mcpToolGrantStore: IMcpToolGrantStore<TTransaction>;
+  /** Per-user connector read grants; the same store backs Sentinel classification. */
+  mcpConnectorReadGrantStore: IMcpConnectorReadGrantStore<TTransaction>;
   /** Per-user Google logins and the consent each user has in flight. */
   googleConnectionStore: IGoogleConnectionStore;
   skillStore: ISkillStore<TTransaction>;
@@ -796,6 +799,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         resolveMcpServerStore: deps.resolveMcpServerStore,
         tokenStore: deps.tokenStore,
         toolGrantStore: deps.mcpToolGrantStore,
+        connectorReadGrantStore: deps.mcpConnectorReadGrantStore,
         withTransaction: deps.withTransaction,
         logger: deps.logger,
         resolveRequestContext,
@@ -998,6 +1002,7 @@ export function createServerApp<TTransaction>(deps: ServerDeps<TTransaction>) {
         resolveMcpServerStore: deps.resolveMcpServerStore,
         tokenStore: deps.tokenStore,
         toolGrantStore: deps.mcpToolGrantStore,
+        connectorReadGrantStore: deps.mcpConnectorReadGrantStore,
         resolveSkillStore: deps.resolveSkillStore,
         skillCatalog: deps.skillCatalog,
         resolveSandboxProviderStore: deps.resolveSandboxProviderStore,

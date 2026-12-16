@@ -48,6 +48,7 @@ export {
   mapsDestinationHosts,
   shellBindingFromForm,
 } from './classifier';
+export type { ConnectorReadGrantRecord, ConnectorReadGrantStore } from './connectorReadGrants';
 export {
   DEFAULT_PINNED_PATH,
   classifyContextFor,

@@ -11,6 +11,7 @@ import { Button } from '../../atoms/primitives/Button.js';
 import { Switch } from '../../atoms/primitives/Switch.js';
 import { useMCPAuth } from '../../hooks/useMcpAuth.js';
 import { Icon } from '../../icons/Icon.js';
+import { hasConnectorReadGrantAccess, type ConnectorReadGrant } from '../../server/connectorReadGrant.js';
 import { hasConnectorToolGrants } from '../../server/connectorToolGrants.js';
 import { isSearchProvider } from '../../server/searchProviderTypes.js';
 import { useCatalogServer } from '../../server/ServerContext.js';
@@ -120,6 +121,9 @@ const ConnectorDetails = ({
   const [grantedTools, setGrantedTools] = useState<string[]>([]);
   const [grantsError, setGrantsError] = useState<string | null>(null);
   const [revokingTool, setRevokingTool] = useState<string | null>(null);
+  const [readGrant, setReadGrant] = useState<ConnectorReadGrant | null>(null);
+  const [readGrantError, setReadGrantError] = useState<string | null>(null);
+  const [readGrantBusy, setReadGrantBusy] = useState(false);
   const [searchProviderBusy, setSearchProviderBusy] = useState(false);
   const [searchProviderError, setSearchProviderError] = useState<string | null>(null);
 
@@ -167,6 +171,53 @@ const ConnectorDetails = ({
       cancelled = true;
     };
   }, [connector.id, connectorCatalog]);
+
+  useEffect(() => {
+    setReadGrant(null);
+    setReadGrantError(null);
+    if (!hasConnectorReadGrantAccess(connectorCatalog)) return;
+    let cancelled = false;
+
+    void connectorCatalog
+      .getConnectorReadGrant({ id: connector.id })
+      .then(grant => {
+        if (!cancelled) setReadGrant(grant);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setReadGrantError(getErrorMessage(err, 'Failed to load the read grant'));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [connector.id, connectorCatalog]);
+
+  const grantReads = async () => {
+    if (!hasConnectorReadGrantAccess(connectorCatalog)) return;
+    setReadGrantBusy(true);
+    setReadGrantError(null);
+    try {
+      setReadGrant(await connectorCatalog.grantConnectorReads({ id: connector.id }));
+    } catch (err: unknown) {
+      setReadGrantError(getErrorMessage(err, 'Failed to allow reads without asking'));
+    } finally {
+      setReadGrantBusy(false);
+    }
+  };
+
+  const revokeReadGrant = async () => {
+    if (!hasConnectorReadGrantAccess(connectorCatalog)) return;
+    setReadGrantBusy(true);
+    setReadGrantError(null);
+    try {
+      await connectorCatalog.revokeConnectorReadGrant({ id: connector.id });
+      setReadGrant({ tool_names: [], created_at: null });
+    } catch (err: unknown) {
+      setReadGrantError(getErrorMessage(err, 'Failed to revoke the read grant'));
+    } finally {
+      setReadGrantBusy(false);
+    }
+  };
 
   const revokeToolGrant = async (toolName: string) => {
     if (!hasConnectorToolGrants(connectorCatalog)) return;
@@ -351,6 +402,72 @@ const ConnectorDetails = ({
         {grantsError ? (
           <p className="mt-3 rounded-md border border-failure-bg/30 bg-failure-bg/10 px-3 py-2 text-sm text-failure-bg">
             {grantsError}
+          </p>
+        ) : null}
+
+        {readGrant !== null ? (
+          <section className="mt-6" aria-labelledby="connector-read-grant-heading">
+            <h5 id="connector-read-grant-heading" className="text-[0.8125rem] font-semibold text-text-primary">
+              Reads without asking{' '}
+              {readGrant.tool_names.length > 0 ? (
+                <span className="font-normal text-text-secondary">· {readGrant.tool_names.length}</span>
+              ) : null}
+            </h5>
+            {readGrant.tool_names.length > 0 ? (
+              <>
+                <p className="mb-2 text-xs text-text-secondary">
+                  These tools only read, so they run without asking. Anything that changes or sends still asks. A new
+                  tool, or one that stops only reading, asks again.
+                  {readGrant.created_at !== null
+                    ? ` Allowed since ${new Date(readGrant.created_at).toLocaleDateString()}.`
+                    : ''}
+                </p>
+                <ul className="overflow-hidden rounded-xl border border-border bg-card-bg">
+                  {readGrant.tool_names.map(toolName => (
+                    <li
+                      key={toolName}
+                      className="flex min-h-12 items-center gap-3 border-b border-border px-3 py-2 last:border-b-0"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">{toolName}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2">
+                  <Button.Secondary
+                    size="small"
+                    type="button"
+                    disabled={busy || readGrantBusy}
+                    onClick={() => {
+                      void revokeReadGrant();
+                    }}
+                  >
+                    {readGrantBusy ? 'Working…' : 'Stop allowing reads'}
+                  </Button.Secondary>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="mb-2 text-xs text-text-secondary">
+                  Tools on this connector that only read can run without asking, including ones that look things up
+                  outside this computer. The allowance covers the read tools this connector has now.
+                </p>
+                <Button.Secondary
+                  size="small"
+                  type="button"
+                  disabled={busy || readGrantBusy}
+                  onClick={() => {
+                    void grantReads();
+                  }}
+                >
+                  {readGrantBusy ? 'Working…' : 'Allow reads without asking'}
+                </Button.Secondary>
+              </>
+            )}
+          </section>
+        ) : null}
+        {readGrantError ? (
+          <p className="mt-3 rounded-md border border-failure-bg/30 bg-failure-bg/10 px-3 py-2 text-sm text-failure-bg">
+            {readGrantError}
           </p>
         ) : null}
 

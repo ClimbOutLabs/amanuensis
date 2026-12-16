@@ -18,6 +18,7 @@ import type { ResolveRequestContext } from '../auth/identity';
 import { safeReturnTo } from '../auth/safeReturnTo';
 import type { McpCatalog, SearchDeclaration } from '../catalog/McpCatalog';
 import configuration from '../config';
+import type { IMcpConnectorReadGrantStore } from '../db/mcpConnectorReadGrantStore';
 import {
   McpServerNameConflictError,
   McpServerNotFoundError,
@@ -40,11 +41,14 @@ import {
 } from '../mcp/homeAssistant';
 import {
   authorizeMcpServerRoute,
+  createMcpConnectorReadGrantRoute,
   createMcpServerRoute,
   deleteAuthorizationMcpServerRoute,
+  deleteMcpConnectorReadGrantRoute,
   deleteMcpServerRoute,
   deleteMcpToolGrantRoute,
   getAvailableMcpServerRoute,
+  getMcpConnectorReadGrantRoute,
   getMcpServerRoute,
   homeAssistantCheckMcpServerRoute,
   listAvailableMcpServersRoute,
@@ -74,6 +78,7 @@ export interface McpServersRouterDeps<TTransaction> {
   resolveMcpServerStore: (c: Context) => IMcpServerWithAuthStore<TTransaction>;
   tokenStore: IOAuthTokenStore<TTransaction>;
   toolGrantStore: IMcpToolGrantStore<TTransaction>;
+  connectorReadGrantStore: IMcpConnectorReadGrantStore<TTransaction>;
   withTransaction: WithTransaction<TTransaction>;
   logger: Logger;
   resolveRequestContext: ResolveRequestContext;
@@ -739,6 +744,10 @@ export function createSettingsMcpServersRouter<TTransaction>(
             { tenant_id: requestContext.tenant_id, mcp_server_name: manifest.name },
             transaction,
           );
+          await deps.connectorReadGrantStore.revokeServerConnectorReadGrants(
+            { tenant_id: requestContext.tenant_id, mcp_server_name: manifest.name },
+            transaction,
+          );
         }
         return saved;
       });
@@ -773,7 +782,7 @@ export function createSettingsMcpServersRouter<TTransaction>(
       return c.json({ error: { message: `MCP server not found: ${name}` } }, 404);
     }
     // The connector row is shared, so deletion purges EVERY user's tokens, in-flight
-    // authorizations, and Always allow grants, not just the caller's, in one transaction with
+    // authorizations, Always allow grants, and read grants, not just the caller's, in one transaction with
     // the row itself. The schema declares ON DELETE CASCADE, but SQLite only honors that with
     // the foreign_keys pragma enabled; explicit cleanup is the house pattern (see the URL-change
     // purge in putHandler). A session whose agent spec still names this server hits the existing
@@ -782,6 +791,10 @@ export function createSettingsMcpServersRouter<TTransaction>(
       await deps.tokenStore.deleteTokensForServer({ id: record.id }, transaction);
       await deps.tokenStore.deletePendingAuthorizationsForServer({ id: record.id }, transaction);
       await deps.toolGrantStore.revokeServerToolGrants(
+        { tenant_id: requestContext.tenant_id, mcp_server_name: name },
+        transaction,
+      );
+      await deps.connectorReadGrantStore.revokeServerConnectorReadGrants(
         { tenant_id: requestContext.tenant_id, mcp_server_name: name },
         transaction,
       );
@@ -1080,6 +1093,109 @@ export function createMcpServersRouter<TTransaction>(deps: McpServersRouterDeps<
     return c.json({}, 200);
   };
 
+  const getReadGrantHandler: RouteHandler<typeof getMcpConnectorReadGrantRoute> = async c => {
+    const { name } = c.req.valid('param');
+    const requestContext = deps.resolveRequestContext(c);
+    const record = await deps.resolveMcpServerStore(c).getServer({ tenant_id: requestContext.tenant_id, name });
+    if (!record) {
+      return c.json({ error: { message: `MCP server not found: ${name}` } }, 404);
+    }
+    const grant = await deps.connectorReadGrantStore.getConnectorReadGrant({
+      tenant_id: requestContext.tenant_id,
+      created_by: requestContext.subject.id,
+      mcp_server_name: name,
+    });
+    return c.json({ data: grant ?? { tool_names: [], created_at: null } }, 200);
+  };
+
+  const createReadGrantHandler: RouteHandler<typeof createMcpConnectorReadGrantRoute> = async c => {
+    const { name } = c.req.valid('param');
+    const requestContext = deps.resolveRequestContext(c);
+    const userRef = requestContext.subject.id;
+    const record = await deps.resolveMcpServerStore(c).getServer({ tenant_id: requestContext.tenant_id, name });
+    if (!record) {
+      return c.json({ error: { message: `MCP server not found: ${name}` } }, 404);
+    }
+    // The grant covers the read tools the connector has at this moment, read off the server
+    // itself with the same url and header resolution as turn execution.
+    let connection: Awaited<ReturnType<typeof getMcpConnection>>;
+    try {
+      connection = await getMcpConnection({
+        tenant_id: requestContext.tenant_id,
+        name,
+        store: deps.resolveMcpServerStore(c),
+        tokenStore: deps.tokenStore,
+        clientName: configuration.MCP_DCR_OAUTH_CLIENT_NAME,
+        userRef,
+      });
+    } catch (error) {
+      if (error instanceof RemoteAddressRefusedError) {
+        return c.json({ error: { message: error.message } }, 422);
+      }
+      throw error;
+    }
+    if (connection === undefined) {
+      return c.json({ error: { message: `MCP server not found: ${name}` } }, 404);
+    }
+    const remote = new RemoteMCP({
+      id: name,
+      name,
+      url: connection.url,
+      headers: connection.headers,
+      requestTimeoutMs: configuration.MCP_REQUEST_TIMEOUT_MS,
+      connectTimeoutMs: configuration.MCP_CONNECT_TIMEOUT_MS,
+      maxResponseBytes: configuration.MCP_TOOL_CALL_MAX_RESPONSE_BYTES,
+      refuseRedirects: connection.first_party,
+      logger: deps.logger,
+      signal: c.req.raw.signal,
+    });
+    let tool_names: string[];
+    try {
+      const response = await remote.listTools();
+      if (isAuthRequired(response)) {
+        return c.json({ error: { message: `MCP server "${name}" requires authentication` } }, 422);
+      }
+      tool_names = response.result.tools.filter(tool => tool.annotations?.readOnlyHint === true).map(tool => tool.name);
+    } catch (error) {
+      if (error instanceof McpConnectionError) {
+        deps.logger.warn(`MCP tools/list failed for read grant on "${name}"`, extractErrorLogFields(error));
+        if (error.statusCode === 401) {
+          return c.json({ error: { message: error.message } }, 422);
+        }
+        return c.json({ error: { message: error.message } }, 502);
+      }
+      throw error;
+    }
+    await deps.connectorReadGrantStore.recordConnectorReadGrant({
+      tenant_id: requestContext.tenant_id,
+      created_by: userRef,
+      mcp_server_name: name,
+      connector_binding: connectorGrantBinding(record),
+      tool_names,
+    });
+    const grant = await deps.connectorReadGrantStore.getConnectorReadGrant({
+      tenant_id: requestContext.tenant_id,
+      created_by: userRef,
+      mcp_server_name: name,
+    });
+    return c.json({ data: grant ?? { tool_names: [], created_at: null } }, 201);
+  };
+
+  const deleteReadGrantHandler: RouteHandler<typeof deleteMcpConnectorReadGrantRoute> = async c => {
+    const { name } = c.req.valid('param');
+    const requestContext = deps.resolveRequestContext(c);
+    const record = await deps.resolveMcpServerStore(c).getServer({ tenant_id: requestContext.tenant_id, name });
+    if (!record) {
+      return c.json({ error: { message: `MCP server not found: ${name}` } }, 404);
+    }
+    await deps.connectorReadGrantStore.revokeConnectorReadGrant({
+      tenant_id: requestContext.tenant_id,
+      created_by: requestContext.subject.id,
+      mcp_server_name: name,
+    });
+    return c.json({}, 200);
+  };
+
   const getAvailableHandler: RouteHandler<typeof getAvailableMcpServerRoute> = async c => {
     const { name } = c.req.valid('param');
     const requestContext = deps.resolveRequestContext(c);
@@ -1125,6 +1241,9 @@ export function createMcpServersRouter<TTransaction>(deps: McpServersRouterDeps<
   router.openapi(listMcpServerToolsRoute, listToolsHandler);
   router.openapi(listMcpToolGrantsRoute, listToolGrantsHandler);
   router.openapi(deleteMcpToolGrantRoute, deleteToolGrantHandler);
+  router.openapi(getMcpConnectorReadGrantRoute, getReadGrantHandler);
+  router.openapi(createMcpConnectorReadGrantRoute, createReadGrantHandler);
+  router.openapi(deleteMcpConnectorReadGrantRoute, deleteReadGrantHandler);
   router.openapi(authorizeMcpServerRoute, authorizeHandler);
   router.openapi(homeAssistantCheckMcpServerRoute, homeAssistantCheckHandler);
   router.openapi(deleteAuthorizationMcpServerRoute, deleteAuthorizationHandler);

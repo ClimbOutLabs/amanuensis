@@ -31,6 +31,7 @@ import { PostgresChatDeletionStore } from '../../src/db/postgres/chat-deletion-s
 import { PostgresChatImageStore } from '../../src/db/postgres/chat-image-store/PostgresChatImageStore';
 import { PostgresGlobalSettingsStore } from '../../src/db/postgres/global-settings-store/PostgresGlobalSettingsStore';
 import { PostgresGoogleConnectionStore } from '../../src/db/postgres/google-connection-store/PostgresGoogleConnectionStore';
+import { PostgresMcpConnectorReadGrantStore } from '../../src/db/postgres/mcp-connector-read-grant-store/PostgresMcpConnectorReadGrantStore';
 import { PostgresMcpServerStore } from '../../src/db/postgres/mcp-server-store/PostgresMcpServerStore';
 import { PostgresMcpToolGrantStore } from '../../src/db/postgres/mcp-tool-grant-store/PostgresMcpToolGrantStore';
 import { PostgresModelProviderStore } from '../../src/db/postgres/model-provider-store/PostgresModelProviderStore';
@@ -55,6 +56,7 @@ import { SqliteChatImageStore } from '../../src/db/sqlite/chat-image-store/Sqlit
 import { createSqliteDb } from '../../src/db/sqlite/client';
 import { SqliteGlobalSettingsStore } from '../../src/db/sqlite/global-settings-store/SqliteGlobalSettingsStore';
 import { SqliteGoogleConnectionStore } from '../../src/db/sqlite/google-connection-store/SqliteGoogleConnectionStore';
+import { SqliteMcpConnectorReadGrantStore } from '../../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpServerStore } from '../../src/db/sqlite/mcp-server-store/SqliteMcpServerStore';
 import { SqliteMcpToolGrantStore } from '../../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteModelProviderStore } from '../../src/db/sqlite/model-provider-store/SqliteModelProviderStore';
@@ -271,6 +273,7 @@ async function startSqlite(): Promise<OwnershipServer> {
   const sentinelAuditStore = new SentinelAuditStore(db);
   const sentinelSettingsStore = new SqliteSentinelSettingsStore(db);
   const mcpToolGrantStore = new SqliteMcpToolGrantStore(db);
+  const mcpConnectorReadGrantStore = new SqliteMcpConnectorReadGrantStore(db);
   const googleConnectionStore = new SqliteGoogleConnectionStore(db);
   const outboundSecrets = createOutboundSecretSource({
     configured: () => [],
@@ -290,6 +293,7 @@ async function startSqlite(): Promise<OwnershipServer> {
     settings: sentinelSettingsStore,
     approvalTokens: new SqliteApprovalTokenStore(db),
     toolGrants: mcpToolGrantStore,
+    connectorReadGrants: mcpConnectorReadGrantStore,
     outboundSecrets,
   });
   const backends = await seedBackends({
@@ -313,6 +317,7 @@ async function startSqlite(): Promise<OwnershipServer> {
     schedulerStatus: () => 'elsewhere',
     tokenStore,
     mcpToolGrantStore,
+    mcpConnectorReadGrantStore,
     googleConnectionStore,
     skillStore,
     sandboxProviderStore,
@@ -380,6 +385,7 @@ async function startPostgres(): Promise<OwnershipServer | undefined> {
   const sentinelAuditStore = new SentinelAuditStore(db);
   const sentinelSettingsStore = new PostgresSentinelSettingsStore(db);
   const mcpToolGrantStore = new PostgresMcpToolGrantStore(db);
+  const mcpConnectorReadGrantStore = new PostgresMcpConnectorReadGrantStore(db);
   const googleConnectionStore = new PostgresGoogleConnectionStore(db);
   const outboundSecrets = createOutboundSecretSource({
     configured: () => [],
@@ -399,6 +405,7 @@ async function startPostgres(): Promise<OwnershipServer | undefined> {
     settings: sentinelSettingsStore,
     approvalTokens: new PostgresApprovalTokenStore(db),
     toolGrants: mcpToolGrantStore,
+    connectorReadGrants: mcpConnectorReadGrantStore,
     outboundSecrets,
   });
   const backends = await seedBackends({
@@ -422,6 +429,7 @@ async function startPostgres(): Promise<OwnershipServer | undefined> {
     schedulerStatus: () => 'elsewhere',
     tokenStore,
     mcpToolGrantStore,
+    mcpConnectorReadGrantStore,
     googleConnectionStore,
     skillStore,
     sandboxProviderStore,

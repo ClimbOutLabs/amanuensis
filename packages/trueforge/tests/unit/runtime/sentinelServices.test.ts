@@ -13,6 +13,7 @@ import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import { SqliteApprovalTokenStore } from '../../../src/db/sqlite/approval-token-store/SqliteApprovalTokenStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteMcpConnectorReadGrantStore } from '../../../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpToolGrantStore } from '../../../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteSentinelSettingsStore } from '../../../src/db/sqlite/sentinel-settings-store/SqliteSentinelSettingsStore';
 import { createSentinelServices } from '../../../src/runtime/sentinelServices';
@@ -37,6 +38,7 @@ function composeOver(db: ReturnType<typeof createSqliteDb>): SentinelServices {
     settings: new SqliteSentinelSettingsStore(db),
     approvalTokens: new SqliteApprovalTokenStore(db),
     toolGrants: new SqliteMcpToolGrantStore(db),
+    connectorReadGrants: new SqliteMcpConnectorReadGrantStore(db),
     outboundSecrets: () => Promise.resolve([]),
   });
 }
@@ -74,6 +76,7 @@ describe('createSentinelServices', () => {
         settings: new SqliteSentinelSettingsStore(db),
         approvalTokens,
         toolGrants,
+        connectorReadGrants: new SqliteMcpConnectorReadGrantStore(db),
         outboundSecrets: () => Promise.resolve([]),
       });
       expect(services.token_store).toBe(approvalTokens);
@@ -143,6 +146,7 @@ describe('createSentinelServices', () => {
           settings: new SqliteSentinelSettingsStore(db),
           approvalTokens: new SqliteApprovalTokenStore(db),
           toolGrants: new SqliteMcpToolGrantStore(db),
+          connectorReadGrants: new SqliteMcpConnectorReadGrantStore(db),
           outboundSecrets: () => Promise.resolve([]),
         }).demoSendAllowlist;
       } finally {

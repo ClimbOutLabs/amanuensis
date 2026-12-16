@@ -13,6 +13,7 @@ import { McpServerWithAuthStore } from '../../../src/db/McpServerWithAuthStore';
 import type { IMcpServerWithAuthStore } from '../../../src/db/mcpServerStore';
 import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteMcpConnectorReadGrantStore } from '../../../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpServerStore } from '../../../src/db/sqlite/mcp-server-store/SqliteMcpServerStore';
 import { SqliteMcpToolGrantStore } from '../../../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteOAuthTokenStore } from '../../../src/db/sqlite/token-store/SqliteOAuthTokenStore';
@@ -115,6 +116,7 @@ describe('MCP OAuth authorize + callback', () => {
   let mcpServerStore: IMcpServerWithAuthStore;
   let tokenStore: SqliteOAuthTokenStore;
   let toolGrantStore: SqliteMcpToolGrantStore;
+  let connectorReadGrantStore: SqliteMcpConnectorReadGrantStore;
   let withTransaction: <T>(callback: (transaction: unknown) => Promise<T>) => Promise<T>;
   let logger: ReturnType<typeof winston.createLogger>;
   let callbackSession: RequestContext | undefined;
@@ -124,6 +126,7 @@ describe('MCP OAuth authorize + callback', () => {
     await migrateSqliteToLatest(db);
     tokenStore = new SqliteOAuthTokenStore(db);
     toolGrantStore = new SqliteMcpToolGrantStore(db);
+    connectorReadGrantStore = new SqliteMcpConnectorReadGrantStore(db);
     mcpServerStore = new McpServerWithAuthStore({
       store: new SqliteMcpServerStore(db),
       tokenStore,
@@ -136,6 +139,7 @@ describe('MCP OAuth authorize + callback', () => {
       resolveMcpServerStore: () => mcpServerStore,
       tokenStore,
       toolGrantStore,
+      connectorReadGrantStore,
       withTransaction,
       logger,
       resolveRequestContext: () => STANDALONE_REQUEST_CONTEXT,
@@ -144,6 +148,7 @@ describe('MCP OAuth authorize + callback', () => {
       resolveMcpServerStore: () => mcpServerStore,
       tokenStore,
       toolGrantStore,
+      connectorReadGrantStore,
       withTransaction,
       logger,
       resolveRequestContext: () => STANDALONE_REQUEST_CONTEXT,
@@ -356,6 +361,7 @@ describe('MCP OAuth authorize + callback', () => {
       resolveMcpServerStore: () => mcpServerStore,
       tokenStore,
       toolGrantStore,
+      connectorReadGrantStore,
       withTransaction,
       logger,
       resolveRequestContext: () => ({

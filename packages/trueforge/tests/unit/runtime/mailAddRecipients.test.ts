@@ -8,6 +8,7 @@ import { migrateSqliteToLatest } from '../../../src/db/migrateSqlite';
 import { SentinelAuditStore } from '../../../src/db/sentinelAuditStore';
 import { SqliteApprovalTokenStore } from '../../../src/db/sqlite/approval-token-store/SqliteApprovalTokenStore';
 import { createSqliteDb } from '../../../src/db/sqlite/client';
+import { SqliteMcpConnectorReadGrantStore } from '../../../src/db/sqlite/mcp-connector-read-grant-store/SqliteMcpConnectorReadGrantStore';
 import { SqliteMcpToolGrantStore } from '../../../src/db/sqlite/mcp-tool-grant-store/SqliteMcpToolGrantStore';
 import { SqliteSentinelSettingsStore } from '../../../src/db/sqlite/sentinel-settings-store/SqliteSentinelSettingsStore';
 import {
@@ -57,6 +58,7 @@ describe('the Email send list add', () => {
       settings: new SqliteSentinelSettingsStore(db),
       approvalTokens: new SqliteApprovalTokenStore(db),
       toolGrants: new SqliteMcpToolGrantStore(db),
+      connectorReadGrants: new SqliteMcpConnectorReadGrantStore(db),
       outboundSecrets: () => Promise.resolve([]),
       mailAccounts: () => Promise.resolve({ accounts: ['owner@example.com'], default_account: 'owner@example.com' }),
     });

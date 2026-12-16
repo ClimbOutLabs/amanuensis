@@ -11,6 +11,7 @@
 import { inMemoryApprovedMailDrafts, type ApprovedMailDrafts } from '../email/mailConnector/approvedDrafts';
 import { InMemoryApprovalTokenStore, type ApprovalTokenStore } from './approvalTokens';
 import type { AuditLogWriter } from './audit';
+import { InMemoryConnectorReadGrantStore, type ConnectorReadGrantStore } from './connectorReadGrants';
 import { seedShellAllowlist, type ShellAllowlistConfig } from './shellAllowlist';
 import type { SkillNetworkAnswer } from './skillNetworkCards';
 import type { Tier2ActionKind, Tier3SkillNetwork } from './tier';
@@ -24,6 +25,8 @@ export interface SentinelServices {
   audit: AuditLogWriter | null;
   shell_allowlist: ShellAllowlistConfig;
   tool_grants: ToolGrantStore;
+  /** The owner's Settings-given permission for a connector's read tools, open-world ones included. */
+  connector_read_grants: ConnectorReadGrantStore;
   isOffline: (input: { tenant_id: string; created_by: string }) => Promise<boolean>;
   /** Tier 2 kinds the user relaxed to run without asking. */
   tier2AutoAllow: (input: { tenant_id: string; created_by: string }) => Promise<ReadonlySet<Tier2ActionKind>>;
@@ -126,6 +129,7 @@ export function defaultSentinelServices(input: { pinned_path: string }): Sentine
     audit: null,
     shell_allowlist: seedShellAllowlist(input.pinned_path),
     tool_grants: new InMemoryToolGrantStore(),
+    connector_read_grants: new InMemoryConnectorReadGrantStore(),
     isOffline: () => Promise.resolve(false),
     tier2AutoAllow: () => Promise.resolve(new Set<Tier2ActionKind>()),
     searchWithoutAsking: () => Promise.resolve(true),

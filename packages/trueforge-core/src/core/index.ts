@@ -553,6 +553,7 @@ export {
   mapsDestinationHosts,
   shellBindingFromForm,
 } from './permissions/classifier';
+export type { ConnectorReadGrantRecord, ConnectorReadGrantStore } from './permissions/connectorReadGrants';
 export {
   DEFAULT_PINNED_PATH,
   classifyContextFor,
