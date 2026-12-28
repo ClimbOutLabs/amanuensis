@@ -232,26 +232,26 @@ export const RULES = [
     name: 'L3 shared or Tailscale concrete IP',
     pattern: /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?!\s*\/\d{1,2}\b)/,
     where: ['body', 'commit', 'added'],
-    fix: 'Remove the concrete address. Private network ranges stay allowed.',
+    fix: 'Replace the concrete address with a de-identified placeholder or CIDR notation such as <address>/<prefix>.',
   },
   {
     name: 'L4 private network concrete IP',
     pattern:
       /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b(?!\s*\/\d{1,2}\b)/,
     where: ['body', 'commit', 'added'],
-    fix: 'Remove the concrete address. Private network ranges stay allowed.',
+    fix: 'Replace the concrete address with a de-identified placeholder or CIDR notation such as <address>/<prefix>.',
   },
   {
     name: 'L5 Tailscale host',
     pattern: /\b[a-z0-9-]+\.ts\.net\b/i,
     where: ['body', 'commit', 'added'],
-    fix: 'Remove the tailnet host name.',
+    fix: 'Remove or replace the tailnet host with a placeholder such as <tailnet-host>.',
   },
   {
     name: 'L6 local network name',
     pattern: /\b[a-z0-9-]+\.local\b/i,
     where: ['body', 'commit', 'added'],
-    fix: 'Remove the local network name.',
+    fix: 'Remove or replace the local network name with a placeholder such as <local-host>.',
   },
   {
     name: 'L7 Unix home path',
@@ -270,7 +270,7 @@ export const RULES = [
     pattern:
       /\b[A-Za-z0-9._-]+@(?:\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|lan|internal|home))\b/i,
     where: ['body', 'commit', 'added'],
-    fix: 'Remove the SSH login string.',
+    fix: 'Remove or replace the SSH user-at-host string with a placeholder such as <ssh-target>.',
   },
   {
     name: 'L10 machine hostname',

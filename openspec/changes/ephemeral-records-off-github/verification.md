@@ -9,7 +9,10 @@ text is copied here.
 
 - Delivery base: `origin/main` at `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`.
 - Pre-correction reviewed HEAD: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`.
-- Correction candidate commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`.
+- Correction tested code commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`.
+- Evidence-only verification commit: `b0cf75122452a9de6080fa8c229de9d10e016cca`.
+- Current closure code and documentation commit: pending verification-only update.
+- Owner option A: one pull request with phases P1 to P6 executed in order.
 - Phase 5 candidate: `ac68b05b2949733d3d3abed3f69642da53acbfdd`; merge base with
   `origin/main` is `25a5bd459255414fd9eeec8e9fd6a32528932ead`.
 - Branch: `fix/ephemeral-records-guardrails`.
@@ -40,9 +43,9 @@ host, or log content appears there.
 The 98 approximation-only lines matched the baseline grep approximation but
 produced no normative JavaScript rule hit; they remain documented with safe
 placeholders in the table. The four D2 hits are source-site role-field lines in
-SDK and Go code. D2 applies only to body and commit text, never added lines or
-the tracked tree, so those hits are recorded as out-of-scope D2 rather than
-allowlisted. No L1 or L11 secret hit was found and no real-leak-fixed hit was
+SDK and Go code. D2 applies to PR titles via commit scope, body, and commit
+messages, never added lines or the tracked tree, so those hits are recorded as
+out-of-scope D2 rather than allowlisted. No L1 or L11 secret hit was found and no real-leak-fixed hit was
 needed.
 
 The L10 exact machine-hostname denylist was derived from the baseline hits as
@@ -66,8 +69,7 @@ and pre-push.
 
 Governance numbering: the actual delivery base carries DEC-01 through DEC-36,
 so the next free entry is DEC-37. DEC-37 records this change and no prior entry
-was renumbered. The design's original expected DEC-49 belongs to a different
-lineage and is corrected in `design.md`.
+was renumbered.
 
 ## P2 path guards and gitignore (T1, T2)
 
@@ -82,8 +84,8 @@ and `docs/ai/runs/` entries. It does not blanket-ignore `.planning/`.
 ## P3 pull-request leak gate (T3)
 
 `scripts/check-pr-hygiene.mjs` gates added lines, title, body, and commit
-messages for L1 to L10, plus D1 ANSI escapes and D2 transcript framing in body
-and commit scope only.
+messages for L1 to L10, plus D1 ANSI escapes and D2 transcript framing in PR
+title via commit scope, body, and commit messages only, never added lines.
 
 Allowlist semantics are shared with the tracked backstop:
 
@@ -100,14 +102,18 @@ Allowlist semantics are shared with the tracked backstop:
   reads `scripts/leak-allowlist.txt` from the resolved head commit blob rather
   than the dirty worktree, treats a missing head path as empty, and fails
   closed with a concise error on git or parse failure.
-- Self-exemptions are only the pre-existing hygiene self paths
+- Pull-request hygiene self paths are the pre-existing
   `scripts/check-pr-hygiene.mjs` and `tests/pr-hygiene.test.mjs` plus
-  `scripts/leak-allowlist.txt`. Other scanner and test files are scanned for
-  added lines. Synthetic fixture literals are assembled from parts.
-- Tests cover synthetic L1 to L10 shapes, D1/D2 scope, new `.planning/`
-  added-line failure, exact path and string allowlisting, real-allowlist
-  near-miss and superstring failures across title, body, commit, and added
-  line, parser validation, and CLI commit-tree binding. L10 hostnames are
+  `scripts/leak-allowlist.txt`. The tracked-tree scanner excludes only
+  `scripts/leak-allowlist.txt`; other scanner and test files are scanned for
+  added lines and tracked content. Synthetic fixture literals are assembled
+  from parts.
+- Tests cover synthetic L1 to L10 shapes, explicit D1/D2 PR-title failures
+  through commit scope, D1/D2 body and commit failures with added-line passes,
+  new `.planning/` added-line failure, exact path and exact string allowlisting
+  including same-path different-string rejection, real-allowlist near-miss and
+  superstring failures across title, body, commit, and added line, parser
+  validation, and CLI commit-tree binding. L10 hostnames are
   assembled in source so the scanner does not self-match.
 
 ## P4 tracked-tree backstop (T4)
@@ -138,7 +144,8 @@ reconciled in root `AGENTS.md`, and recorded in DEC-37. The qualified recording
 rule states that durable decisions are recorded in canonical docs and
 ephemeral decisions in their designated local-only homes, and neither source
 counts as a failure when used for its designated class. DEC-37 corrects D1 and
-D2 scope to body and commit only, never added lines.
+D2 scope to PR title via commit scope, body, and commit messages only, never
+added lines.
 
 `engineering/WORKFLOW.md` adds G1 and G2 evidence guidance, defines the
 L1 to L12 classes, and reconciles GOV-17 and reviewer-mount evidence so raw
@@ -154,8 +161,20 @@ reconciliation, including the two named residuals: the pre-existing
 
 - AC4 closeout deferral: both Phase 5 autonomy logs remain in their current
   local paths until the active hash-bound Phase 5 loops close or are released.
-  No `docs/ai/runs/` path is tracked. The installed global `/autonomous`
-  template points `autonomy_log` at `.opencode/runs/<slug>/autonomy.md`.
+  No `docs/ai/runs/` path is tracked. The two global `/autonomous` template
+  copies were confirmed byte-identical at
+  `$OPENCODE_CONFIG_DIR/commands/autonomous.md` and
+  `<installed-kit-root>/opencode/commands/autonomous.md`. Exact amended text in
+  both copies:
+
+  ```text
+  autonomy_log: .opencode/runs/<slug>/autonomy.md
+  Write `.opencode/runs/<slug>/autonomy.md` as the work proceeds, with:
+  ```
+
+- GOV-15 note: `documentation-impact.md` was produced retrospectively during
+  review closure after implementation, not at the design stage. That timing
+  gap is recorded rather than claimed as design-stage reconciliation.
 - AC8 pending disposition: the Phase 5 base options (i), (ii), and (iii), the
   `oak deliver` branch-to-pull-request requirement, and forbidden direct-to-main
   variants are recorded in this change record. This change chooses no Phase 5
@@ -200,12 +219,12 @@ kit package's `opencode/scripts/`. Kit pin is
 - Patched hashes: `deliver.mjs`
   `44f07091ba767fb8af3be88ffca9411bb3b60f126da0e7f7483a66fc9541d114`,
   `deliver.test.mjs`
-  `217879698b231766573caf4f19a40364d8ebf715ad8bb50950cebfccb80be038`,
+  `09f2237844102106f458c3e07653f2a536c50652fb2926b98a962ecdb1873cb5`,
   `deliver.d.mts`
   `25d75a8814068220c9d1f0fb9a1e694d03434aa717c94fcd887506a753ade7b5`.
 - Baseline hashes are recorded in the README and the patches apply cleanly to
   them.
-- Both installed copies run 58 of 58 harness tests. The check reads the
+- Both installed copies run 59 of 59 harness tests. The check reads the
   allowlist from the outgoing commit tree, applies full match-span containment
   only to per-file added lines, never to title/body/commit text, reports only
   classes and counts, and fails closed on unavailable scanner input.
@@ -223,20 +242,20 @@ Validation runs locally with lightweight Node checks only. Local runtime is
 Node v22.24.0 and pnpm 11.16.0 while `.nvmrc` names 22.23.2. No build, full
 suite, or resource-intensive test was run on the local host.
 
-| Step | Command or check                                 | Result                                                                                                                                                                       |
-| ---- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Five baseline commands on `origin/main`          | Exit 0, path:line sets match exactly (30, 514, 396, 11, 4); 955 redacted rows in `baseline-dispositions.md`.                                                                 |
-| 2    | `pnpm run test:repo-policy`                      | Exit 0, 36 of 36 tests passed.                                                                                                                                               |
-| 3    | `pnpm run test:pre-push`                         | Exit 0, 42 of 42 tests passed.                                                                                                                                               |
-| 4    | `pnpm check:repo-rules`                          | Exit 0, repository layout rules hold.                                                                                                                                        |
-| 5    | Synthetic `check-pr-hygiene` base/head CLI cases | Exit 0 clean and scope passes, exit 1 on every must-fail case, 10 PASS and 0 FAIL.                                                                                           |
-| 6    | `pnpm test:private-data`                         | Exit 0, 8071 tracked files checked, tracked tree clean with 393 allowlist entries used and printed.                                                                          |
-| 7    | Gitignore scratch tree                           | Loop, run, handoff, and autonomy-log artifacts ignored; `.planning/` visible; staging adds none of the artifacts.                                                            |
-| 8    | Autonomy-log relocation hashes                   | Deferred to AC4 closeout because active Phase 5 loop contracts are hash-bound to live state.                                                                                 |
-| 9    | Staged name list review                          | Only explicit tracked paths staged; no ephemeral prefix or `.planning/` file staged.                                                                                         |
-| 10   | Pull-request CI                                  | Unknown pending, as recorded above; PR #1192 is open.                                                                                                                        |
-| 11   | Phase 5 compatibility measurement                | 220 `.planning` files and 34,971 lines added, 427 hygiene problems in 128 files, harness blocked with L3=163, L5=3, L6=2, L7=146, L9=163.                                    |
-| 12   | Installed harness tests in both copies           | Exit 0, 58 of 58 tests passed in each copy.                                                                                                                                  |
-| 13   | `check-pr-hygiene` on the correction branch diff | Exit 0, title/body/commit/added-lines clean, with only the pre-existing public allowed lines reported as used.                                                               |
-| 14   | Prettier check on changed files                  | Exit 0, all matched files use Prettier style.                                                                                                                                |
-| 15   | Phase 5 candidate SHAs                           | Origin/main `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`, Phase 5 candidate `ac68b05b2949733d3d3abed3f69642da53acbfdd`, merge base `25a5bd459255414fd9eeec8e9fd6a32528932ead`. |
+| Step | Command or check                                 | Result                                                                                                                                                                                                                                                                                              |
+| ---- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Five baseline commands on `origin/main`          | Exit 0, path:line sets match exactly (30, 514, 396, 11, 4); 955 redacted rows in `baseline-dispositions.md`.                                                                                                                                                                                        |
+| 2    | `pnpm run test:repo-policy`                      | Exit 0, 37 of 37 tests passed.                                                                                                                                                                                                                                                                      |
+| 3    | `pnpm run test:pre-push`                         | Exit 0, 42 of 42 tests passed.                                                                                                                                                                                                                                                                      |
+| 4    | `pnpm check:repo-rules`                          | Exit 0, repository layout rules hold.                                                                                                                                                                                                                                                               |
+| 5    | Synthetic `check-pr-hygiene` base/head CLI cases | Exit 0 clean and scope passes, exit 1 on every must-fail case, 10 PASS and 0 FAIL.                                                                                                                                                                                                                  |
+| 6    | `pnpm test:private-data`                         | Exit 0, 8071 tracked files checked, tracked tree clean with 393 allowlist entries used and printed. Pre-change `origin/main` overlay reproduction: archived base tree with new scanners and allowlist overlaid and staged in a scratch repository, exit 0, 8059 tracked files, 393 entries printed. |
+| 7    | Gitignore scratch tree                           | Loop, run, handoff, and autonomy-log artifacts ignored; `.planning/` visible; staging adds none of the artifacts.                                                                                                                                                                                   |
+| 8    | Autonomy-log relocation hashes                   | Deferred to AC4 closeout because active Phase 5 loop contracts are hash-bound to live state.                                                                                                                                                                                                        |
+| 9    | Staged name list review                          | Only explicit tracked paths staged; no ephemeral prefix or `.planning/` file staged.                                                                                                                                                                                                                |
+| 10   | Pull-request CI                                  | Unknown pending, as recorded above; PR #1192 is open.                                                                                                                                                                                                                                               |
+| 11   | Phase 5 compatibility measurement                | 220 `.planning` files and 34,971 lines added, 427 hygiene problems in 128 files, harness blocked with L3=163, L5=3, L6=2, L7=146, L9=163.                                                                                                                                                           |
+| 12   | Installed harness tests in both copies           | Exit 0, 59 of 59 tests passed in each copy.                                                                                                                                                                                                                                                         |
+| 13   | `check-pr-hygiene` on the correction branch diff | Exit 0, title/body/commit/added-lines clean, with only the pre-existing public allowed lines reported as used.                                                                                                                                                                                      |
+| 14   | Prettier check on changed files                  | Exit 0, all matched files use Prettier style.                                                                                                                                                                                                                                                       |
+| 15   | Phase 5 candidate SHAs                           | Origin/main `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`, Phase 5 candidate `ac68b05b2949733d3d3abed3f69642da53acbfdd`, merge base `25a5bd459255414fd9eeec8e9fd6a32528932ead`.                                                                                                                        |

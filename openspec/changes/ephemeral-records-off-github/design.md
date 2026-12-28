@@ -34,8 +34,8 @@ test files, the allowlist file, and the pre-existing canonical homes.
   `engineering/WORKFLOW.md` and the pull-request template.
 - `suggested_phases`: P1 baseline and verification, P2 path guards, P3
   pull-request leak gate, P4 tracked-tree backstop, P5 governance and local
-  relocation, P6 external verification records. The lead blocks for an owner
-  phase-split choice before implementation because the scope is large.
+  relocation, P6 external verification records. Owner chose option A: one pull
+  request with phases P1 to P6 executed in order.
 
 ## Problem
 
@@ -183,16 +183,18 @@ guidance plus review. No class outside D1 to D3 may be implemented as a regex
 gate.
 
 - D1, ANSI escapes: `/\x1b\[[0-9;]*[A-Za-z]/` in
-  `scripts/check-pr-hygiene.mjs`, scoped to body and commit messages only.
-  Never added lines, because terminal-rendering fixtures legitimately contain
-  escapes. False-positive cost in scope is near zero.
+  `scripts/check-pr-hygiene.mjs`, scoped to PR title via commit scope, body,
+  and commit messages only. Never added lines, because terminal-rendering
+  fixtures legitimately contain escapes. False-positive cost in scope is near
+  zero.
 - D2, transcript turn framing: `/^\s*(Human|Assistant|User|You):\s+\S/m`
-  in `scripts/check-pr-hygiene.mjs`, scoped to body and commit messages only.
-  Never added lines, because chat-product fixtures legitimately contain role
-  turns and the false-positive cost there is unacceptable. Disposition: D2 is
-  **kept** in body and commit scope. Rationale: the scope restriction removes
+  in `scripts/check-pr-hygiene.mjs`, scoped to PR title via commit scope, body,
+  and commit messages only. Never added lines, because chat-product fixtures
+  legitimately contain role turns and the false-positive cost there is
+  unacceptable. Disposition: D2 is **kept** in body and commit scope, with the
+  PR title read through commit scope. Rationale: the scope restriction removes
   the unacceptable-cost class, since product fixtures live in added lines.
-  Turn framing in a pull-request body or commit message has near-zero
+  Turn framing in a pull-request title, body or commit message has near-zero
   legitimate use, and that scope is exactly where raw pastes arrive.
   Demotion to guidance-only was considered and rejected for that reason. The
   scope-proof tests in AC13 must pass either way, so a future false-positive
@@ -219,12 +221,16 @@ its existing transcript rules and into the pull-request template:
   is allowed only when the line contains zero private content.
 - G3, pull-request sanitization: the template gains an explicit line that no
   private troubleshooting content, meaning logs, transcripts, terminal or
-  tool output, and local file contents, may appear in body, commits, or
-  evidence. Sanitized abstraction or a local-only reference under
-  `.opencode/runs/<slug>/` is the only alternative.
-- G4, reviewer checklist: the template's review and evidence section gains a
+  tool output, and local file contents, may appear in the diff, body, commits,
+  or evidence. The description carries a self-contained sanitized summary and
+  cites any local-only reference under `.opencode/runs/<slug>/` only as a
+  path, never as the only place the evidence exists.
+- G4, reviewer checklist: the template's review and evidence section gains one
   checklist item stating that no private troubleshooting content appears in
-  the diff, body, or evidence, and that deciding lines are sanitized per G2.
+  the diff, body, commits, or evidence, and that deciding lines are sanitized
+  per G2. The template also notes that author-local provenance such as raw
+  session exports, transcripts, and session ids stays local-only under
+  `.opencode/runs/<slug>/` and is not published.
 
 Grey cases:
 
@@ -274,13 +280,15 @@ L7, so no allowlist entry is stored for it.
 Self-exemption scope:
 
 - `scripts/leak-allowlist.txt` must spell the strings it exempts, so it joins
-  the pre-existing hygiene self paths in `scripts/check-pr-hygiene.mjs`, and it
-  is the single self-exempt path in `scripts/check-no-private-data.mjs`.
-  Entries remain reviewable in the diff and printed when used.
-- The pre-existing hygiene self paths remain `scripts/check-pr-hygiene.mjs` and
-  `tests/pr-hygiene.test.mjs` plus the allowlist file. Other scanner and test
-  files are scanned as added lines and tracked files. Test fixtures are built
-  from parts so no whole-file exemption is needed.
+  the pre-existing hygiene self paths `scripts/check-pr-hygiene.mjs` and
+  `tests/pr-hygiene.test.mjs` in pull-request hygiene, and it is the single
+  self-exempt path in `scripts/check-no-private-data.mjs`. Entries remain
+  reviewable in the diff and printed when used.
+- Pull-request hygiene self paths are `scripts/check-pr-hygiene.mjs`,
+  `tests/pr-hygiene.test.mjs`, plus `scripts/leak-allowlist.txt`; other scanner
+  and test files are scanned as added lines. Tracked-tree self-exemption is
+  only `scripts/leak-allowlist.txt`. Test fixtures are built from parts so no
+  whole-file exemption is needed.
 - L5 applies to tracked files except `.planning/**`, which is excluded from
   all L1 to L10 tracked-tree checks, and except the allowlist self path. Added
   lines in `.planning/**`, scanner files, and test files remain subject to L5
@@ -301,7 +309,7 @@ git ls-files | xargs grep -nP '\x1b|^\s*(Human|Assistant|User|You):\s' | tee bas
 
 The fifth command is the Addendum 2 transcript baseline. Its hits are
 expected to concentrate in chat-product tests and docs and in scanner
-self-files, which is the scope evidence for D2's body-and-commit-only ruling.
+self-files, which is the scope evidence for D2's title-through-commit, body, and commit-message ruling.
 That expectation is not a result. The implementer records the actual output
 and dispositions it like every other hit.
 
@@ -358,6 +366,8 @@ boundary.
 - AC3: Superseded by AC9 to AC12. See the disposition section.
 - AC4: Both phase05 autonomy logs exist under `.opencode/runs/<slug>/` with
   prior content preserved. No `docs/ai/runs/` path remains tracked or needed.
+  Closeout status: deferred until the active hash-bound Phase 5 loops close or
+  are released; see `verification.md`.
 - AC5: GOV-11 in `openspec/DECISIONS.md` and `engineering/WORKFLOW.md` states
   the versioned and local boundary with the grey rulings. One new DEC entry
   records this amendment. No prior DEC entry is renumbered.
@@ -370,7 +380,8 @@ boundary.
   owner. It is never claimed without evidence.
 - AC8: The Phase 5 delivery record states options (i), (ii), and (iii) all
   require `oak deliver` branch-to-pull-request delivery, forbids direct-to-main
-  variants, and records the owner choice separately when made.
+  variants, and records the owner choice separately when made. Status: pending
+  owner disposition in `verification.md`; this change chooses no base option.
 - AC9 (amended by Addendum 2): Every L1 to L10 class is implemented as a regex
   with an exit-1 failure in its named job. No gate path relies on agent
   judgment. Tests in `tests/pr-hygiene.test.mjs` and
@@ -401,11 +412,11 @@ boundary.
   `.planning/` added line carrying an L1 or L7 pattern fails the hygiene gate.
   Test fixtures prove both halves.
 - AC13: D1, and D2 as kept above, are implemented in
-  `scripts/check-pr-hygiene.mjs` in body and commit scopes only, with tests:
-  an ANSI escape in a pull-request body fixture fails; an ANSI escape in an
-  added test-fixture line passes, proving scope; a transcript-framing fixture
-  in the body fails; the same framing in added lines passes, proving scope
-  either way.
+  `scripts/check-pr-hygiene.mjs` in PR title via commit scope, body, and
+  commit scopes only, with tests: an ANSI escape in a pull-request title or
+  body fixture fails; an ANSI escape in an added test-fixture line passes,
+  proving scope; a transcript-framing fixture in the title or body fails; the
+  same framing in added lines passes, proving scope either way.
 - AC14: `engineering/WORKFLOW.md` and the pull-request template carry the G1
   to G4 wording, including the reviewer checklist item. No new tracked file
   contains private troubleshooting content, evidenced by the dispositioned
@@ -420,10 +431,10 @@ boundary.
   including the Addendum 2 transcript command, and record the outputs.
   Disposition every hit. Derive the L10 denylist.
   Confirm tracked status of every ephemeral prefix with `git ls-files`.
-  Confirm the next free DEC number on the delivery lineage. The original
-  candidate lineage expected DEC-49; the actual origin/main delivery base ends
-  at DEC-36 so DEC-37 is the next free number and no prior entry is renumbered.
-  Confirm the global autonomous-spec location and its exact wording. If any ephemeral file is currently tracked,
+  Confirm the next free DEC number on the delivery lineage. The origin/main
+  delivery base ends at DEC-36, so DEC-37 is the next free number and no prior
+  entry is renumbered. Confirm both global autonomous-spec locations and their
+  exact wording. If any ephemeral file is currently tracked,
   untrack it with `git rm --cached` while preserving the local copy
   byte-for-byte, in the same change and before enabling its guard. Record the
   disposition for the privacy-aware-inference verification strings: allowlist
@@ -437,12 +448,13 @@ boundary.
   `.planning/`. Covers AC2.
 - T3 Pull-request leak gate. Add L1 to L10 rules to
   `scripts/check-pr-hygiene.mjs` covering body, commit, and added lines. Add
-  D1 and D2 in body and commit scopes only, never added lines. Consult
-  `scripts/leak-allowlist.txt` for exact exemptions and add that file to the
-  self-exempt set. Add must-fail and must-pass fixtures to
-  `tests/pr-hygiene.test.mjs` using synthetic shape-identical identifiers as
-  in-memory inputs only: the run-id fixture in all three positions, the
-  `.planning/` added-line case, and the D1 and D2 scope proofs from AC13.
+  D1 and D2 in PR title via commit scope, body, and commit scopes only, never
+  added lines. Consult `scripts/leak-allowlist.txt` for exact exemptions and
+  add that file to the self-exempt set. Add must-fail and must-pass fixtures
+  to `tests/pr-hygiene.test.mjs` using synthetic shape-identical identifiers
+  as in-memory inputs only: the run-id fixture in all three positions, the
+  `.planning/` added-line case, the D1 and D2 title, body, commit, and
+  added-line scope proofs from AC13.
   Covers AC9, AC12 in part, and AC13.
 - T4 Tracked-tree backstop. Extend `scripts/check-no-private-data.mjs` with
   L1 to L10, generalizing the existing Tailscale-host rule instead of
@@ -569,12 +581,13 @@ so this change does not rely on it for those classes before T4.
   section. It extends the existing owners in `AGENTS.md`,
   `engineering/WORKFLOW.md`, and the pull-request template. No parallel
   rulebook is created.
-- (2) Deterministic gates: D1 incorporated in body and commit scope only. D2
-  incorporated in body and commit scope only, **kept rather than demoted**,
-  with the rationale recorded in the D2 bullet: the scope restriction removes
-  the unacceptable-cost added-lines class, and turn framing in body or commit
-  text has near-zero legitimate use. D3 is Addendum 1 L1 to L12 unchanged.
-  No other regex gate is permitted.
+- (2) Deterministic gates: D1 incorporated in PR title via commit scope,
+  body, and commit messages only. D2 incorporated in the same title, body, and
+  commit scope only, **kept rather than demoted**, with the rationale recorded
+  in the D2 bullet: the scope restriction removes the unacceptable-cost
+  added-lines class, and turn framing in title, body, or commit text has
+  near-zero legitimate use. D3 is Addendum 1 L1 to L12 unchanged. No other
+  regex gate is permitted.
 - (3) Guidance G1 to G4: incorporated. G1 and G2 go to the
   `engineering/WORKFLOW.md` evidence rules in task T6. G3 and G4 go to the
   pull-request template in task T7.
@@ -595,8 +608,10 @@ so this change does not rely on it for those classes before T4.
 
 Corrections applied after the consolidated GOV-14/GOV-15 review at reviewed
 HEAD `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf` on base
-`fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`. Correction candidate commit:
-`3f6456e3b81e42ddf0c37950db4f645b6a766c22`; Phase 5 candidate:
+`fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`. Correction tested code commit:
+`3f6456e3b81e42ddf0c37950db4f645b6a766c22`; evidence-only verification commit:
+`b0cf75122452a9de6080fa8c229de9d10e016cca`; current closure code and
+documentation commit: pending verification-only update. Phase 5 candidate:
 `ac68b05b2949733d3d3abed3f69642da53acbfdd` (merge base
 `25a5bd459255414fd9eeec8e9fd6a32528932ead`):
 
@@ -619,7 +634,8 @@ HEAD `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf` on base
   `engineering/WORKFLOW.md`, and DEC-37 so durable decisions and ephemeral
   decisions are each recorded in their designated homes and neither source is
   a failure when used for its designated class. DEC-37 records the actual D1
-  and D2 scope (body and commit only, never added lines).
+  and D2 scope (PR title via commit scope, body, and commit messages only,
+  never added lines).
 - Baseline evidence is expanded in `baseline-dispositions.md` with one
   redacted row for each of the 955 baseline hits, including the four D2
   transcript hits and 98 approximation-only hits.
@@ -642,7 +658,9 @@ HEAD `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf` on base
   decisions stay versioned. Delivery is always a pull request, never a direct
   push to `main`.
 - `success_criteria`: AC1, AC2, AC4 to AC15 as written in this design. AC3 is
-  superseded and AC9 is amended to synthetic fixtures.
+  superseded and AC9 is amended to synthetic fixtures. AC4 closeout remains
+  deferred until active Phase 5 loops close, and AC8 remains pending owner
+  disposition, as recorded in `verification.md`.
 - `non_goals`: As listed in the non-goals section.
 - `assumptions`: Researcher evidence pointers are accurate. Branch-protection
   state is unknown until T8 runs. Global harness internals are located in T0.

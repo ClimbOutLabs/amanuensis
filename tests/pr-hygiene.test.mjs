@@ -243,6 +243,16 @@ test('D1 and D2 fail in body and commit messages and pass in added lines', () =>
   );
 });
 
+test('D1 and D2 fail in PR titles through commit scope', () => {
+  const ansi = `${String.fromCharCode(27)}[31mred${String.fromCharCode(27)}[0m`;
+  const d1 = findHygieneProblems({ ...clean, title: `Colour ${ansi}` });
+  assert.equal(d1.length, 1);
+  assert.match(d1[0], /^PR title: D1 ANSI escape/);
+  const d2 = findHygieneProblems({ ...clean, title: 'Human: pasted turn' });
+  assert.equal(d2.length, 1);
+  assert.match(d2[0], /^PR title: D2 transcript turn framing/);
+});
+
 test('a new .planning added line still fails the hygiene gate', () => {
   const problems = findHygieneProblems({
     ...clean,
@@ -252,7 +262,7 @@ test('a new .planning added line still fails the hygiene gate', () => {
   assert.match(problems[0], /^\.planning\/phases\/example\/note\.md:1: L1 /);
 });
 
-test('the exact allowlist passes only its path and string and reports use', () => {
+test('the allowlist matches only the exact path and exact string and reports use', () => {
   const allowlist = parseLeakAllowlist(`src/a.ts\t${SYNTHETIC.homePath}\tsynthetic fixture\n`);
   const used = new Set();
   assert.deepEqual(
@@ -269,6 +279,15 @@ test('the exact allowlist passes only its path and string and reports use', () =
         ...clean,
         addedLines: [{ file: 'src/b.ts', line: 2, text: `path=${SYNTHETIC.homePath}` }],
       },
+      { allowlist },
+    ).length,
+    1,
+  );
+  // Same path with a different string in the same class is not exempt.
+  const otherHome = ['', 'home', 'other', 'notes.txt'].join('/');
+  assert.equal(
+    findHygieneProblems(
+      { ...clean, addedLines: [{ file: 'src/a.ts', line: 2, text: `path=${otherHome}` }] },
       { allowlist },
     ).length,
     1,

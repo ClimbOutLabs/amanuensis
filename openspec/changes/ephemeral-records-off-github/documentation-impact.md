@@ -2,13 +2,18 @@
 
 Change: `ephemeral-records-off-github`
 Reviewed correction base: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`
+Tested correction code commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`
+Evidence-only verification commit: `b0cf75122452a9de6080fa8c229de9d10e016cca`
+Current closure code and documentation commit: pending verification-only update
 Delivery base: `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`
 
 ## Impact assessment
 
 The guardrails change repository rules, CI-facing scanners, contributor
 workflow, governance wording, and the pull-request template. It changes no
-product runtime behavior, stored data, schema, or installer behavior.
+product runtime behavior, stored data, schema, or installer behavior. This
+impact assessment was produced retrospectively after implementation during
+review closure, not at the design stage, and that timing gap is recorded.
 
 Affected documentation owners and resulting updates:
 
@@ -18,15 +23,16 @@ Affected documentation owners and resulting updates:
   homes.
 - `CONTRIBUTING.md`: added repository hygiene and ephemeral records guidance
   covering path rules, gitignore, `.planning/` collision boundaries, L1 to L10
-  and D1/D2 gates, exact allowlist format and semantics, synthetic-only
+  and D1/D2 gates (PR title via commit scope, body, and commit messages, never
+  added lines), exact allowlist format and semantics, synthetic-only
   fixtures, local installed harness boundary, and the G4 reviewer checklist.
 - `engineering/WORKFLOW.md`: defined L1 to L12 classes in the G1/G2 evidence
   guidance, qualified GOV-11 recording, and reconciled GOV-17 and reviewer
   mount guidance so raw host, fingerprint, and binding details stay local-only
   while published evidence uses sanitized placeholders.
 - `openspec/DECISIONS.md`: qualified GOV-11 recording, corrected DEC-37 D1 and
-  D2 scope (body and commit only, never added lines), and recorded Q1=A and
-  Q2 owner decisions.
+  D2 scope (PR title via commit scope, body, and commit messages only, never
+  added lines), and recorded Q1=A and Q2 owner decisions.
 - `.github/pull_request_template.md`: clarified the local-only reference rule,
   required a self-contained sanitized summary, added the one-off process
   execution environment identity field, and aligned the G3/G4 wording with the
@@ -44,17 +50,22 @@ Affected documentation owners and resulting updates:
   statement, and test evidence for the out-of-repo harness change.
 - Change records: updated `design.md`, `tasks.md`, `verification.md`, added
   `baseline-dispositions.md`, `phase5-compatibility.mjs`, and this impact
-  record.
+  record. `docs/ai/runs` was not created and the global `/autonomous` template
+  copies were amended separately with exact locations recorded in
+  `verification.md`.
 
 ## Reconciliation record
 
 - Source-of-truth alignment: `AGENTS.md`, `openspec/DECISIONS.md`,
   `engineering/WORKFLOW.md`, and `.github/pull_request_template.md` use the
-  same recording boundary, G1 to G4 language, and local-only reference rules.
+  same recording boundary, G1 to G4 language, local-only reference rules, and
+  D1/D2 title, body, and commit scope. The WORKFLOW L1 to L12 definition is
+  inline and durable rather than pointing at the active change folder.
 - Scanner and allowlist documentation matches implementation: trimmed
   non-empty fields, no globs or whitespace, string must match L1 to L10,
   full-span containment, path-scoped added-line and tracked-file exemptions
-  only, no allowlist application to title/body/commits, and sole allowlist-file
+  only, no allowlist application to title/body/commits, hygiene self paths for
+  the pre-existing scanner and test plus allowlist, and sole allowlist-file
   self-exemption in the tracked-tree scanner.
 - Baseline and compatibility evidence is tracked without raw private content:
   `baseline-dispositions.md` carries 955 redacted rows including the four D2

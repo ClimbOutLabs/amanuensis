@@ -25,7 +25,8 @@ G4 reviewer checklist: no private troubleshooting content appears in the diff, b
 - Author agent, provider, and model (authorized):
 - Reviewer agent, provider, and model (verify from session export):
 - Local-only reference rule: raw logs, transcripts, terminal or tool output, and local file contents stay under `.opencode/runs/<slug>/` and are never committed or pasted here. The description carries a self-contained sanitized summary and cites any local-only record only by its `.opencode/runs/<slug>/` path.
-- Sanitized identity and evidence record (session reference and verdict location, no raw transcript, self-contained sanitized summary):
+- Sanitized identity and evidence record (local-only pointer or sanitized placeholder for the session reference, never a raw session id, verdict location, and self-contained sanitized summary):
+- Author-local provenance (raw session exports, transcripts, and session ids) stays local-only under `.opencode/runs/<slug>/` and is not published:
 - Review execution environment (one-off process direction, when relevant):
 - Findings and dispositions:
 - Reserved owner decision under GOV-02, if triggered (owner, decision reference, and revision):

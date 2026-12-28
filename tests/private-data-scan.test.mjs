@@ -270,7 +270,7 @@ test('tracked-tree scan excludes .planning historical evidence including L5 for 
   assert.deepEqual(result.findings, []);
 });
 
-test('tracked-tree scan exempts only the exact path and string in the allowlist', () => {
+test('tracked-tree scan matches only the exact path and exact string in the allowlist', () => {
   const result = scanFixtureFiles({
     'scripts/leak-allowlist.txt': `notes.txt\t${SYNTHETIC.homePath}\tsynthetic fixture\n`,
     'notes.txt': `${SYNTHETIC.homePath}\n`,
@@ -283,6 +283,18 @@ test('tracked-tree scan exempts only the exact path and string in the allowlist'
     },
   ]);
   assert.equal(result.usedLeakAllowlistEntries.size, 1);
+  const otherHome = ['', 'home', 'other', 'notes.txt'].join('/');
+  const mismatch = scanFixtureFiles({
+    'scripts/leak-allowlist.txt': `notes.txt\t${SYNTHETIC.homePath}\tsynthetic fixture\n`,
+    'notes.txt': `${otherHome}\n`,
+  });
+  assert.deepEqual(mismatch.findings, [
+    {
+      file: 'notes.txt',
+      reasons: ['file content matches Unix home path'],
+    },
+  ]);
+  assert.equal(mismatch.usedLeakAllowlistEntries.size, 0);
 });
 
 test('tracked-tree scan catches scanner and test files except the allowlist self-exemption', () => {

@@ -19,7 +19,7 @@ reviewed patch and test evidence; it does not make CI execute the harness.
   - `deliver.d.mts`: `190487951418c1cc8820938beac0499e2696e025c64c4a8d6afc1f022f67e5c9`
 - Patched hashes:
   - `deliver.mjs`: `44f07091ba767fb8af3be88ffca9411bb3b60f126da0e7f7483a66fc9541d114`
-  - `deliver.test.mjs`: `217879698b231766573caf4f19a40364d8ebf715ad8bb50950cebfccb80be038`
+  - `deliver.test.mjs`: `09f2237844102106f458c3e07653f2a536c50652fb2926b98a962ecdb1873cb5`
   - `deliver.d.mts`: `25d75a8814068220c9d1f0fb9a1e694d03434aa717c94fcd887506a753ade7b5`
 - The kit manifest `$OPENCODE_CONFIG_DIR/.oak/manifest.json` is not rewritten
   here, so its owned-file hashes will differ after the local patch. A kit
@@ -69,11 +69,12 @@ node --test "$OPENCODE_CONFIG_DIR/scripts/deliver.test.mjs"
 
 ## Test evidence
 
-- Installed harness `deliver.test.mjs`: 58 of 58 tests passed in both installed
+- Installed harness `deliver.test.mjs`: 59 of 59 tests passed in both installed
   copies, covering synthetic must-fail and must-pass cases, exact allowlist
   containment, title/body/commit allowlist non-exemption, commit-tree allowlist
-  reads, scanner-unavailable and git-input-unavailable fail-closed cases, and
-  a leak added then removed in a later outgoing commit.
+  reads, D1 and D2 title gating with added-line pass, scanner-unavailable and
+  git-input-unavailable fail-closed cases, and a leak added then removed in a
+  later outgoing commit.
 - The patched scanner was also run against the outgoing guardrail branch and
   returned pass. The patch applies cleanly to the pinned baseline files with
   `patch -p1`.

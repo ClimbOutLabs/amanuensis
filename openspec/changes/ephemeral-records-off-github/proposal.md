@@ -24,8 +24,8 @@ The same rule covers private troubleshooting content more broadly. Raw logs,
 transcripts, terminal output, and local file contents from the owner's box
 never reach GitHub as text, test material, or pull-request matter. Only
 abstracted and sanitized findings do. Two extra hygiene rules gate ANSI
-escapes and transcript turn framing in pull-request bodies and commit
-messages, and guidance G1 to G4 in the workflow evidence rules and the
+escapes and transcript turn framing in pull-request titles via commit scope,
+bodies, and commit messages, never added lines, and guidance G1 to G4 in the workflow evidence rules and the
 pull-request template covers everything no regex can decide.
 
 Three deterministic layers enforce this:
@@ -64,7 +64,7 @@ in the pull-request body only when it affects the verdict.
 
 In scope are the repository layout guard, the gitignore entries, the
 pull-request leak gates including the ANSI-escape and transcript-framing
-rules in body and commit scope, the tracked-tree backstop, the exact-string
+rules in PR title via commit scope, body, and commit messages (never added lines), the tracked-tree backstop, the exact-string
 allowlist, the baseline and its dispositions including the transcript
 baseline, the GOV-11 rewrite with one new decision entry, the G1 to G4
 guidance wording, the autonomy-log relocation, the pull-request template

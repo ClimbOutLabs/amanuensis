@@ -584,7 +584,7 @@ function reportScan({ rootDirectory, result }) {
       )} with exact path, exact matched string, and rationale. The string must match an L1 to L10 rule and must not contain globs or whitespace. For L11 credential rules, use exact paths or globs in ${path.relative(
         rootDirectory,
         path.join(rootDirectory, ALLOWLIST_REL_PATH),
-      )}. Otherwise remove the file from git and rotate any exposed credential.`,
+      )}. For L1 to L10 hits, remove or redact the offending private line in the tracked file and re-check; rotate credentials only if a credential or secret was exposed. For L11 credential hits, also remove the file from git and rotate any exposed credential.`,
     );
     return false;
   }
