@@ -122,3 +122,12 @@ docker-compose.override.yml
 
 # Nested session worktrees: local checkouts, never part of this tree.
 .muse/worktrees/
+
+# Ephemeral run records: local-only homes for loop state, run state, handoffs,
+# and autonomy logs. The single tracked exception is the runs .gitignore that
+# keeps the directory present in a fresh clone.
+.opencode/loops/
+.opencode/handoffs/
+.opencode/runs/*
+!.opencode/runs/.gitignore
+docs/ai/runs/

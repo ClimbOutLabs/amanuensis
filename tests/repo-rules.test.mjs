@@ -38,3 +38,22 @@ test('a nested AGENTS.md without a CLAUDE.md, or with other text in it, fails', 
 test('a changeset file fails', () => {
   assert.match(check({ '.changeset/brave-owls.md': '---\n---\n' })[0], /changeset/);
 });
+
+test('ephemeral local-only prefixes fail with a local-only message', () => {
+  for (const file of [
+    '.opencode/loops/phase05-example.md',
+    '.opencode/runs/phase05-example/autonomy.md',
+    '.opencode/handoffs/example.md',
+    'docs/ai/runs/2026-01-01-example/autonomy.md',
+  ]) {
+    const problems = check({ [file]: 'local record' });
+    assert.equal(problems.length, 1, file);
+    assert.match(problems[0], /local-only/);
+  }
+});
+
+test('the runs gitignore and ordinary local harness files pass', () => {
+  assert.deepEqual(check({ '.opencode/runs/.gitignore': '*\n!.gitignore\n' }), []);
+  assert.deepEqual(check({ '.opencode/agents/reviewer.md': 'tracked harness file' }), []);
+  assert.deepEqual(check({ '.planning/phases/example/note.md': 'historical evidence' }), []);
+});

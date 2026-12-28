@@ -17,15 +17,20 @@
 
 ## Review and evidence
 
-<!-- Independent review under GOV-09 for material changes. Record the real run identity, not the prompt claim. -->
+<!-- Independent review under GOV-09 for material changes. Record the real run identity, not the prompt claim.
+G3 sanitization: no private troubleshooting content (logs, transcripts, terminal or tool output, local file contents) may appear in the body, commits, or evidence. Use a sanitized abstraction or a local-only reference under .opencode/runs/<slug>/ only.
+G4 reviewer checklist: the reviewer confirms no private troubleshooting content appears in the diff, body, or evidence and that deciding lines are sanitized per G2. -->
 
 - Base / candidate revision:
 - Author agent, provider, and model (authorized):
 - Reviewer agent, provider, and model (verify from session export):
-- Sanitized identity and evidence record (session reference and verdict location; no raw transcript):
+- Local-only reference rule: raw logs, transcripts, and other private troubleshooting content stay under `.opencode/runs/<slug>/` and are never committed or pasted here.
+- Sanitized identity and evidence record (session reference and verdict location; no raw transcript; cite local-only records by their `.opencode/runs/<slug>/` path):
 - Findings and dispositions:
 - Reserved owner decision under GOV-02, if triggered (owner, decision reference, and revision):
 - Evidence limits, failed or blocked checks:
+- [ ] No private troubleshooting content appears in the body, commits, or evidence. All deciding lines are sanitized per G2.
+- [ ] Reviewer checklist (G4): confirmed no private troubleshooting content in the diff, body, or evidence and deciding lines are sanitized per G2.
 
 ## Testing
 

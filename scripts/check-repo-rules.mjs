@@ -3,6 +3,7 @@
 // - tests live under a package's top-level test or tests directory, never under src
 // - every nested AGENTS.md has a sibling CLAUDE.md that holds only `@AGENTS.md`
 // - pull requests do not add changeset files (maintainers handle release versioning)
+// - ephemeral loop, run, handoff and autonomy records stay local-only
 //
 // Usage: node scripts/check-repo-rules.mjs
 
@@ -22,6 +23,16 @@ export function findRepoRuleProblems({ files, readText }) {
   const problems = [];
   const tracked = new Set(files);
   for (const file of files) {
+    if (
+      file.startsWith('.opencode/loops/') ||
+      file.startsWith('.opencode/handoffs/') ||
+      file.startsWith('docs/ai/runs/') ||
+      (file.startsWith('.opencode/runs/') && file !== '.opencode/runs/.gitignore')
+    ) {
+      problems.push(
+        `${file}: ephemeral run records are local-only and must not be tracked. Keep them under .opencode/runs/ or .opencode/loops/ locally and untrack this file.`,
+      );
+    }
     if (/^packages\/[^/]+\/src\//.test(file) && TEST_FILE.test(file)) {
       problems.push(`${file}: tests live under the package's test or tests directory, mirroring src. Move it there.`);
     }

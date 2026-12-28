@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { scanPrivateData } from '../scripts/check-no-private-data.mjs';
+import { L10_HOSTNAMES } from '../scripts/check-pr-hygiene.mjs';
 
 function git(root, args, options = {}) {
   // Hooks export parent-repository variables; the fixture must remain an
@@ -201,6 +202,81 @@ test('tree scan flags uppercase and port-suffixed tailnet hostnames', () => {
 });
 
 test('tree scan ignores tailnet lookalikes', () => {
-  assert.deepEqual(scanTailnetFixture(`${tailnetHost('foo', 'tail-scale')}\n`), []);
+  assert.deepEqual(scanTailnetFixture('const host = "foo.tail-scale.ts.example";\n'), []);
   assert.deepEqual(scanTailnetFixture('const base_url = process.env.BASE_URL;\n'), []);
+});
+
+function scanFixtureFiles(files) {
+  const root = mkdtempSync(join(tmpdir(), 'aman-private-data-leaks-'));
+  try {
+    git(root, ['init', '--quiet']);
+    git(root, ['config', 'user.email', 'private-data-test@example.invalid']);
+    git(root, ['config', 'user.name', 'Private Data Test']);
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(join(root, rel, '..'), { recursive: true });
+      writeFileSync(join(root, rel), content);
+    }
+    git(root, ['add', '.']);
+    git(root, ['commit', '--quiet', '-m', 'leak fixture']);
+    return scanPrivateData({ rootDirectory: root });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const syntheticLeaks = [
+  ['oak run id', 'oak_20260101T000000Z_01234567'],
+  ['session id', ['ses', 'A'.repeat(24)].join('_')],
+  ['shared or Tailscale concrete IP', '100.64.1.2'],
+  ['private network concrete IP', '192.168.42.7'],
+  ['Tailscale tailnet hostname', 'box.example.ts.net'],
+  ['local network name', 'box.example.local'],
+  ['Unix home path', '/home/synthetic/notes.txt'],
+  ['Windows user path', 'C:\\Users\\synthetic\\notes.txt'],
+  ['SSH user at host', 'owner@host.internal'],
+];
+
+test('tracked-tree scan flags synthetic L1 to L9 shapes', () => {
+  for (const [expected, value] of syntheticLeaks) {
+    const result = scanFixtureFiles({ 'notes.txt': `synthetic ${value}\n` });
+    assert.deepEqual(result.findings, [{ file: 'notes.txt', reasons: [`file content matches ${expected}`] }], expected);
+  }
+});
+
+test('tracked-tree scan flags the L10 exact hostname list', () => {
+  for (const host of L10_HOSTNAMES) {
+    const result = scanFixtureFiles({ 'notes.txt': `host ${host}\n` });
+    assert.deepEqual(result.findings, [{ file: 'notes.txt', reasons: ['file content matches machine hostname'] }]);
+  }
+  assert.deepEqual(scanFixtureFiles({ 'notes.txt': 'buildbox and DGX\n' }).findings, []);
+});
+
+test('tracked-tree scan excludes .planning historical evidence for L1 to L10', () => {
+  const result = scanFixtureFiles({
+    '.planning/evidence.md': 'oak_20260101T000000Z_01234567 /home/synthetic/notes.txt\n',
+  });
+  assert.deepEqual(result.findings, []);
+});
+
+test('tracked-tree scan exempts only the exact path and string in the allowlist', () => {
+  const result = scanFixtureFiles({
+    'scripts/leak-allowlist.txt': 'notes.txt\t/home/synthetic/notes.txt\tsynthetic fixture\n',
+    'notes.txt': '/home/synthetic/notes.txt\n',
+    'other.txt': '/home/synthetic/notes.txt\n',
+  });
+  assert.deepEqual(result.findings, [
+    {
+      file: 'other.txt',
+      reasons: ['file content matches Unix home path'],
+    },
+  ]);
+  assert.equal(result.usedLeakAllowlistEntries.size, 1);
+});
+
+test('tracked-tree scan skips leak patterns in scanner self-files', () => {
+  const result = scanFixtureFiles({
+    'tests/pr-hygiene.test.mjs': '/home/synthetic/notes.txt\n',
+    'scripts/leak-allowlist.txt': '# fixture\n',
+  });
+  assert.deepEqual(result.findings, []);
 });

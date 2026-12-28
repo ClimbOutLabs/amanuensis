@@ -10,11 +10,109 @@
 // Usage: PR_TITLE="..." PR_BODY="..." node scripts/check-pr-hygiene.mjs --base <sha> --head <sha>
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// This file and its test spell the patterns out, so their added lines are not scanned.
-const SELF_PATHS = new Set(['scripts/check-pr-hygiene.mjs', 'tests/pr-hygiene.test.mjs']);
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// These files spell out leak patterns or synthetic fixtures, so their added lines are not scanned.
+const SELF_PATHS = new Set([
+  'scripts/check-pr-hygiene.mjs',
+  'scripts/check-no-private-data.mjs',
+  'scripts/leak-allowlist.txt',
+  'tests/pr-hygiene.test.mjs',
+  'tests/private-data-scan.test.mjs',
+]);
+
+export const LEAK_ALLOWLIST_REL_PATH = 'scripts/leak-allowlist.txt';
+
+// The L10 class has no generic regex: it is the exact machine hostnames derived
+// from the T0 baseline. Bare build-host and inference-host words stay ungated.
+export const L10_HOSTNAMES = ['buildbox-vcn'];
+
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const L10_PATTERN = new RegExp(L10_HOSTNAMES.map(escapeRegExp).join('|'), 'i');
+
+/**
+ * Parse the leak allowlist: one `path<TAB>exact string<TAB>rationale` line per entry.
+ * @param {string} text
+ * @returns {{ path: string, string: string, rationale: string }[]}
+ */
+export function parseLeakAllowlist(text) {
+  const entries = [];
+  const lines = text.split(/\r?\n/);
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (line.trim().length === 0 || line.trimStart().startsWith('#')) {
+      continue;
+    }
+    const parts = line.split('\t');
+    if (parts.length !== 3 || !parts[0] || !parts[1] || parts[2].trim().length === 0) {
+      throw new Error(
+        `${LEAK_ALLOWLIST_REL_PATH}:${index + 1}: expected path, exact matched string, and rationale separated by tabs`,
+      );
+    }
+    entries.push({ path: parts[0], string: parts[1], rationale: parts[2] });
+  }
+  return entries;
+}
+
+/**
+ * Read the shared exact-string allowlist from a repository root.
+ * @param {string} rootDirectory
+ * @returns {{ path: string, string: string, rationale: string }[]}
+ */
+export function readLeakAllowlist(rootDirectory = rootDir) {
+  let raw;
+  try {
+    raw = readFileSync(path.join(rootDirectory, LEAK_ALLOWLIST_REL_PATH), 'utf8');
+  } catch (error) {
+    if (error && error.code === 'ENOENT') {
+      return [];
+    }
+    throw error;
+  }
+  return parseLeakAllowlist(raw);
+}
+
+/**
+ * Replace exact allowlisted strings with spaces, preserving line numbers.
+ * @param {string} text
+ * @param {{ path: string, string: string, rationale: string }[]} entries
+ * @returns {{ masked: string, applied: { path: string, string: string, rationale: string }[] }}
+ */
+function maskAllowlisted(text, entries) {
+  let masked = text;
+  const applied = [];
+  for (const entry of entries) {
+    if (!masked.includes(entry.string)) {
+      continue;
+    }
+    masked = masked.split(entry.string).join(' '.repeat(entry.string.length));
+    applied.push(entry);
+  }
+  return { masked, applied };
+}
+
+function matchesAfterAllowlist(rule, text, entries, usedAllowlistEntries) {
+  if (!rule.pattern.test(text)) {
+    return false;
+  }
+  if (entries.length === 0) {
+    return true;
+  }
+  const { masked, applied } = maskAllowlisted(text, entries);
+  if (rule.pattern.test(masked)) {
+    return true;
+  }
+  if (usedAllowlistEntries) {
+    for (const entry of applied) {
+      usedAllowlistEntries.add(entry);
+    }
+  }
+  return false;
+}
 
 export const RULES = [
   {
@@ -73,33 +171,115 @@ export const RULES = [
     where: ['body'],
     fix: 'Remove the checklist. CI checks dependency licenses, and the description does not carry one.',
   },
+  {
+    name: 'L1 oak run id',
+    pattern: /\boak_\d{8}T\d{6}Z_[0-9a-f]{8}\b/,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the run id. Keep run ids in local run records.',
+  },
+  {
+    name: 'L2 session id',
+    pattern: /\bses_[0-9A-Za-z]{20,}\b/,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the session id. Keep session ids in local run records.',
+  },
+  {
+    name: 'L3 shared or Tailscale concrete IP',
+    pattern: /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?!\s*\/\d{1,2}\b)/,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the concrete address. Private network ranges stay allowed.',
+  },
+  {
+    name: 'L4 private network concrete IP',
+    pattern:
+      /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b(?!\s*\/\d{1,2}\b)/,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the concrete address. Private network ranges stay allowed.',
+  },
+  {
+    name: 'L5 Tailscale host',
+    pattern: /\b[a-z0-9-]+\.ts\.net\b/i,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the tailnet host name.',
+  },
+  {
+    name: 'L6 local network name',
+    pattern: /\b[a-z0-9-]+\.local\b/i,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the local network name.',
+  },
+  {
+    name: 'L7 Unix home path',
+    pattern: /\/(?:home|Users|root)\/[A-Za-z0-9._-]+\//,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the local path. Describe the file without the home directory.',
+  },
+  {
+    name: 'L8 Windows user path',
+    pattern: /\b[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\/,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the local path. Describe the file without the user directory.',
+  },
+  {
+    name: 'L9 SSH user at host',
+    pattern:
+      /\b[A-Za-z0-9._-]+@(?:\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|lan|internal|home))\b/i,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the SSH login string.',
+  },
+  {
+    name: 'L10 machine hostname',
+    pattern: L10_PATTERN,
+    where: ['body', 'commit', 'added'],
+    fix: 'Remove the machine hostname. Name the role instead.',
+  },
+  {
+    name: 'D1 ANSI escape',
+    pattern: new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[A-Za-z]`),
+    where: ['body', 'commit'],
+    fix: 'Remove the ANSI escape sequence.',
+  },
+  {
+    name: 'D2 transcript turn framing',
+    pattern: /^\s*(?:Human|Assistant|User|You):\s+\S/m,
+    where: ['body', 'commit'],
+    fix: 'Remove the pasted transcript turn.',
+  },
 ];
 
 /**
  * Every rule broken by the title, the description, a commit message or an added line.
  * @param {{ title?: string, body: string, commits: { sha: string, message: string }[], addedLines: { file: string, line: number, text: string }[] }} input
+ * @param {{ allowlist?: { path: string, string: string, rationale: string }[], usedAllowlistEntries?: Set<{ path: string, string: string, rationale: string }> }} [options]
  * @returns {string[]}
  */
-export function findHygieneProblems({ title = '', body, commits, addedLines }) {
+export function findHygieneProblems(
+  { title = '', body, commits, addedLines },
+  { allowlist = [], usedAllowlistEntries } = {},
+) {
   const problems = [];
   for (const rule of RULES) {
     // A squash merge turns the title into the commit's first line, so it is read like a commit message.
-    if (rule.where.includes('commit') && rule.pattern.test(title)) {
+    if (rule.where.includes('commit') && matchesAfterAllowlist(rule, title, allowlist, usedAllowlistEntries)) {
       problems.push(`PR title: ${rule.name}. ${rule.fix}`);
     }
-    if (rule.where.includes('body') && rule.pattern.test(body)) {
+    if (rule.where.includes('body') && matchesAfterAllowlist(rule, body, allowlist, usedAllowlistEntries)) {
       problems.push(`PR description: ${rule.name}. ${rule.fix}`);
     }
     if (rule.where.includes('commit')) {
       for (const commit of commits) {
-        if (rule.pattern.test(commit.message)) {
+        if (matchesAfterAllowlist(rule, commit.message, allowlist, usedAllowlistEntries)) {
           problems.push(`Commit ${commit.sha.slice(0, 12)} message: ${rule.name}. ${rule.fix}`);
         }
       }
     }
     if (rule.where.includes('added')) {
       for (const added of addedLines) {
-        if (!SELF_PATHS.has(added.file) && rule.pattern.test(added.text)) {
+        if (SELF_PATHS.has(added.file)) {
+          continue;
+        }
+        const fileAllowlist = allowlist.filter(entry => entry.path === added.file);
+        if (matchesAfterAllowlist(rule, added.text, fileAllowlist, usedAllowlistEntries)) {
           problems.push(`${added.file}:${added.line}: ${rule.name}. ${rule.fix}`);
         }
       }
@@ -179,12 +359,22 @@ function main() {
     console.error('Usage: PR_TITLE="..." PR_BODY="..." node scripts/check-pr-hygiene.mjs --base <sha> --head <sha>');
     process.exit(2);
   }
-  const problems = findHygieneProblems({
-    title: process.env.PR_TITLE ?? '',
-    body: process.env.PR_BODY ?? '',
-    commits: readCommits({ base, head }),
-    addedLines: parseAddedLines(git(['diff', '--no-color', '--no-ext-diff', '-U0', `${base}...${head}`])),
-  });
+  const usedAllowlistEntries = new Set();
+  const problems = findHygieneProblems(
+    {
+      title: process.env.PR_TITLE ?? '',
+      body: process.env.PR_BODY ?? '',
+      commits: readCommits({ base, head }),
+      addedLines: parseAddedLines(git(['diff', '--no-color', '--no-ext-diff', '-U0', `${base}...${head}`])),
+    },
+    { allowlist: readLeakAllowlist(rootDir), usedAllowlistEntries },
+  );
+  if (usedAllowlistEntries.size > 0) {
+    console.log(`Allowlist entries used from ${LEAK_ALLOWLIST_REL_PATH}:`);
+    for (const entry of usedAllowlistEntries) {
+      console.log(`  - ${entry.path}: ${entry.string} (${entry.rationale})`);
+    }
+  }
   if (problems.length === 0) {
     console.log('PR title, description, commit messages and added lines are clean.');
     return;
