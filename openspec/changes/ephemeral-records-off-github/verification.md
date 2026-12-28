@@ -131,7 +131,8 @@ build, full suite, or resource-intensive test ran on the DGX host.
 | 9    | Staged name list review against ephemeral prefixes        | Run before commit; only explicit paths commit and no ephemeral prefix is staged.                                                                                                                                                                                                                                                                                                                                   |
 | 10   | Pull-request CI in layout, private-data, and hygiene jobs | Not run. No push or pull request was created by instruction. Pending delivery.                                                                                                                                                                                                                                                                                                                                     |
 
-The installed harness `deliver.mjs` test suite passed 55 of 55 tests in both
+The installed harness `deliver.mjs` test suite passed 56 of 56 tests in both
 the configuration copy and the kit payload copy, including synthetic
-must-fail, must-pass, and scanner-unavailable cases. Its new pre-upload check
-runs before push and reports only rule classes and counts.
+must-fail, must-pass, scanner-unavailable, and later-removed leak cases. Its
+pre-upload check reads every outgoing commit and its file additions before
+push and reports only rule classes and counts.
