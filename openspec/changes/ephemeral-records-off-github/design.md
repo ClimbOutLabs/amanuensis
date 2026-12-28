@@ -22,13 +22,16 @@ test files, the allowlist file, and the pre-existing canonical homes.
 - `affected_files`: `scripts/check-repo-rules.mjs`, `tests/repo-rules.test.mjs`,
   `scripts/check-pr-hygiene.mjs`, `tests/pr-hygiene.test.mjs`,
   `scripts/check-no-private-data.mjs`, `tests/private-data-scan.test.mjs`,
-  `scripts/leak-allowlist.txt` (new), `.gitignore`, `openspec/DECISIONS.md`,
-  `engineering/WORKFLOW.md`, `.github/pull_request_template.md`, and this
-  change folder. Local-only moves and one possible global harness file are
-  outside the pull-request diff. Addendum 2 adds no new files: its two extra
-  hygiene rules land in `scripts/check-pr-hygiene.mjs` and its guidance lands
-  in `engineering/WORKFLOW.md` and the pull-request template, all already in
-  scope.
+  `scripts/leak-allowlist.txt` (new), `.gitignore`,
+  `.opencode/runs/.gitignore` (tracked exception), `AGENTS.md`,
+  `CONTRIBUTING.md`, `openspec/DECISIONS.md`, `engineering/WORKFLOW.md`,
+  `.github/pull_request_template.md`, `engineering/harness/oak-deliver-leak-check/`
+  (reviewed harness patch and instructions), and this change folder. Local-only
+  runtime moves, including `.opencode/runs` logs and `.planning/` evidence
+  absent from `origin/main`, remain outside the pull-request diff. Addendum 2
+  adds no new runtime files: its two extra hygiene rules land in
+  `scripts/check-pr-hygiene.mjs` and its guidance lands in
+  `engineering/WORKFLOW.md` and the pull-request template.
 - `suggested_phases`: P1 baseline and verification, P2 path guards, P3
   pull-request leak gate, P4 tracked-tree backstop, P5 governance and local
   relocation, P6 external verification records. The lead blocks for an owner
@@ -242,11 +245,20 @@ Grey cases:
 ## Allowlist
 
 A new file `scripts/leak-allowlist.txt` holds one entry per line in the form
-path, tab, exact matched string, tab, rationale. An entry exempts only that
-exact string in that exact file. Path-only and glob exemptions are forbidden
-for L1 to L10. The existing glob allowlist for private-data scanning remains
-L11-only and unchanged. Entries are printed when used, mirroring the existing
-reporting in `scripts/check-no-private-data.mjs`.
+path, tab, exact matched string, tab, rationale. Fields are trimmed and must be
+non-empty. Paths and strings must not contain whitespace or glob characters,
+and each string must match at least one L1 to L10 rule. Path-only and glob
+exemptions are forbidden for L1 to L10. The existing glob allowlist for
+private-data scanning remains L11-only and unchanged. Entries are printed when
+used, and only entries that actually cover a suppressed match are counted.
+
+Both scanners use one shared match-span containment helper. Patterns run over
+the original text and a match is exempt only when its complete [start, end)
+span is contained in an occurrence of an allowlist entry's string for that
+scope. Partial tokens and superstrings are never exempted by substring
+blanking. File-scoped path and string entries apply to added lines and tracked
+files only. They are never applied to pull-request titles, bodies, or commit
+messages, which are checked with an empty allowlist.
 
 Canonical entries seeded from the addendum, each by exact path and string: the
 standing buildbox SSH string already public in `AGENTS.md` and
@@ -254,22 +266,25 @@ standing buildbox SSH string already public in `AGENTS.md` and
 already public. The same string in the privacy-aware-inference verification
 record is allowed by exact entry by default. The owner may instead direct
 that it be scrubbed. That choice is recorded in task T0 evidence and is not
-assumed here. A dogfood credentials fixture path under a home directory, the
-shipped mail container home path, and one concrete RFC1918 fixture with a
-port are allowlisted by exact string.
+assumed here. A dogfood credentials fixture path under a home directory and
+one concrete RFC1918 fixture with a port are allowlisted by exact string. The
+shipped mail container home path has no trailing slash and does not trigger
+L7, so no allowlist entry is stored for it.
 
-Two self-exemption clarifications are required for the gates to work:
+Self-exemption scope:
 
 - `scripts/leak-allowlist.txt` must spell the strings it exempts, so it joins
-  the self-exempt set in `scripts/check-pr-hygiene.mjs`, and it receives the
-  equivalent exemption in `scripts/check-no-private-data.mjs`. Entries remain
-  reviewable in the diff and printed when used.
-- Both scanners consult the same allowlist file so an allowlisted exact
-  string in its exact file passes in added lines, body, commits, and the
-  tracked tree alike. The test files that spell literal fixtures rely on the
-  existing self-path exemption in the hygiene scanner and the equivalent
-  self-path handling in the private-data scanner, confirmed during
-  implementation against the existing code.
+  the pre-existing hygiene self paths in `scripts/check-pr-hygiene.mjs`, and it
+  is the single self-exempt path in `scripts/check-no-private-data.mjs`.
+  Entries remain reviewable in the diff and printed when used.
+- The pre-existing hygiene self paths remain `scripts/check-pr-hygiene.mjs` and
+  `tests/pr-hygiene.test.mjs` plus the allowlist file. Other scanner and test
+  files are scanned as added lines and tracked files. Test fixtures are built
+  from parts so no whole-file exemption is needed.
+- L5 applies to tracked files except `.planning/**`, which is excluded from
+  all L1 to L10 tracked-tree checks, and except the allowlist self path. Added
+  lines in `.planning/**`, scanner files, and test files remain subject to L5
+  in pull-request hygiene.
 
 ## Baseline (task T0, implementer-run)
 
@@ -376,7 +391,12 @@ boundary.
   allowlist entries that were used.
 - AC11: L11 secrets and env behavior is unchanged, with existing tests passing
   unmodified except for additions. `scripts/check-repo-rules.mjs` contains no
-  content regexes beyond the prior path rules.
+  content regexes beyond the prior path rules. Correction note: the
+  pre-existing Tailscale lookalike test was updated to `box.ats.net`, which
+  contains no `.ts.net` label and is correctly ignored by L5. The previous
+  tailnet-suffixed lookalike fixture was itself a `.ts.net` name matched by the
+  generalized L5 rule, so changing it is the L5-mandated exception to the
+  unmodified-tests wording. L11 tests remain unchanged.
 - AC12: Tracked `.planning/**` hits do not fail the tracked-tree gate. A new
   `.planning/` added line carrying an L1 or L7 pattern fails the hygiene gate.
   Test fixtures prove both halves.
@@ -400,9 +420,10 @@ boundary.
   including the Addendum 2 transcript command, and record the outputs.
   Disposition every hit. Derive the L10 denylist.
   Confirm tracked status of every ephemeral prefix with `git ls-files`.
-  Confirm the next free DEC number on the delivery lineage, expected DEC-49
-  on the current tree after DEC-48, and confirm the global autonomous-spec
-  location and its exact wording. If any ephemeral file is currently tracked,
+  Confirm the next free DEC number on the delivery lineage. The original
+  candidate lineage expected DEC-49; the actual origin/main delivery base ends
+  at DEC-36 so DEC-37 is the next free number and no prior entry is renumbered.
+  Confirm the global autonomous-spec location and its exact wording. If any ephemeral file is currently tracked,
   untrack it with `git rm --cached` while preserving the local copy
   byte-for-byte, in the same change and before enabling its guard. Record the
   disposition for the privacy-aware-inference verification strings: allowlist
@@ -569,6 +590,48 @@ so this change does not rely on it for those classes before T4.
 - (6) Labels: incorporated. D1 to D3 are exit-1 gates in the existing hygiene
   job. G1 to G4 are guidance plus reviewer checklist. No unlisted class may
   become a regex.
+
+## GOV-14 and GOV-15 review correction record
+
+Corrections applied after the consolidated GOV-14/GOV-15 review at reviewed
+HEAD `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf` on base
+`fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`:
+
+- Allowlist semantics: one shared full match-span containment helper in both
+  scanners, parser hardening, commit-tree binding for the hygiene CLI, and no
+  file-scoped allowlist application to titles, bodies, or commit messages.
+- Self-exemptions narrowed to the pre-existing hygiene self paths plus the
+  allowlist file in hygiene, and only the allowlist file in the tracked-tree
+  backstop. Test literals are assembled from parts. L5 applies to tracked
+  scanner and test files and to `.planning/**` added lines, while `.planning/**`
+  remains excluded from tracked-tree L1 to L10 checks.
+- Phase 5 `.planning/` collision measured on the real candidate: 220 added
+  `.planning` files and 34,971 added lines produce 427 hygiene problems in 128
+  files (L3 121, L5 3, L6 2, L7 141, L9 121, L10 39). The pre-upload scanner
+  blocks the same candidate with L3 163, L5 3, L6 2, L7 146, L9 163. Any
+  `.planning/` path absent from `origin/main` must stay out of an
+  `origin/main`-bound PR diff unless the owner dispositions it. This change
+  still chooses no Phase 5 base option.
+- GOV-11 wording qualified in `AGENTS.md`, `openspec/DECISIONS.md`,
+  `engineering/WORKFLOW.md`, and DEC-37 so durable decisions and ephemeral
+  decisions are each recorded in their designated homes and neither source is
+  a failure when used for its designated class. DEC-37 records the actual D1
+  and D2 scope (body and commit only, never added lines).
+- Baseline evidence is expanded in `baseline-dispositions.md` with one
+  redacted row for each of the 955 baseline hits, including the four D2
+  transcript hits and 98 approximation-only hits.
+- Owner decisions Q1=A and Q2: the reviewed `oak deliver` pre-upload check is
+  pinned as patches, tests, and install instructions under
+  `engineering/harness/oak-deliver-leak-check/` because the installed harness
+  cannot read revision-controlled repository code directly. The repo ships the
+  reviewed patch and test evidence, while the executable harness remains the
+  local installed copies. `.opencode/runs/.gitignore` is tracked as `*` and
+  `!.gitignore`.
+- AC4 remains deferred until both active Phase 5 loops are closed or released.
+  AC8 remains pending owner disposition in `verification.md`. Branch
+  protection remains owner-side pending. Residuals not expanded in this
+  change: the pre-existing merge_group stub and the legacy Python private-data
+  scanner.
 
 ## Task Contract
 

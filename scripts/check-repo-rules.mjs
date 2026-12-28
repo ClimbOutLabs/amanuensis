@@ -30,7 +30,7 @@ export function findRepoRuleProblems({ files, readText }) {
       (file.startsWith('.opencode/runs/') && file !== '.opencode/runs/.gitignore')
     ) {
       problems.push(
-        `${file}: ephemeral run records are local-only and must not be tracked. Keep them under .opencode/runs/ or .opencode/loops/ locally and untrack this file.`,
+        `${file}: ephemeral run records are local-only and must not be tracked. Keep them under .opencode/runs/ or .opencode/loops/ locally and remove this file from the index with git rm --cached.`,
       );
     }
     if (/^packages\/[^/]+\/src\//.test(file) && TEST_FILE.test(file)) {

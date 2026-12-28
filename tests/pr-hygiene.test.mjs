@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   L10_HOSTNAMES,
   findHygieneProblems,
   parseAddedLines,
   parseLeakAllowlist,
+  readLeakAllowlist,
 } from '../scripts/check-pr-hygiene.mjs';
+
+const SYNTHETIC = {
+  runId: ['oak', '20260101T000000Z_01234567'].join('_'),
+  sessionId: ['ses', 'A'.repeat(24)].join('_'),
+  cgnat: ['100', '64', '1', '2'].join('.'),
+  privateIp: ['192', '168', '42', '7'].join('.'),
+  tsHost: ['box', 'example', 'ts', 'net'].join('.'),
+  localHost: ['box', 'example', 'local'].join('.'),
+  homePath: ['', 'home', 'synthetic', 'notes.txt'].join('/'),
+  winPath: ['C:', 'Users', 'synthetic', 'notes.txt'].join('\\'),
+  sshHost: ['owner', 'host.internal'].join('@'),
+};
 
 const clean = { body: '## Description\n\nFixes the reply recipient.\n', commits: [], addedLines: [] };
 
@@ -143,15 +161,15 @@ test('the title is read like a commit message, since a squash merge makes it one
 });
 
 const syntheticLeaks = [
-  ['L1', 'oak_20260101T000000Z_01234567'],
-  ['L2', ['ses', 'A'.repeat(24)].join('_')],
-  ['L3', '100.64.1.2'],
-  ['L4', '192.168.42.7'],
-  ['L5', 'box.example.ts.net'],
-  ['L6', 'box.example.local'],
-  ['L7', '/home/synthetic/notes.txt'],
-  ['L8', 'C:\\Users\\synthetic\\notes.txt'],
-  ['L9', 'owner@host.internal'],
+  ['L1', SYNTHETIC.runId],
+  ['L2', SYNTHETIC.sessionId],
+  ['L3', SYNTHETIC.cgnat],
+  ['L4', SYNTHETIC.privateIp],
+  ['L5', SYNTHETIC.tsHost],
+  ['L6', SYNTHETIC.localHost],
+  ['L7', SYNTHETIC.homePath],
+  ['L8', SYNTHETIC.winPath],
+  ['L9', SYNTHETIC.sshHost],
 ];
 
 test('L1 to L9 synthetic shapes fail in body, commit, and added lines', () => {
@@ -235,11 +253,11 @@ test('a new .planning added line still fails the hygiene gate', () => {
 });
 
 test('the exact allowlist passes only its path and string and reports use', () => {
-  const allowlist = parseLeakAllowlist(`src/a.ts\t/home/synthetic/notes.txt\tsynthetic fixture\n`);
+  const allowlist = parseLeakAllowlist(`src/a.ts\t${SYNTHETIC.homePath}\tsynthetic fixture\n`);
   const used = new Set();
   assert.deepEqual(
     findHygieneProblems(
-      { ...clean, addedLines: [{ file: 'src/a.ts', line: 2, text: 'path=/home/synthetic/notes.txt' }] },
+      { ...clean, addedLines: [{ file: 'src/a.ts', line: 2, text: `path=${SYNTHETIC.homePath}` }] },
       { allowlist, usedAllowlistEntries: used },
     ),
     [],
@@ -249,13 +267,22 @@ test('the exact allowlist passes only its path and string and reports use', () =
     findHygieneProblems(
       {
         ...clean,
-        addedLines: [{ file: 'src/b.ts', line: 2, text: 'path=/home/synthetic/notes.txt' }],
+        addedLines: [{ file: 'src/b.ts', line: 2, text: `path=${SYNTHETIC.homePath}` }],
       },
       { allowlist },
     ).length,
     1,
   );
-  assert.deepEqual(findHygieneProblems({ ...clean, body: 'path=/home/synthetic/notes.txt' }, { allowlist }), []);
+  // File-scoped allowlist entries never suppress PR title, body, or commit text.
+  assert.equal(findHygieneProblems({ ...clean, body: `path=${SYNTHETIC.homePath}` }, { allowlist }).length, 1);
+  assert.equal(findHygieneProblems({ ...clean, title: `path=${SYNTHETIC.homePath}` }, { allowlist }).length, 1);
+  assert.equal(
+    findHygieneProblems(
+      { ...clean, commits: [{ sha: '1'.repeat(40), message: `path=${SYNTHETIC.homePath}` }] },
+      { allowlist },
+    ).length,
+    1,
+  );
 });
 
 test('the allowlist file itself is not scanned for added lines', () => {
@@ -264,12 +291,168 @@ test('the allowlist file itself is not scanned for added lines', () => {
     findHygieneProblems(
       {
         ...clean,
-        addedLines: [{ file: 'scripts/leak-allowlist.txt', line: 1, text: '/home/synthetic/notes.txt\trationale' }],
+        addedLines: [{ file: 'scripts/leak-allowlist.txt', line: 1, text: `${SYNTHETIC.homePath}\trationale` }],
       },
       { allowlist: allowlistText },
     ),
     [],
   );
+});
+
+test('non-self scanners and tests are scanned for added lines', () => {
+  for (const file of ['scripts/check-no-private-data.mjs', 'tests/private-data-scan.test.mjs']) {
+    const problems = findHygieneProblems({
+      ...clean,
+      addedLines: [{ file, line: 1, text: `const leak = '${SYNTHETIC.runId}';` }],
+    });
+    assert.equal(problems.length, 1, file);
+    assert.match(problems[0], /^.*:1: L1 /, file);
+  }
+});
+
+test('allowlist parser trims fields and rejects malformed entries', () => {
+  assert.deepEqual(parseLeakAllowlist(`  src/a.ts \t ${SYNTHETIC.homePath} \t synthetic fixture \n`), [
+    { path: 'src/a.ts', string: SYNTHETIC.homePath, rationale: 'synthetic fixture' },
+  ]);
+  const badLines = [
+    `src/a.ts\t${SYNTHETIC.homePath}\n`,
+    `src/a.ts\t   \tsynthetic fixture\n`,
+    `src/*.ts\t${SYNTHETIC.homePath}\tsynthetic fixture\n`,
+    `src/a.ts\t${SYNTHETIC.homePath} extra\tsynthetic fixture\n`,
+    `src/a.ts\tordinary text without a rule\tsynthetic fixture\n`,
+    `src/a.ts\t${SYNTHETIC.homePath}*\tsynthetic fixture\n`,
+  ];
+  for (const bad of badLines) {
+    assert.throws(
+      () => parseLeakAllowlist(bad),
+      /leak-allowlist|path, exact string|exact string|glob|non-empty|whitespace|match at least one/,
+    );
+  }
+});
+
+test('real allowlist entries fail near-misses and superstrings in every context', () => {
+  const allowlist = readLeakAllowlist();
+  const ipEntry = allowlist.find(
+    entry => /^(?:10|172|192)\.\d{1,3}\.\d{1,3}\.\d{1,2}$/.test(entry.string) && !entry.string.includes('@'),
+  );
+  const sessionEntry = allowlist.find(entry => entry.string.startsWith('ses_'));
+  const tsEntry = allowlist.find(entry => entry.string.endsWith(['ts', 'net'].join('.')));
+  const localEntry = allowlist.find(entry => entry.string.endsWith(['local'].join('.')) && !entry.string.includes('@'));
+  assert.ok(ipEntry && sessionEntry && tsEntry && localEntry);
+
+  const nearMisses = [
+    [ipEntry, `${ipEntry.string}0`],
+    [sessionEntry, `${sessionEntry.string}A`],
+    [tsEntry, `bad${tsEntry.string}`],
+    [localEntry, `bad${localEntry.string}`],
+    [ipEntry, `${['user'].join('')}@${ipEntry.string}`],
+  ];
+  for (const [entry, value] of nearMisses) {
+    assert.equal(findHygieneProblems({ ...clean, title: value }, { allowlist }).length >= 1, true, `title ${value}`);
+    assert.equal(findHygieneProblems({ ...clean, body: value }, { allowlist }).length >= 1, true, `body ${value}`);
+    assert.equal(
+      findHygieneProblems({ ...clean, commits: [{ sha: '2'.repeat(40), message: value }] }, { allowlist }).length >= 1,
+      true,
+      `commit ${value}`,
+    );
+    assert.equal(
+      findHygieneProblems({ ...clean, addedLines: [{ file: entry.path, line: 1, text: value }] }, { allowlist })
+        .length >= 1,
+      true,
+      `added ${value}`,
+    );
+  }
+});
+
+function gitTemp(root, args) {
+  const env = { ...process.env };
+  for (const key of [
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_COMMON_DIR',
+    'GIT_DIR',
+    'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_PREFIX',
+    'GIT_WORK_TREE',
+  ]) {
+    Reflect.deleteProperty(env, key);
+  }
+  const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', env });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return String(result.stdout ?? '').trim();
+}
+
+function setupCliRepo() {
+  const root = mkdtempSync(join(tmpdir(), 'pr-hygiene-cli-'));
+  mkdirSync(join(root, 'scripts'));
+  copyFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'check-pr-hygiene.mjs'),
+    join(root, 'scripts', 'check-pr-hygiene.mjs'),
+  );
+  gitTemp(root, ['init', '--quiet']);
+  gitTemp(root, ['config', 'user.email', 'hygiene-test@example.invalid']);
+  gitTemp(root, ['config', 'user.name', 'Hygiene Test']);
+  writeFileSync(join(root, 'README.md'), 'base\n');
+  gitTemp(root, ['add', 'README.md']);
+  gitTemp(root, ['commit', '--quiet', '-m', 'base']);
+  return { root, base: gitTemp(root, ['rev-parse', 'HEAD']) };
+}
+
+function runCli(root, args, env = {}) {
+  return spawnSync(process.execPath, [join(root, 'scripts', 'check-pr-hygiene.mjs'), ...args], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, ...env },
+  });
+}
+
+test('CLI reads the allowlist from the head commit, not the dirty worktree', t => {
+  const { root, base } = setupCliRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'allowed.txt'), `${SYNTHETIC.homePath}\n`);
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'leak-allowlist.txt'), `allowed.txt\t${SYNTHETIC.homePath}\tsynthetic fixture\n`);
+  gitTemp(root, ['add', 'allowed.txt', 'scripts/leak-allowlist.txt']);
+  gitTemp(root, ['commit', '--quiet', '-m', 'allowlisted fixture']);
+  const head = gitTemp(root, ['rev-parse', 'HEAD']);
+  // Dirty worktree has no allowlist entry; the committed head blob does.
+  writeFileSync(join(root, 'scripts', 'leak-allowlist.txt'), '');
+  const result = runCli(root, ['--base', base, '--head', head]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Allowlist entries used/);
+});
+
+test('CLI treats a missing head allowlist as empty and fails on a leak', t => {
+  const { root, base } = setupCliRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'notes.txt'), `${SYNTHETIC.homePath}\n`);
+  gitTemp(root, ['add', 'notes.txt']);
+  gitTemp(root, ['commit', '--quiet', '-m', 'leak without allowlist']);
+  const head = gitTemp(root, ['rev-parse', 'HEAD']);
+  const result = runCli(root, ['--base', base, '--head', head]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /notes\.txt:1: L7 /);
+});
+
+test('CLI fails closed with a concise error for a malformed head allowlist', t => {
+  const { root, base } = setupCliRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(join(root, 'scripts', 'leak-allowlist.txt'), 'notes.txt\tordinary text\trationale\n');
+  gitTemp(root, ['add', 'scripts/leak-allowlist.txt']);
+  gitTemp(root, ['commit', '--quiet', '-m', 'malformed allowlist']);
+  const head = gitTemp(root, ['rev-parse', 'HEAD']);
+  const result = runCli(root, ['--base', base, '--head', head]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /PR hygiene check failed: scripts\/leak-allowlist\.txt:1:/);
+  assert.doesNotMatch(result.stderr, /\n\s+at /);
+});
+
+test('CLI fails closed on an invalid revision', t => {
+  const { root, base } = setupCliRepo();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const result = runCli(root, ['--base', base, '--head', 'not-a-commit']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /PR hygiene check failed: git rev-parse failed/);
 });
 
 test('an added line that looks like a file or hunk header stays in its own file', () => {

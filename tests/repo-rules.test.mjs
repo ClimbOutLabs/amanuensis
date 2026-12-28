@@ -49,6 +49,7 @@ test('ephemeral local-only prefixes fail with a local-only message', () => {
     const problems = check({ [file]: 'local record' });
     assert.equal(problems.length, 1, file);
     assert.match(problems[0], /local-only/);
+    assert.match(problems[0], /git rm --cached/);
   }
 });
 

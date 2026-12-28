@@ -1,0 +1,80 @@
+# Documentation impact assessment and reconciliation (GOV-15)
+
+Change: `ephemeral-records-off-github`
+Reviewed correction base: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`
+Delivery base: `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`
+
+## Impact assessment
+
+The guardrails change repository rules, CI-facing scanners, contributor
+workflow, governance wording, and the pull-request template. It changes no
+product runtime behavior, stored data, schema, or installer behavior.
+
+Affected documentation owners and resulting updates:
+
+- Root `AGENTS.md`: GOV-11 bullet now states the durable and ephemeral
+  recording boundary and qualifies that neither source fails when used for its
+  designated class. It also points contributors and agents at the local-only
+  homes.
+- `CONTRIBUTING.md`: added repository hygiene and ephemeral records guidance
+  covering path rules, gitignore, `.planning/` collision boundaries, L1 to L10
+  and D1/D2 gates, exact allowlist format and semantics, synthetic-only
+  fixtures, local installed harness boundary, and the G4 reviewer checklist.
+- `engineering/WORKFLOW.md`: defined L1 to L12 classes in the G1/G2 evidence
+  guidance, qualified GOV-11 recording, and reconciled GOV-17 and reviewer
+  mount guidance so raw host, fingerprint, and binding details stay local-only
+  while published evidence uses sanitized placeholders.
+- `openspec/DECISIONS.md`: qualified GOV-11 recording, corrected DEC-37 D1 and
+  D2 scope (body and commit only, never added lines), and recorded Q1=A and
+  Q2 owner decisions.
+- `.github/pull_request_template.md`: clarified the local-only reference rule,
+  required a self-contained sanitized summary, added the one-off process
+  execution environment identity field, and aligned the G3/G4 wording with the
+  single reviewer checklist item.
+- `scripts/leak-allowlist.txt` header: documents exact path, string, and
+  rationale format, validation rules, match-span containment, added-line and
+  tracked-file scope only, and the separate L11 allowlist.
+- `scripts/check-no-private-data.mjs`: updated top comment and failure
+  next-step message for L1 to L10 leak classes, allowlist format, and the
+  `.planning/**` exclusion.
+- `scripts/check-repo-rules.mjs`: corrected the ephemeral record failure
+  message to name `git rm --cached`.
+- `engineering/harness/oak-deliver-leak-check/README.md`: records the pinned
+  harness baseline, patched hashes, install instruction placeholders, boundary
+  statement, and test evidence for the out-of-repo harness change.
+- Change records: updated `design.md`, `tasks.md`, `verification.md`, added
+  `baseline-dispositions.md`, `phase5-compatibility.mjs`, and this impact
+  record.
+
+## Reconciliation record
+
+- Source-of-truth alignment: `AGENTS.md`, `openspec/DECISIONS.md`,
+  `engineering/WORKFLOW.md`, and `.github/pull_request_template.md` use the
+  same recording boundary, G1 to G4 language, and local-only reference rules.
+- Scanner and allowlist documentation matches implementation: trimmed
+  non-empty fields, no globs or whitespace, string must match L1 to L10,
+  full-span containment, path-scoped added-line and tracked-file exemptions
+  only, no allowlist application to title/body/commits, and sole allowlist-file
+  self-exemption in the tracked-tree scanner.
+- Baseline and compatibility evidence is tracked without raw private content:
+  `baseline-dispositions.md` carries 955 redacted rows including the four D2
+  transcript source hits and 98 approximation-only rows, and `verification.md`
+  records the Phase 5 `.planning/` collision counts and pre-upload classes.
+- Harness boundary is explicit: the repository ships the reviewed patch,
+  tests, pinned locations, hashes, and install instructions, while the
+  executable harness remains the local installed copies outside the
+  repository. Kit upgrades can overwrite it and the kit manifest hash is not
+  rewritten.
+- Residual documentation not expanded by this change: the pre-existing
+  `merge_group` stub in the hygiene workflow and the legacy Python
+  `scripts/private-data-scan.py` scanner. Both are recorded as residuals in
+  `verification.md` and were not silently changed.
+
+## Owner-side pending items
+
+- Branch protection verification for `main` remains owner-side pending.
+- Local Phase 5 autonomy-log relocation remains pending until the active
+  Phase 5 loops close or are released.
+- Pull-request checks for PR #1192 remain unknown because the session shell
+  blocked both the delivery-check wrapper result detail and direct `gh`
+  diagnostics.

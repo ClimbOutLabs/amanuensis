@@ -23,6 +23,7 @@ from a feature branch to a pull request.
 - [x] Add mirror tests to `tests/repo-rules.test.mjs`. Add no content regexes to the layout guard.
 - [x] Add the gitignore entries with the single runs `.gitignore` exception. Do not blanket-ignore `.planning/`.
 - [x] Prove AC2 with `git status` and `git check-ignore -v` evidence on a scratch tree.
+- [x] Track `.opencode/runs/.gitignore` (`*` and `!.gitignore`) as the single runs exception (owner Q2).
 
 ## P3: Pull-request leak gate (T3)
 
@@ -32,6 +33,8 @@ from a feature branch to a pull request.
 - [x] Add must-fail and must-pass fixtures to `tests/pr-hygiene.test.mjs` with synthetic shape-identical identifiers as in-memory inputs only. Never embed real discarded-diff text or the real run id from the local autonomy log in any tracked file.
 - [x] Prove the D1 and D2 scope halves: body fails, added lines pass.
 - [x] Prove the new `.planning/` added-line failure and the tracked `.planning/` pass have separate halves.
+- [x] Apply shared match-span containment, hardened allowlist parsing, and commit-tree allowlist binding for the hygiene CLI (GOV-14 correction).
+- [x] Do not apply file-scoped allowlist entries to title, body, or commit text; cover real-allowlist near-miss and superstring failures.
 
 ## P4: Tracked-tree backstop (T4)
 
@@ -40,21 +43,26 @@ from a feature branch to a pull request.
 - [x] Exclude `.planning/**` from the tracked scan only. Print allowlist entries when used.
 - [x] Add fixtures to `tests/private-data-scan.test.mjs`.
 - [x] Enable blocking only after P1 completes. Prove the gate green on the pre-change tree plus the allowlist.
+- [x] Remove scanner and test self-exemptions except the allowlist file; assemble synthetic fixtures from parts and test scanner/test detection (GOV-14 correction).
+- [x] Document L5 `.ts.net` scope for `.planning/**` and scanned self files (GOV-14 correction).
 
 ## P5: Governance and local relocation (T5, T6, T7)
 
-- [ ] Move both phase05 autonomy logs to `.opencode/runs/<slug>/autonomy.md` with hash evidence. Commit neither log. (Pending: see `verification.md`.)
-- [ ] Update both loop contracts and any future-contract template to the new `autonomy_log` home. (Global template updated; active loop contracts pending: see `verification.md`.)
+- [ ] Move both phase05 autonomy logs to `.opencode/runs/<slug>/autonomy.md` with hash evidence. Commit neither log. (AC4 closeout deferral until active Phase 5 loops close: see `verification.md`.)
+- [ ] Update both loop contracts and any future-contract template to the new `autonomy_log` home. (Global template updated; active loop contracts deferred to closeout: see `verification.md`.)
 - [x] Rewrite GOV-11 in `openspec/DECISIONS.md` and `engineering/WORKFLOW.md` with the boundary and grey rulings.
 - [x] Add the G1 and G2 evidence guidance and the troubleshooting grey cases to `engineering/WORKFLOW.md` near its existing transcript rules.
 - [x] Add one new DEC entry at the T0-confirmed number. Renumber nothing.
 - [x] Update the pull-request template evidence block with the local-only reference rule, the G3 sanitization line, and the G4 reviewer checklist item.
+- [x] Reconcile `AGENTS.md` and qualify GOV-11 recording wording in `DECISIONS.md` and `WORKFLOW.md`; correct DEC-37 D1/D2 scope.
+- [x] Add GOV-15 impact assessment and reconciliation record in `documentation-impact.md` and update `CONTRIBUTING.md`.
 
 ## P6: External verification records (T7, T8, T9)
 
 - [x] Amend the global autonomous spec at the T0-confirmed location, or record a named pending owner-side item.
+- [x] Record Phase 5 `.planning/` collision counts and repeatable compatibility check in `verification.md` and `phase5-compatibility.mjs`.
 - [ ] Record branch-protection evidence for `main`, or record a named pending owner. Claim neither without evidence. (Owner-side pending: see `verification.md`.)
-- [ ] Ensure the Phase 5 delivery record states options (i), (ii), and (iii), the `oak deliver` requirement, and the forbidden direct-to-main variants. (Recorded in `verification.md`; Phase 5 delivery record remains pending.)
+- [ ] Ensure the Phase 5 delivery record states options (i), (ii), and (iii), the `oak deliver` requirement, and the forbidden direct-to-main variants. (AC8 pending disposition recorded in `verification.md`; Phase 5 delivery record remains pending.)
 
 ## Validation order
 
@@ -72,5 +80,5 @@ from a feature branch to a pull request.
 ## Merge gate
 
 - [ ] One spec, one pull request per GOV-13. Split mixed branches before opening it. (Pending delivery.)
-- [ ] Independent review dispositions this Standard change before merge. (Pending reviewer round.)
+- [ ] Independent review dispositions this Standard change before merge. (Pending targeted closure rechecks for affected GOV-14 lenses and GOV-15.)
 - [ ] Delivery only through `oak deliver` from a feature branch. Never direct to `main`. (Pending delivery.)

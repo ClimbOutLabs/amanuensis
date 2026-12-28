@@ -1,0 +1,36 @@
+--- a/scripts/deliver.d.mts
++++ b/scripts/deliver.d.mts
+@@ -13,7 +13,9 @@
+   | "no_commits"
+   | "unsafe_body"
+   | "command_failed"
+-  | "invalid_argument";
++  | "invalid_argument"
++  | "leak_check_blocked"
++  | "leak_check_unavailable";
+ 
+ export class DeliverError extends Error {
+   constructor(code: DeliverErrorCode, message: string);
+@@ -26,12 +28,22 @@
+   root: string,
+ ) => { status: number | null; stdout?: string; stderr?: string };
+ 
++export function scanOutgoingLeaks(options: {
++  root: string;
++  runner: CommandRunner;
++  baseCommit: string;
++  commit: string;
++  title: string;
++  body: string;
++}): void;
++
+ export function deliver(options: {
+   root: string;
+   slug: string;
+   title: string;
+   bodyFile: string;
+   runner?: CommandRunner;
++  scanner?: typeof scanOutgoingLeaks;
+ }): { branch: string; base: string; pr_url: string };
+ 
+ export function prChecks(options: {

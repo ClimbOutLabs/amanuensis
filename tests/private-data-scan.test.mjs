@@ -8,6 +8,18 @@ import test from 'node:test';
 import { scanPrivateData } from '../scripts/check-no-private-data.mjs';
 import { L10_HOSTNAMES } from '../scripts/check-pr-hygiene.mjs';
 
+const SYNTHETIC = {
+  runId: ['oak', '20260101T000000Z_01234567'].join('_'),
+  sessionId: ['ses', 'A'.repeat(24)].join('_'),
+  cgnat: ['100', '64', '1', '2'].join('.'),
+  privateIp: ['192', '168', '42', '7'].join('.'),
+  tsHost: ['box', 'example', 'ts', 'net'].join('.'),
+  localHost: ['box', 'example', 'local'].join('.'),
+  homePath: ['', 'home', 'synthetic', 'notes.txt'].join('/'),
+  winPath: ['C:', 'Users', 'synthetic', 'notes.txt'].join('\\'),
+  sshHost: ['owner', 'host.internal'].join('@'),
+};
+
 function git(root, args, options = {}) {
   // Hooks export parent-repository variables; the fixture must remain an
   // independent repository when this test runs from pre-push.
@@ -225,15 +237,15 @@ function scanFixtureFiles(files) {
 }
 
 const syntheticLeaks = [
-  ['oak run id', 'oak_20260101T000000Z_01234567'],
-  ['session id', ['ses', 'A'.repeat(24)].join('_')],
-  ['shared or Tailscale concrete IP', '100.64.1.2'],
-  ['private network concrete IP', '192.168.42.7'],
-  ['Tailscale tailnet hostname', 'box.example.ts.net'],
-  ['local network name', 'box.example.local'],
-  ['Unix home path', '/home/synthetic/notes.txt'],
-  ['Windows user path', 'C:\\Users\\synthetic\\notes.txt'],
-  ['SSH user at host', 'owner@host.internal'],
+  ['oak run id', SYNTHETIC.runId],
+  ['session id', SYNTHETIC.sessionId],
+  ['shared or Tailscale concrete IP', SYNTHETIC.cgnat],
+  ['private network concrete IP', SYNTHETIC.privateIp],
+  ['Tailscale tailnet hostname', SYNTHETIC.tsHost],
+  ['local network name', SYNTHETIC.localHost],
+  ['Unix home path', SYNTHETIC.homePath],
+  ['Windows user path', SYNTHETIC.winPath],
+  ['SSH user at host', SYNTHETIC.sshHost],
 ];
 
 test('tracked-tree scan flags synthetic L1 to L9 shapes', () => {
@@ -251,18 +263,18 @@ test('tracked-tree scan flags the L10 exact hostname list', () => {
   assert.deepEqual(scanFixtureFiles({ 'notes.txt': 'buildbox and DGX\n' }).findings, []);
 });
 
-test('tracked-tree scan excludes .planning historical evidence for L1 to L10', () => {
+test('tracked-tree scan excludes .planning historical evidence including L5 for L1 to L10', () => {
   const result = scanFixtureFiles({
-    '.planning/evidence.md': 'oak_20260101T000000Z_01234567 /home/synthetic/notes.txt\n',
+    '.planning/evidence.md': `${SYNTHETIC.runId} ${SYNTHETIC.homePath} ${SYNTHETIC.tsHost}\n`,
   });
   assert.deepEqual(result.findings, []);
 });
 
 test('tracked-tree scan exempts only the exact path and string in the allowlist', () => {
   const result = scanFixtureFiles({
-    'scripts/leak-allowlist.txt': 'notes.txt\t/home/synthetic/notes.txt\tsynthetic fixture\n',
-    'notes.txt': '/home/synthetic/notes.txt\n',
-    'other.txt': '/home/synthetic/notes.txt\n',
+    'scripts/leak-allowlist.txt': `notes.txt\t${SYNTHETIC.homePath}\tsynthetic fixture\n`,
+    'notes.txt': `${SYNTHETIC.homePath}\n`,
+    'other.txt': `${SYNTHETIC.homePath}\n`,
   });
   assert.deepEqual(result.findings, [
     {
@@ -273,10 +285,42 @@ test('tracked-tree scan exempts only the exact path and string in the allowlist'
   assert.equal(result.usedLeakAllowlistEntries.size, 1);
 });
 
-test('tracked-tree scan skips leak patterns in scanner self-files', () => {
+test('tracked-tree scan catches scanner and test files except the allowlist self-exemption', () => {
   const result = scanFixtureFiles({
-    'tests/pr-hygiene.test.mjs': '/home/synthetic/notes.txt\n',
-    'scripts/leak-allowlist.txt': '# fixture\n',
+    'scripts/check-no-private-data.mjs': `const id = '${SYNTHETIC.runId}';\n`,
+    'tests/private-data-scan.test.mjs': `const path = '${SYNTHETIC.homePath}';\n`,
+    'scripts/leak-allowlist.txt': `# ${SYNTHETIC.homePath}\n`,
   });
-  assert.deepEqual(result.findings, []);
+  assert.deepEqual(result.findings, [
+    {
+      file: 'scripts/check-no-private-data.mjs',
+      reasons: ['file content matches oak run id'],
+    },
+    {
+      file: 'tests/private-data-scan.test.mjs',
+      reasons: ['file content matches Unix home path'],
+    },
+  ]);
+});
+
+test('tracked-tree allowlist containment rejects superstrings and near-misses', () => {
+  const tsAllowed = ['example', 'ts', 'net'].join('.');
+  const localAllowed = ['example', 'local'].join('.');
+  const cases = [
+    [SYNTHETIC.privateIp, `${SYNTHETIC.privateIp}0`, 'private network concrete IP', 0],
+    [SYNTHETIC.sessionId, `${SYNTHETIC.sessionId}A`, 'session id', 0],
+    [tsAllowed, `bad${tsAllowed}`, 'Tailscale tailnet hostname', 0],
+    [localAllowed, `bad${localAllowed}`, 'local network name', 0],
+    [SYNTHETIC.privateIp, `${['user'].join('')}@${SYNTHETIC.privateIp}`, 'SSH user at host', 1],
+  ];
+  for (const [allowed, value, reason, expectedUsed] of cases) {
+    const result = scanFixtureFiles({
+      'scripts/leak-allowlist.txt': `notes.txt\t${allowed}\tsynthetic fixture\n`,
+      'notes.txt': `${value}\n`,
+    });
+    assert.equal(result.findings.length, 1, value);
+    assert.equal(result.findings[0].file, 'notes.txt');
+    assert.ok(result.findings[0].reasons.includes(`file content matches ${reason}`), value);
+    assert.equal(result.usedLeakAllowlistEntries.size, expectedUsed, value);
+  }
 });

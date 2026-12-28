@@ -1,0 +1,274 @@
+--- a/scripts/deliver.mjs
++++ b/scripts/deliver.mjs
+@@ -48,6 +48,247 @@
+   return String(result.stdout ?? "").trim();
+ }
+ 
++const LEAK_ALLOWLIST_REL_PATH = "scripts/leak-allowlist.txt";
++const LOCAL_LEAK_INDICATORS_REL_PATH = ".opencode/runs/leak-indicators.txt";
++const LEAK_SELF_PATHS = new Set([
++  "scripts/check-pr-hygiene.mjs",
++  "scripts/leak-allowlist.txt",
++  "tests/pr-hygiene.test.mjs",
++]);
++
++const LEAK_RULES = [
++  { cls: "L1", where: ["body", "commit", "added"], re: /\boak_\d{8}T\d{6}Z_[0-9a-f]{8}\b/ },
++  { cls: "L2", where: ["body", "commit", "added"], re: /\bses_[0-9A-Za-z]{20,}\b/ },
++  {
++    cls: "L3",
++    where: ["body", "commit", "added"],
++    re: /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?!\s*\/\d{1,2}\b)/,
++  },
++  {
++    cls: "L4",
++    where: ["body", "commit", "added"],
++    re: /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b(?!\s*\/\d{1,2}\b)/,
++  },
++  { cls: "L5", where: ["body", "commit", "added"], re: /\b[a-z0-9-]+\.ts\.net\b/i },
++  { cls: "L6", where: ["body", "commit", "added"], re: /\b[a-z0-9-]+\.local\b/i },
++  { cls: "L7", where: ["body", "commit", "added"], re: /\/(?:home|Users|root)\/[A-Za-z0-9._-]+\// },
++  { cls: "L8", where: ["body", "commit", "added"], re: /\b[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\/ },
++  {
++    cls: "L9",
++    where: ["body", "commit", "added"],
++    re: /\b[A-Za-z0-9._-]+@(?:\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|lan|internal|home))\b/i,
++  },
++  { cls: "L11", where: ["body", "commit", "added"], re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/ },
++  { cls: "L11", where: ["body", "commit", "added"], re: /\bsk-[A-Za-z0-9]{20,}\b/ },
++  { cls: "L11", where: ["body", "commit", "added"], re: /\bAKIA[0-9A-Z]{16}\b/ },
++  { cls: "L11", where: ["body", "commit", "added"], re: /\bxox[baprs]-[A-Za-z0-9-]{6,}/ },
++  { cls: "L11", where: ["body", "commit", "added"], re: /\bdtn_[A-Za-z0-9_-]{20,}/ },
++  { cls: "L11", where: ["body", "commit", "added"], re: /\bBEGIN (?:[A-Z]+ )?PRIVATE KEY\b/ },
++  { cls: "D1", where: ["body", "commit"], re: /\x1b\[[0-9;]*[A-Za-z]/ },
++  { cls: "D2", where: ["body", "commit"], re: /^\s*(?:Human|Assistant|User|You):\s+\S/m },
++];
++
++function escapeRegExp(value) {
++  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
++}
++
++function parseLeakAllowlistText(raw) {
++  const entries = [];
++  for (const line of raw.split(/\r?\n/)) {
++    if (!line.trim() || line.trimStart().startsWith("#")) continue;
++    const parts = line.split("\t");
++    if (parts.length !== 3) throw new Error("malformed allowlist");
++    const pathValue = parts[0].trim();
++    const stringValue = parts[1].trim();
++    const rationale = parts[2].trim();
++    if (!pathValue || !stringValue || !rationale) throw new Error("malformed allowlist");
++    if (/[\s*?[\]{}]/.test(pathValue) || /[\s*?[\]{}]/.test(stringValue)) {
++      throw new Error("malformed allowlist");
++    }
++    entries.push({ path: pathValue, string: stringValue });
++  }
++  return entries;
++}
++
++function readLeakAllowlistFromCommit({ root, runner, commit }) {
++  const listing = runner("git", ["ls-tree", "-z", commit, "--", LEAK_ALLOWLIST_REL_PATH], root);
++  if (!listing || listing.status !== 0) throw new Error("git ls-tree failed");
++  const listingText = String(listing.stdout ?? "");
++  if (listingText.trim().length === 0) return [];
++  const records = listingText.split("\0").filter(record => record.length > 0);
++  if (records.length !== 1) throw new Error("ambiguous allowlist");
++  const [metadata, listedPath] = records[0].split("\t");
++  const [mode, type, objectId] = (metadata ?? "").split(" ");
++  if (
++    listedPath !== LEAK_ALLOWLIST_REL_PATH ||
++    !mode ||
++    type !== "blob" ||
++    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(objectId ?? "")
++  ) {
++    throw new Error("allowlist is not a blob");
++  }
++  const blob = runner("git", ["cat-file", "blob", objectId], root);
++  if (!blob || blob.status !== 0) throw new Error("git cat-file failed");
++  return parseLeakAllowlistText(String(blob.stdout ?? ""));
++}
++
++function readLocalLeakIndicators(root) {
++  let raw;
++  try {
++    raw = fs.readFileSync(path.join(root, LOCAL_LEAK_INDICATORS_REL_PATH), "utf8");
++  } catch (error) {
++    if (error && error.code === "ENOENT") return [];
++    throw error;
++  }
++  return raw
++    .split(/\r?\n/)
++    .map(line => line.trim())
++    .filter(line => line.length > 0 && !line.startsWith("#"));
++}
++
++function countUnexemptedMatches(pattern, text, entries) {
++  const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
++  const globalPattern = new RegExp(pattern.source, flags);
++  const occurrenceCache = new Map();
++  const occurrences = entry => {
++    if (occurrenceCache.has(entry)) return occurrenceCache.get(entry);
++    const spans = [];
++    if (entry.string.length > 0) {
++      let from = 0;
++      while (from <= text.length) {
++        const at = text.indexOf(entry.string, from);
++        if (at === -1) break;
++        spans.push([at, at + entry.string.length]);
++        from = at + 1;
++      }
++    }
++    occurrenceCache.set(entry, spans);
++    return spans;
++  };
++  let count = 0;
++  for (const match of text.matchAll(globalPattern)) {
++    if (match[0].length === 0) continue;
++    const start = match.index;
++    const end = start + match[0].length;
++    const covered = entries.some(entry =>
++      occurrences(entry).some(([occurrenceStart, occurrenceEnd]) => occurrenceStart <= start && end <= occurrenceEnd),
++    );
++    if (!covered) count += 1;
++  }
++  return count;
++}
++
++function parseLeakAddedLines(diff) {
++  const added = [];
++  let file = "";
++  let line = 0;
++  let oldLeft = 0;
++  let newLeft = 0;
++  for (const raw of diff.split("\n")) {
++    if (oldLeft > 0 || newLeft > 0) {
++      if (raw.startsWith("+")) {
++        if (file) added.push({ file, line, text: raw.slice(1) });
++        line += 1;
++        newLeft -= 1;
++      } else if (raw.startsWith("-")) {
++        oldLeft -= 1;
++      } else if (raw.startsWith(" ")) {
++        line += 1;
++        oldLeft -= 1;
++        newLeft -= 1;
++      }
++      continue;
++    }
++    if (raw.startsWith("+++ ")) {
++      file = raw === "+++ /dev/null" ? "" : raw.replace(/^\+\+\+ b\//, "");
++      continue;
++    }
++    const hunk = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
++    if (hunk) {
++      oldLeft = hunk[1] === undefined ? 1 : Number(hunk[1]);
++      line = Number(hunk[2]);
++      newLeft = hunk[3] === undefined ? 1 : Number(hunk[3]);
++    }
++  }
++  return added;
++}
++
++export function scanOutgoingLeaks({ root, runner, baseCommit, commit, title, body }) {
++  let commitOutput;
++  try {
++    const log = runner("git", ["log", "-z", "--format=%H%n%B", `${baseCommit}..${commit}`], root);
++    if (!log || log.status !== 0) throw new Error("git log failed");
++    commitOutput = String(log.stdout ?? "");
++  } catch {
++    fail("leak_check_unavailable", "leak check could not run");
++  }
++  let allowlist;
++  let indicators;
++  try {
++    allowlist = readLeakAllowlistFromCommit({ root, runner, commit });
++    indicators = readLocalLeakIndicators(root);
++  } catch {
++    fail("leak_check_unavailable", "leak check could not run");
++  }
++  const rules = [
++    ...LEAK_RULES,
++    ...indicators.map(value => ({
++      cls: "L10",
++      where: ["body", "commit", "added"],
++      re: new RegExp(escapeRegExp(value), "i"),
++    })),
++  ];
++  const counts = new Map();
++  const addCount = (cls, count) => {
++    if (count > 0) counts.set(cls, (counts.get(cls) ?? 0) + count);
++  };
++  const checkText = (where, text, file) => {
++    const entries = where === "added" ? allowlist.filter(entry => entry.path === file) : [];
++    for (const rule of rules) {
++      if (!rule.where.includes(where)) continue;
++      addCount(rule.cls, countUnexemptedMatches(rule.re, text, entries));
++    }
++  };
++  const commits = commitOutput
++    .split("\0")
++    .filter(entry => entry.trim().length > 0)
++    .map(entry => {
++      const newline = entry.indexOf("\n");
++      return {
++        sha: newline === -1 ? entry : entry.slice(0, newline),
++        message: newline === -1 ? "" : entry.slice(newline + 1),
++      };
++    });
++  for (const entry of commits) {
++    checkText("commit", entry.message);
++    let commitDiff;
++    try {
++      const diff = runner(
++        "git",
++        ["diff-tree", "--root", "--no-commit-id", "--no-color", "--no-ext-diff", "-U0", "-r", entry.sha],
++        root,
++      );
++      if (!diff || diff.status !== 0) throw new Error("git diff-tree failed");
++      commitDiff = String(diff.stdout ?? "");
++    } catch {
++      fail("leak_check_unavailable", "leak check could not run");
++    }
++    for (const added of parseLeakAddedLines(commitDiff)) {
++      if (LEAK_SELF_PATHS.has(added.file)) continue;
++      checkText("added", added.text, added.file);
++    }
++  }
++  checkText("commit", title);
++  checkText("body", body);
++  if (counts.size > 0) {
++    const summary = [...counts.entries()]
++      .sort(([a], [b]) => a.localeCompare(b))
++      .map(([cls, count]) => `${cls}=${count}`)
++      .join(", ");
++    fail("leak_check_blocked", `leak check failed: ${summary}`);
++  }
++}
++
+ function asDeliveryError(callback) {
+   try {
+     return callback();
+@@ -90,7 +331,7 @@
+   return text;
+ }
+ 
+-export function deliver({ root, slug, title, bodyFile, runner = defaultRunner }) {
++export function deliver({ root, slug, title, bodyFile, runner = defaultRunner, scanner = scanOutgoingLeaks }) {
+   const resolved = fs.realpathSync(path.resolve(root));
+   const state = inspectLoopState({ root: resolved, slug });
+   if (state.status !== "completed") fail("not_completed", "the loop must be completed before delivery");
+@@ -135,6 +376,14 @@
+     fail("no_commits", "the branch has no commits ahead of its base");
+   }
+ 
++  if (typeof scanner !== "function") fail("leak_check_unavailable", "leak check could not run");
++  try {
++    scanner({ root: resolved, runner, baseCommit, commit, title, body: bodyText });
++  } catch (error) {
++    if (error instanceof DeliverError) throw error;
++    fail("leak_check_unavailable", "leak check could not run");
++  }
++
+   // An explicit destination refspec: the branch name is never parsed as one.
+   run(runner, resolved, "git", ["push", "--set-upstream", "origin", `${commit}:refs/heads/${branch}`]);
+   // A later delivery (for example a CI fix) updates the open pull request.
