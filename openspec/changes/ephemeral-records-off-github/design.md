@@ -656,6 +656,16 @@ correction applies on top). Phase 5 candidate:
   reviewed patch and test evidence, while the executable harness remains the
   local installed copies. `.opencode/runs/.gitignore` is tracked as `*` and
   `!.gitignore`.
+- Pre-upload range correction after `95cdc6abbc5325e984031b8cb35a2c8d6f65659d`:
+  the installed scanner reblocked already-pushed commit `cc45f993a` because it
+  rescanned `origin/main..HEAD` under the current allowlist and self-exemption
+  rules. The patch now scans `<remote-tracking>..HEAD` when the branch's
+  `origin` tracking ref exists and is an ancestor of HEAD, falls back to
+  reviewed `baseCommit..HEAD` otherwise, keeps per-commit added-line and
+  message checks, and fails closed on ref or ancestry errors. Patched harness
+  hashes and 66-of-66 test evidence are recorded in `verification.md` and the
+  harness README. No historical allowlist entries or history rewrite were
+  added.
 - AC4 remains deferred until both active Phase 5 loops are closed or released.
   AC8 remains pending owner disposition in `verification.md`. Branch
   protection remains owner-side pending. Residuals not expanded in this

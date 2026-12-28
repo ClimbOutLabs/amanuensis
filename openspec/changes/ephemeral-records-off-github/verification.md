@@ -218,17 +218,31 @@ kit package's `opencode/scripts/`. Kit pin is
 `opencode-agent-orchestration-kit` 2.0.0.
 
 - Patched hashes: `deliver.mjs`
-  `44f07091ba767fb8af3be88ffca9411bb3b60f126da0e7f7483a66fc9541d114`,
+  `a59c26ab671fc2677760e9ba33e57cdb4737cb0dca5c674a43cab6b17e512d8d`,
   `deliver.test.mjs`
-  `09f2237844102106f458c3e07653f2a536c50652fb2926b98a962ecdb1873cb5`,
+  `c7764a6abc9b82fe1263f3c2319694e6c57d56c88a038952aaa538d7b5c2b389`,
   `deliver.d.mts`
-  `25d75a8814068220c9d1f0fb9a1e694d03434aa717c94fcd887506a753ade7b5`.
+  `f7e6f7736bd1c68d3eba1df29d71db40e5cf95f8a631afb7a6ed6260455875c9`.
 - Baseline hashes are recorded in the README and the patches apply cleanly to
   them.
-- Both installed copies run 59 of 59 harness tests. The check reads the
+- Both installed copies run 66 of 66 harness tests. The check reads the
   allowlist from the outgoing commit tree, applies full match-span containment
   only to per-file added lines, never to title/body/commit text, reports only
-  classes and counts, and fails closed on unavailable scanner input.
+  classes and counts, and fails closed on unavailable scanner input. When the
+  branch has an `origin` remote-tracking ref that exists and is an ancestor of
+  HEAD, the check scans only `<remote-tracking>..HEAD`; otherwise it falls back
+  to `baseCommit..HEAD`. It keeps per-commit message and added-line checks for
+  every outgoing commit and fails closed on tracking-ref or ancestry errors.
+- Range correction after `95cdc6abbc5325e984031b8cb35a2c8d6f65659d`: the
+  pre-upload scanner originally reblocked already-pushed commit `cc45f993a`
+  because it rescanned `origin/main..HEAD` under the current allowlist and
+  self-exemption rules. The 12 affected lines in
+  `tests/private-data-scan.test.mjs` were synthetic fixtures later assembled
+  from parts in `3f6456e3b`, and the extra L10 scanner literal was also removed
+  in `3f6456e3b`. No historical allowlist entries or history rewrite were
+  added. The range correction scans the 7 commits after
+  `origin/fix/ephemeral-records-guardrails` at `d87cc7e2c` and passes on the
+  guardrail branch.
 - L10 decision: the harness has no generic machine-hostname regex and embeds no
   private hostname literal. Exact local indicators are read only from the
   local untracked `.opencode/runs/leak-indicators.txt` when present.
@@ -256,7 +270,8 @@ suite, or resource-intensive test was run on the local host.
 | 9    | Staged name list review                          | Only explicit tracked paths staged; no ephemeral prefix or `.planning/` file staged.                                                                                                                                                                                                                |
 | 10   | Pull-request CI                                  | Unknown pending, as recorded above; PR #1192 is open.                                                                                                                                                                                                                                               |
 | 11   | Phase 5 compatibility measurement                | 220 `.planning` files and 34,971 lines added, 427 hygiene problems in 128 files, harness blocked with L3=163, L5=3, L6=2, L7=146, L9=163.                                                                                                                                                           |
-| 12   | Installed harness tests in both copies           | Exit 0, 59 of 59 tests passed in each copy.                                                                                                                                                                                                                                                         |
+| 12   | Installed harness tests in both copies           | Exit 0, 66 of 66 tests passed in each copy.                                                                                                                                                                                                                                                         |
 | 13   | `check-pr-hygiene` on the correction branch diff | Exit 0, title/body/commit/added-lines clean, with only the pre-existing public allowed lines reported as used.                                                                                                                                                                                      |
 | 14   | Prettier check on changed files                  | Exit 0, all matched files use Prettier style.                                                                                                                                                                                                                                                       |
 | 15   | Phase 5 candidate SHAs                           | Origin/main `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`, Phase 5 candidate `ac68b05b2949733d3d3abed3f69642da53acbfdd`, merge base `25a5bd459255414fd9eeec8e9fd6a32528932ead`.                                                                                                                        |
+| 16   | Harness range check on guardrail branch          | Exit 0. Remote-tracking ancestor `d87cc7e2c` limited scan to the 7 outgoing commits; title, body, commit messages, and added lines clean.                                                                                                                                                           |

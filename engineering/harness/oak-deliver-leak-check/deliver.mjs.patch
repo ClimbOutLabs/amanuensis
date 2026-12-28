@@ -1,6 +1,6 @@
 --- a/scripts/deliver.mjs
 +++ b/scripts/deliver.mjs
-@@ -48,6 +48,247 @@
+@@ -48,6 +48,270 @@
    return String(result.stdout ?? "").trim();
  }
  
@@ -169,10 +169,33 @@
 +  return added;
 +}
 +
-+export function scanOutgoingLeaks({ root, runner, baseCommit, commit, title, body }) {
++// Repeated delivery scans only commits not already on the pushed branch.
++// Missing or divergent tracking refs fall back to the reviewed base. Any git
++// error fails closed instead of silently narrowing or skipping the scan.
++function resolveOutgoingBase({ root, runner, branch, baseCommit, commit }) {
++  if (branch === undefined) return baseCommit;
++  if (!isSafeBranch(branch)) throw new Error("unsafe branch");
++  const remoteRef = `refs/remotes/origin/${branch}`;
++  const exists = runner("git", ["show-ref", "--verify", "--quiet", remoteRef], root);
++  if (!exists || typeof exists.status !== "number") throw new Error("git show-ref failed");
++  if (exists.status === 1) return baseCommit;
++  if (exists.status !== 0) throw new Error("git show-ref failed");
++  const resolved = runner("git", ["rev-parse", "--verify", `${remoteRef}^{commit}`], root);
++  if (!resolved || resolved.status !== 0) throw new Error("git rev-parse failed");
++  const remoteCommit = String(resolved.stdout ?? "").trim();
++  if (!COMMIT_SHA.test(remoteCommit)) throw new Error("remote-tracking commit is invalid");
++  const ancestor = runner("git", ["merge-base", "--is-ancestor", remoteCommit, commit], root);
++  if (!ancestor || typeof ancestor.status !== "number") throw new Error("git merge-base failed");
++  if (ancestor.status === 0) return remoteCommit;
++  if (ancestor.status === 1) return baseCommit;
++  throw new Error("git merge-base failed");
++}
++
++export function scanOutgoingLeaks({ root, runner, baseCommit, commit, branch, title, body }) {
 +  let commitOutput;
 +  try {
-+    const log = runner("git", ["log", "-z", "--format=%H%n%B", `${baseCommit}..${commit}`], root);
++    const rangeStart = resolveOutgoingBase({ root, runner, branch, baseCommit, commit });
++    const log = runner("git", ["log", "-z", "--format=%H%n%B", `${rangeStart}..${commit}`], root);
 +    if (!log || log.status !== 0) throw new Error("git log failed");
 +    commitOutput = String(log.stdout ?? "");
 +  } catch {
@@ -248,7 +271,7 @@
  function asDeliveryError(callback) {
    try {
      return callback();
-@@ -90,7 +331,7 @@
+@@ -90,7 +354,7 @@
    return text;
  }
  
@@ -257,13 +280,13 @@
    const resolved = fs.realpathSync(path.resolve(root));
    const state = inspectLoopState({ root: resolved, slug });
    if (state.status !== "completed") fail("not_completed", "the loop must be completed before delivery");
-@@ -135,6 +376,14 @@
+@@ -135,6 +399,14 @@
      fail("no_commits", "the branch has no commits ahead of its base");
    }
  
 +  if (typeof scanner !== "function") fail("leak_check_unavailable", "leak check could not run");
 +  try {
-+    scanner({ root: resolved, runner, baseCommit, commit, title, body: bodyText });
++    scanner({ root: resolved, runner, baseCommit, commit, branch, title, body: bodyText });
 +  } catch (error) {
 +    if (error instanceof DeliverError) throw error;
 +    fail("leak_check_unavailable", "leak check could not run");

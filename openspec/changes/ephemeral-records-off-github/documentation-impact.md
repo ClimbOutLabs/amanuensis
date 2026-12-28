@@ -49,7 +49,8 @@ Affected documentation owners and resulting updates:
   message to name `git rm --cached`.
 - `engineering/harness/oak-deliver-leak-check/README.md`: records the pinned
   harness baseline, patched hashes, install instruction placeholders, boundary
-  statement, and test evidence for the out-of-repo harness change.
+  statement, remote-tracking scan-range and fallback semantics, and 66-test
+  evidence for the out-of-repo harness change.
 - Change records: updated `design.md`, `tasks.md`, `verification.md`, added
   `baseline-dispositions.md`, `phase5-compatibility.mjs`, and this impact
   record. `docs/ai/runs` was not created. The two global `/autonomous` template
@@ -90,10 +91,10 @@ Affected documentation owners and resulting updates:
   transcript source hits and 98 approximation-only rows, and `verification.md`
   records the Phase 5 `.planning/` collision counts and pre-upload classes.
 - Harness boundary is explicit: the repository ships the reviewed patch,
-  tests, pinned locations, hashes, and install instructions, while the
-  executable harness remains the local installed copies outside the
-  repository. Kit upgrades can overwrite it and the kit manifest hash is not
-  rewritten.
+  tests, pinned locations, hashes, install instructions, and remote-tracking
+  range semantics, while the executable harness remains the local installed
+  copies outside the repository. Kit upgrades can overwrite it and the kit
+  manifest hash is not rewritten.
 - Residual documentation not expanded by this change: the pre-existing
   `merge_group` stub in the hygiene workflow and the legacy Python
   `scripts/private-data-scan.py` scanner. Both are recorded as residuals in

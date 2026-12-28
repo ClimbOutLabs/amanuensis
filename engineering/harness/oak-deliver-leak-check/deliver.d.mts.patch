@@ -11,7 +11,7 @@
  
  export class DeliverError extends Error {
    constructor(code: DeliverErrorCode, message: string);
-@@ -26,12 +28,22 @@
+@@ -26,12 +28,23 @@
    root: string,
  ) => { status: number | null; stdout?: string; stderr?: string };
  
@@ -20,6 +20,7 @@
 +  runner: CommandRunner;
 +  baseCommit: string;
 +  commit: string;
++  branch?: string;
 +  title: string;
 +  body: string;
 +}): void;
