@@ -4,7 +4,8 @@ Change: `ephemeral-records-off-github`
 Reviewed correction base: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`
 Tested correction code commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`
 Evidence-only verification commit: `b0cf75122452a9de6080fa8c229de9d10e016cca`
-Current closure code and documentation commit: `aaa06bb0e30708ecb088b7013b5db95120e33c8d` (evidence-only update follows on top)
+Closure code commit: `aaa06bb0e30708ecb088b7013b5db95120e33c8d`
+GOV-15 doc-record correction candidate: `60e88f170b0a4af00d3ab51fee6f9dd64e931c41` (this docs-only correction applies on top)
 Delivery base: `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`
 
 ## Impact assessment
@@ -23,9 +24,10 @@ Affected documentation owners and resulting updates:
   homes.
 - `CONTRIBUTING.md`: added repository hygiene and ephemeral records guidance
   covering path rules, gitignore, `.planning/` collision boundaries, L1 to L10
-  and D1/D2 gates (PR title via commit scope, body, and commit messages, never
-  added lines), exact allowlist format and semantics, synthetic-only
-  fixtures, local installed harness boundary, and the G4 reviewer checklist.
+  gates applied to added lines, title, body, and commit messages, while D1/D2
+  gates apply to PR title via commit scope, body, and commit messages and never
+  added lines, exact allowlist format and semantics, synthetic-only fixtures,
+  local installed harness boundary, and the G4 reviewer checklist.
 - `engineering/WORKFLOW.md`: defined L1 to L12 classes in the G1/G2 evidence
   guidance, qualified GOV-11 recording, and reconciled GOV-17 and reviewer
   mount guidance so raw host, fingerprint, and binding details stay local-only
@@ -59,11 +61,24 @@ Affected documentation owners and resulting updates:
 
 ## Reconciliation record
 
-- Source-of-truth alignment: `AGENTS.md`, `openspec/DECISIONS.md`,
-  `engineering/WORKFLOW.md`, and `.github/pull_request_template.md` use the
-  same recording boundary, G1 to G4 language, local-only reference rules, and
-  D1/D2 title, body, and commit scope. The WORKFLOW L1 to L12 definition is
-  inline and durable rather than pointing at the active change folder.
+- Source-of-truth alignment, per owner:
+  - `AGENTS.md`: states the GOV-11 durable-versus-local recording boundary,
+    local-only homes, the designated-class non-failure rule, and GOV-15
+    impact-assessment and reconciliation dispatch. It does not define G1 to G4,
+    L1 to L12, or D1/D2.
+  - `openspec/DECISIONS.md`: carries GOV-11 and DEC-37 with the recording
+    boundary, grey rulings, enforcement summary, allowlist semantics, Q1=A and
+    Q2, and the D1/D2 scope limited to PR title via commit scope, body, and
+    commit messages and never added lines.
+  - `engineering/WORKFLOW.md`: carries the GOV-11 recording rule, G1/G2
+    evidence guidance, the inline L1 to L12 definitions, the sanitized
+    session-reference rule, and the G3/G4 pointer to the pull-request template.
+    It states no D1/D2 gate mechanics.
+  - `.github/pull_request_template.md`: carries the G3 sanitization rule and
+    reconciled G4 reviewer checklist, the local-only reference rule,
+    self-contained sanitized summary wording, session-reference placeholder
+    and author-local provenance note, and the one-off execution-environment
+    field. It states no L1 to L12 or D1/D2 gate mechanics.
 - Scanner and allowlist documentation matches implementation: trimmed
   non-empty fields, no globs or whitespace, string must match L1 to L10,
   full-span containment, path-scoped added-line and tracked-file exemptions

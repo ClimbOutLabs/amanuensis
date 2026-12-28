@@ -35,7 +35,9 @@ test files, the allowlist file, and the pre-existing canonical homes.
 - `suggested_phases`: P1 baseline and verification, P2 path guards, P3
   pull-request leak gate, P4 tracked-tree backstop, P5 governance and local
   relocation, P6 external verification records. Owner chose option A: one pull
-  request with phases P1 to P6 executed in order.
+  request with phases P1 to P6 executed in order, with T5 autonomy-log
+  relocation and active loop-contract updates deferred to AC4 closeout until
+  the active Phase 5 loops close or are released.
 
 ## Problem
 
@@ -413,7 +415,7 @@ boundary.
   Test fixtures prove both halves.
 - AC13: D1, and D2 as kept above, are implemented in
   `scripts/check-pr-hygiene.mjs` in PR title via commit scope, body, and
-  commit scopes only, with tests: an ANSI escape in a pull-request title or
+  commit messages only, with tests: an ANSI escape in a pull-request title or
   body fixture fails; an ANSI escape in an added test-fixture line passes,
   proving scope; a transcript-framing fixture in the title or body fails; the
   same framing in added lines passes, proving scope either way.
@@ -448,7 +450,7 @@ boundary.
   `.planning/`. Covers AC2.
 - T3 Pull-request leak gate. Add L1 to L10 rules to
   `scripts/check-pr-hygiene.mjs` covering body, commit, and added lines. Add
-  D1 and D2 in PR title via commit scope, body, and commit scopes only, never
+  D1 and D2 in PR title via commit scope, body, and commit messages only, never
   added lines. Consult `scripts/leak-allowlist.txt` for exact exemptions and
   add that file to the self-exempt set. Add must-fail and must-pass fixtures
   to `tests/pr-hygiene.test.mjs` using synthetic shape-identical identifiers
@@ -465,11 +467,13 @@ boundary.
   pass case. Enable blocking only when T0 is complete and the gate is green
   on the pre-change tree plus the allowlist. Covers AC9, AC10, AC11, and
   AC12 in part.
-- T5 Autonomy relocation. Move both phase05 autonomy logs from
-  `docs/ai/runs/<date>-<slug>/` to `.opencode/runs/<slug>/autonomy.md`,
-  preserving content with before and after hashes recorded locally. Update
-  the `autonomy_log` value in both loop contracts and in any future-contract
-  template. Covers AC4.
+- T5 Autonomy relocation. The future-contract template was updated at both
+  confirmed global `/autonomous` locations during this change. Moving both
+  phase05 autonomy logs from `docs/ai/runs/<date>-<slug>/` to
+  `.opencode/runs/<slug>/autonomy.md` and updating the `autonomy_log` value in
+  both active loop contracts is deferred to AC4 closeout until the active
+  hash-bound Phase 5 loops close or are released. At closeout, preserve content
+  with before and after hashes recorded locally. Covers AC4, deferred.
 - T6 Governance rewrite. Rewrite GOV-11 in `openspec/DECISIONS.md` and
   `engineering/WORKFLOW.md` with the classification boundary and grey rulings.
   In the same `engineering/WORKFLOW.md` edit, add the G1 and G2 evidence
@@ -491,7 +495,9 @@ boundary.
 
 Ordering constraints: T0 precedes T4 enablement. T3 may block immediately.
 T1 and T2 land together so a tracked ephemeral file fails CI rather than
-being staged silently. T5 hashes are taken before any guard can interfere.
+being staged silently. T5 relocation and active loop-contract updates are
+deferred to AC4 closeout until both active Phase 5 loops close or are released;
+before and after hashes are taken locally at that closeout before the move.
 
 ## Validation plan (in order)
 
@@ -505,15 +511,17 @@ being staged silently. T5 hashes are taken before any guard can interfere.
 5. `pnpm check:pr-hygiene` against synthetic base and head revisions carrying
    the synthetic must-fail fixture as an added line, and runs with the
    fixture in the title, body, and a commit message, plus the D1 and D2
-   body-fail and added-line-pass scope proofs from AC13.
+   title-fail via commit scope and body-fail proofs, and the added-line-pass
+   scope proofs from AC13.
 6. `pnpm test:private-data`, plus a run of the tracked-tree gate on the
    pre-change tree to prove it is green with the allowlist and prints the
    entries used.
 7. Gitignore evidence: `git status` and `git check-ignore -v` on a scratch
    tree with loop, run, and handoff artifacts, showing every artifact ignored
    and none staged by `git add -A`.
-8. Relocation evidence: matching before and after hashes for both autonomy
-   logs, recorded in the local run record and never committed.
+8. Relocation evidence at AC4 closeout, deferred while active Phase 5 loops
+   remain open: matching before and after hashes for both autonomy logs,
+   recorded in the local run record and never committed.
 9. `git diff --cached --name-only` review against the ephemeral prefixes
    before any delivery.
 10. CI on the pull request: layout job, private-data job, and hygiene job all
@@ -610,9 +618,10 @@ Corrections applied after the consolidated GOV-14/GOV-15 review at reviewed
 HEAD `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf` on base
 `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`. Correction tested code commit:
 `3f6456e3b81e42ddf0c37950db4f645b6a766c22`; evidence-only verification commit:
-`b0cf75122452a9de6080fa8c229de9d10e016cca`; current closure code and
-documentation commit: `aaa06bb0e30708ecb088b7013b5db95120e33c8d` (evidence-only
-update follows). Phase 5 candidate:
+`b0cf75122452a9de6080fa8c229de9d10e016cca`; closure code commit:
+`aaa06bb0e30708ecb088b7013b5db95120e33c8d`; current GOV-15 doc-record
+correction candidate: `60e88f170b0a4af00d3ab51fee6f9dd64e931c41` (this docs-only
+correction applies on top). Phase 5 candidate:
 `ac68b05b2949733d3d3abed3f69642da53acbfdd` (merge base
 `25a5bd459255414fd9eeec8e9fd6a32528932ead`):
 
@@ -663,11 +672,14 @@ update follows). Phase 5 candidate:
   deferred until active Phase 5 loops close, and AC8 remains pending owner
   disposition, as recorded in `verification.md`.
 - `non_goals`: As listed in the non-goals section.
-- `assumptions`: Researcher evidence pointers are accurate. Branch-protection
-  state is unknown until T8 runs. Global harness internals are located in T0.
-  No baseline results exist until T0 runs.
-- `open_questions`: none blocking this spec. T0 owns the baseline results,
-  the L10 contents, the DEC number confirmation, and the global location.
+- `assumptions`: Researcher evidence pointers are accurate. T0 resolved the
+  baseline results, L10 contents, DEC-37 number, both global
+  autonomous-template locations, and global harness internals.
+  Branch-protection verification remains owner-side pending.
+- `open_questions`: none blocking this spec. AC4 relocation and active
+  loop-contract updates remain deferred to closeout, and AC8 Phase 5
+  disposition remains owner-side pending, as recorded in `verification.md`.
+  No T0 item remains open.
 - `accepted_tradeoffs`: Exact-string allowlisting over path exemptions.
   Added-lines gating over whole-tree retroactive blocking. Grep baseline as
   evidence with the JavaScript gates as the normative check.

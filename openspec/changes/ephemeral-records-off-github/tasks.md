@@ -3,8 +3,10 @@
 Canonical detail lives in `design.md` in this folder. Requirements are AC1 to
 AC15 there. AC3 is superseded by AC9 to AC12, and AC9 uses synthetic fixtures
 only. Scope is `large`. Phases P1 to
-P6 are the slices executed under owner option A in one pull request. This
-change never chooses Phase 5 base option
+P6 are the slices executed under owner option A in one pull request, with T5
+autonomy-log relocation and active loop-contract updates deferred to AC4
+closeout until the active Phase 5 loops close or are released. This change
+never chooses Phase 5 base option
 (i), (ii), or (iii), and never delivers any option except by `oak deliver`
 from a feature branch to a pull request.
 
@@ -61,7 +63,7 @@ from a feature branch to a pull request.
 ## P6: External verification records (T7, T8, T9)
 
 - [x] Amend both global autonomous-spec copies at the confirmed locations (`$OPENCODE_CONFIG_DIR/commands/autonomous.md` and `<installed-kit-root>/opencode/commands/autonomous.md`) and record exact amended lines in `verification.md`.
-- [x] Record Phase 5 `.planning/` collision counts and repeatable compatibility check in `verification.md` and `phase5-compatibility.mjs`. Also record candidate revisions `3f6456e3b81e42ddf0c37950db4f645b6a766c22`, evidence-only `b0cf75122452a9de6080fa8c229de9d10e016cca`, and closure code commit `aaa06bb0e30708ecb088b7013b5db95120e33c8d` in verification.md (evidence-only closure commit reported with the closure).
+- [x] Record Phase 5 `.planning/` collision counts and repeatable compatibility check in `verification.md` and `phase5-compatibility.mjs`. Also record candidate revisions `3f6456e3b81e42ddf0c37950db4f645b6a766c22`, evidence-only `b0cf75122452a9de6080fa8c229de9d10e016cca`, closure code commit `aaa06bb0e30708ecb088b7013b5db95120e33c8d`, and current GOV-15 doc-record correction candidate `60e88f170b0a4af00d3ab51fee6f9dd64e931c41` in verification.md (this docs-only correction applies on top).
 - [ ] Record branch-protection evidence for `main`, or record a named pending owner. Claim neither without evidence. (Owner-side pending: see `verification.md`.)
 - [ ] Ensure the Phase 5 delivery record states options (i), (ii), and (iii), the `oak deliver` requirement, and the forbidden direct-to-main variants. (AC8 pending disposition recorded in `verification.md`; Phase 5 delivery record remains pending.)
 
@@ -74,12 +76,12 @@ from a feature branch to a pull request.
 5. `pnpm check:pr-hygiene` on synthetic revisions carrying the synthetic must-fail fixture, plus the D1 and D2 scope proofs
 6. `pnpm test:private-data` and the pre-change tracked-tree green run
 7. Gitignore and `git check-ignore -v` evidence
-8. Autonomy-log before and after hashes, kept local
+8. Autonomy-log before and after hashes at AC4 closeout, kept local (deferred while active Phase 5 loops remain open)
 9. `git diff --cached --name-only` review against the ephemeral prefixes
 10. Pull-request CI green in the layout, private-data, and hygiene jobs
 
 ## Merge gate
 
-- [ ] One spec, one pull request per GOV-13. Split mixed branches before opening it. (Pending delivery.)
+- [ ] One spec, one pull request per GOV-13. PR #1192 is open for this change; merge remains pending review and CI.
 - [ ] Independent review dispositions this Standard change before merge. (Pending targeted closure rechecks for affected GOV-14 lenses and GOV-15.)
 - [ ] Delivery only through `oak deliver` from a feature branch. Never direct to `main`. (Pending delivery.)
