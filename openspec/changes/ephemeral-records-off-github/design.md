@@ -595,7 +595,10 @@ so this change does not rely on it for those classes before T4.
 
 Corrections applied after the consolidated GOV-14/GOV-15 review at reviewed
 HEAD `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf` on base
-`fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`:
+`fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`. Correction candidate commit:
+`3f6456e3b81e42ddf0c37950db4f645b6a766c22`; Phase 5 candidate:
+`ac68b05b2949733d3d3abed3f69642da53acbfdd` (merge base
+`25a5bd459255414fd9eeec8e9fd6a32528932ead`):
 
 - Allowlist semantics: one shared full match-span containment helper in both
   scanners, parser hardening, commit-tree binding for the hygiene CLI, and no

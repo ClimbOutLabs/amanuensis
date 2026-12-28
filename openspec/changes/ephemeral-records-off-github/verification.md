@@ -9,7 +9,7 @@ text is copied here.
 
 - Delivery base: `origin/main` at `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`.
 - Pre-correction reviewed HEAD: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`.
-- Correction candidate commit: pending verification-only update.
+- Correction candidate commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`.
 - Phase 5 candidate: `ac68b05b2949733d3d3abed3f69642da53acbfdd`; merge base with
   `origin/main` is `25a5bd459255414fd9eeec8e9fd6a32528932ead`.
 - Branch: `fix/ephemeral-records-guardrails`.
@@ -223,17 +223,20 @@ Validation runs locally with lightweight Node checks only. Local runtime is
 Node v22.24.0 and pnpm 11.16.0 while `.nvmrc` names 22.23.2. No build, full
 suite, or resource-intensive test was run on the local host.
 
-| Step | Command or check                                 | Result                                                                                                                                    |
-| ---- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | Five baseline commands on `origin/main`          | Exit 0, path:line sets match exactly (30, 514, 396, 11, 4); 955 redacted rows in `baseline-dispositions.md`.                              |
-| 2    | `pnpm run test:repo-policy`                      | Exit 0, 36 of 36 tests passed.                                                                                                            |
-| 3    | `pnpm run test:pre-push`                         | Exit 0, 42 of 42 tests passed.                                                                                                            |
-| 4    | `pnpm check:repo-rules`                          | Exit 0, repository layout rules hold.                                                                                                     |
-| 5    | Synthetic `check-pr-hygiene` base/head CLI cases | Exit 0 clean and scope passes, exit 1 on every must-fail case, 10 PASS and 0 FAIL.                                                        |
-| 6    | `pnpm test:private-data`                         | Exit 0, tracked tree clean with 393 allowlist entries used and printed.                                                                   |
-| 7    | Gitignore scratch tree                           | Loop, run, handoff, and autonomy-log artifacts ignored; `.planning/` visible; staging adds none of the artifacts.                         |
-| 8    | Autonomy-log relocation hashes                   | Deferred to AC4 closeout because active Phase 5 loop contracts are hash-bound to live state.                                              |
-| 9    | Staged name list review                          | Only explicit tracked paths staged; no ephemeral prefix or `.planning/` file staged.                                                      |
-| 10   | Pull-request CI                                  | Unknown pending, as recorded above; PR #1192 is open.                                                                                     |
-| 11   | Phase 5 compatibility measurement                | 220 `.planning` files and 34,971 lines added, 427 hygiene problems in 128 files, harness blocked with L3=163, L5=3, L6=2, L7=146, L9=163. |
-| 12   | Installed harness tests in both copies           | Exit 0, 58 of 58 tests passed in each copy.                                                                                               |
+| Step | Command or check                                 | Result                                                                                                                                                                       |
+| ---- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | Five baseline commands on `origin/main`          | Exit 0, path:line sets match exactly (30, 514, 396, 11, 4); 955 redacted rows in `baseline-dispositions.md`.                                                                 |
+| 2    | `pnpm run test:repo-policy`                      | Exit 0, 36 of 36 tests passed.                                                                                                                                               |
+| 3    | `pnpm run test:pre-push`                         | Exit 0, 42 of 42 tests passed.                                                                                                                                               |
+| 4    | `pnpm check:repo-rules`                          | Exit 0, repository layout rules hold.                                                                                                                                        |
+| 5    | Synthetic `check-pr-hygiene` base/head CLI cases | Exit 0 clean and scope passes, exit 1 on every must-fail case, 10 PASS and 0 FAIL.                                                                                           |
+| 6    | `pnpm test:private-data`                         | Exit 0, 8071 tracked files checked, tracked tree clean with 393 allowlist entries used and printed.                                                                          |
+| 7    | Gitignore scratch tree                           | Loop, run, handoff, and autonomy-log artifacts ignored; `.planning/` visible; staging adds none of the artifacts.                                                            |
+| 8    | Autonomy-log relocation hashes                   | Deferred to AC4 closeout because active Phase 5 loop contracts are hash-bound to live state.                                                                                 |
+| 9    | Staged name list review                          | Only explicit tracked paths staged; no ephemeral prefix or `.planning/` file staged.                                                                                         |
+| 10   | Pull-request CI                                  | Unknown pending, as recorded above; PR #1192 is open.                                                                                                                        |
+| 11   | Phase 5 compatibility measurement                | 220 `.planning` files and 34,971 lines added, 427 hygiene problems in 128 files, harness blocked with L3=163, L5=3, L6=2, L7=146, L9=163.                                    |
+| 12   | Installed harness tests in both copies           | Exit 0, 58 of 58 tests passed in each copy.                                                                                                                                  |
+| 13   | `check-pr-hygiene` on the correction branch diff | Exit 0, title/body/commit/added-lines clean, with only the pre-existing public allowed lines reported as used.                                                               |
+| 14   | Prettier check on changed files                  | Exit 0, all matched files use Prettier style.                                                                                                                                |
+| 15   | Phase 5 candidate SHAs                           | Origin/main `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`, Phase 5 candidate `ac68b05b2949733d3d3abed3f69642da53acbfdd`, merge base `25a5bd459255414fd9eeec8e9fd6a32528932ead`. |
