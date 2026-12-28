@@ -134,11 +134,11 @@ openspec/changes/privacy-aware-inference-implementation/reviews/design-review-co
 openspec/changes/privacy-aware-inference-implementation/reviews/design-review-coordinator-checks.txt	ses_d9b034e3dffe7xqoCgkhcFZrvM	pre-existing tracked review or verification record
 openspec/changes/privacy-aware-inference-implementation/verification.md	100.113.87.108	standing buildbox procedure string; default allowlist-exact per T0
 openspec/changes/privacy-aware-inference-implementation/verification.md	opc@100.113.87.108	standing buildbox procedure string; default allowlist-exact per T0
-openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98a56f6effeXbf7OyWjqstbNB	standing buildbox procedure string; default allowlist-exact per T0
-openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98f32fdaffeJVEHQxXNzyWADo	standing buildbox procedure string; default allowlist-exact per T0
-openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98f4d97cffexxR6WuquBUjdsS	standing buildbox procedure string; default allowlist-exact per T0
-openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98feb701ffetnjBUu73ntaax5	standing buildbox procedure string; default allowlist-exact per T0
-openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d9a73290effelRVVH2z51RZXII	standing buildbox procedure string; default allowlist-exact per T0
+openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98a56f6effeXbf7OyWjqstbNB	pre-existing tracked review or verification record
+openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98f32fdaffeJVEHQxXNzyWADo	pre-existing tracked review or verification record
+openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98f4d97cffexxR6WuquBUjdsS	pre-existing tracked review or verification record
+openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d98feb701ffetnjBUu73ntaax5	pre-existing tracked review or verification record
+openspec/changes/privacy-aware-inference-implementation/verification.md	ses_d9a73290effelRVVH2z51RZXII	pre-existing tracked review or verification record
 openspec/changes/privacy-spec-reconciliation/verification.md	buildbox-vcn	pre-existing tracked review or verification record
 openspec/changes/web-search-result-handling/reviews/design-review-2026-12-12.md	ses_d9231a259ffef2SEBkbTMC28zv	pre-existing tracked review or verification record
 openspec/changes/web-search-result-handling/reviews/design-review-2026-12-12.md	ses_d9231a267ffezQS7BRiPnqYlF4	pre-existing tracked review or verification record
@@ -319,8 +319,8 @@ packages/trueforge/tests/unit/config/config.test.ts	192.168.01.20	concrete RFC19
 packages/trueforge/tests/unit/config/config.test.ts	192.168.1.1	concrete RFC1918 fixture with a port
 packages/trueforge/tests/unit/config/config.test.ts	192.168.1.10	concrete RFC1918 fixture with a port
 packages/trueforge/tests/unit/config/config.test.ts	192.168.1.20	concrete RFC1918 fixture with a port
-packages/trueforge/tests/unit/config/config.test.ts	Example.Local	concrete RFC1918 fixture with a port
-packages/trueforge/tests/unit/config/config.test.ts	example.local	concrete RFC1918 fixture with a port
+packages/trueforge/tests/unit/config/config.test.ts	Example.Local	existing test fixture (L6)
+packages/trueforge/tests/unit/config/config.test.ts	example.local	existing test fixture (L6)
 packages/trueforge/tests/unit/config/config.test.ts	pw@192.168.1.20	concrete RFC1918 fixture with a port
 packages/trueforge/tests/unit/config/configuredSecretValues.test.ts	2Fword-0005@db.internal	existing test fixture (L9)
 packages/trueforge/tests/unit/config/configuredSecretValues.test.ts	db-pass-0009@db.internal	existing test fixture (L9)
