@@ -182,6 +182,23 @@ pnpm lint         # ESLint
 pnpm format:check # Prettier
 ```
 
+### Repository hygiene and ephemeral records
+
+Ephemeral run records and private troubleshooting content stay local and off GitHub. The local-only homes are `.opencode/runs/<slug>/`, `.opencode/loops/<slug>.*`, `.opencode/handoffs/`, and `docs/ai/runs/`. The single tracked exception is `.opencode/runs/.gitignore`, committed as `*` and `!.gitignore` so fresh clones keep the runs directory. Do not track other files under those prefixes. Do not blanket-ignore `.planning/`. Historical `.planning/**` files are excluded from the tracked leak scan, but new `.planning/` added lines are still gated. A `.planning/` path absent from `origin/main` must stay out of an `origin/main`-bound pull request diff unless the owner dispositions it.
+
+Repository gates:
+
+- `scripts/check-repo-rules.mjs` rejects tracked ephemeral paths and explains how to remove an unwanted tracked file with `git rm --cached`.
+- `scripts/check-pr-hygiene.mjs` gates pull-request titles, descriptions, commit messages, and added lines. L1 to L10 cover run ids, session ids, concrete shared and private addresses, Tailscale and local hosts, Unix and Windows home paths, SSH user-at-host strings, and denylisted machine hostnames. D1 ANSI escapes and D2 transcript turn framing are gated in the PR title (via commit scope), body, and commit messages only, never added lines.
+- `scripts/check-no-private-data.mjs` runs the tracked-tree backstop for L1 to L10 and keeps the existing L11 credential, `.env`, and filename checks unchanged. The tracked-tree L1 to L10 scan skips `.planning/**`, while `.planning/` added lines are still covered by pull-request hygiene.
+- `scripts/leak-allowlist.txt` holds exact exemptions as `path<TAB>exact string<TAB>rationale`. Fields are trimmed and non-empty. Paths and strings must not contain whitespace or globs, and each string must match an L1 to L10 rule. A match is exempt only when its full span is contained in an occurrence of the string in that exact file. Entries apply to added lines and tracked files only, never to titles, bodies, or commit messages. The allowlist file is self-exempt because it must spell the strings it exempts. The existing `scripts/private-data-allowlist.txt` path/glob allowlist remains L11-only.
+- Pull-request hygiene excludes only its pre-existing self paths (`scripts/check-pr-hygiene.mjs`, `tests/pr-hygiene.test.mjs`) and `scripts/leak-allowlist.txt` from added-line checks. The tracked-tree scanner excludes only `scripts/leak-allowlist.txt`; all other scanner and test files are tracked-scanned. Build synthetic test literals from parts so no whole-file exemption is needed.
+- Use synthetic fixtures only. Never paste real logs, transcripts, terminal or tool output, or local file contents into tests, docs, commits, or pull-request text. Evidence states the failure class, deciding condition, and counts or verdicts, with identifiers replaced by placeholders.
+
+Relevant checks: `pnpm test:repo-policy`, `pnpm test:pre-push`, `pnpm test:private-data`, and `pnpm check:repo-rules`. The pull-request template G4 checklist item asks the reviewer to confirm that no private troubleshooting content appears in the diff, body, commits, or evidence, and that deciding lines are sanitized. The template also notes that author-local provenance such as raw session exports, transcripts, and session ids stays local-only.
+
+Local installed harness copies of `oak deliver` also run a fail-closed pre-upload leak check before push. The reviewed patch, tests, pinned locations, and install instructions are tracked at `engineering/harness/oak-deliver-leak-check/`.
+
 ### Store contract tests
 
 Storage-layer changes should pass both store suites (CI runs them when store paths change):
@@ -258,7 +275,7 @@ Prettier and ESLint run as pre-commit hooks via husky + lint-staged.
    CI also installs, typechecks and builds on arm64, runs each changed package's tests on both x64 and arm64, and builds the Docker images the installer builds natively for arm64 (the app image is also started and must become healthy). An arm64-only failure usually means a native dependency, Python wheel, downloaded binary or base image without an arm64 build.
 4. If the PR changes a screen people see, update the help topic that covers it under `packages/trueforge/guide/topics`. When no topic needs to change, add the label `help: no change needed` and say why in the PR. The **Help changed with screens** check enforces this.
 5. Keep PRs focused and reasonably small; describe **what** changed and **why** in the description.
-6. Keep the description, commit messages and added lines free of AI-tool attribution: no generated-by footers, no AI `Co-Authored-By` or session trailers, and no links to private assistant workspaces. Leave out privacy or license checklists too; CI checks dependency licenses. The **PR hygiene** check fails on any of these and runs again when you edit the description.
+6. Keep the description, commit messages and added lines free of AI-tool attribution: no generated-by footers, no AI `Co-Authored-By` or session trailers, and no links to private assistant workspaces. Leave out privacy or license checklists too; CI checks dependency licenses. This is separate from the pull-request template G4 reviewer checklist about private troubleshooting content. The **PR hygiene** check fails on the attribution patterns and on added privacy or license checklists, and runs again when you edit the description.
 7. Open the PR. The maintainer will review it; squash-merge is the norm.
 8. **Please avoid rebasing or force-pushing once a maintainer has started reviewing.** It can make iterative reviewing harder. To update your branch, merge `main` instead. We squash-merge at the end, so messy in-PR history is fine.
 

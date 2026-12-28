@@ -1,11 +1,24 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { scanPrivateData } from '../scripts/check-no-private-data.mjs';
+import { L10_HOSTNAMES } from '../scripts/check-pr-hygiene.mjs';
+
+const SYNTHETIC = {
+  runId: ['oak', '20260101T000000Z_01234567'].join('_'),
+  sessionId: ['ses', 'A'.repeat(24)].join('_'),
+  cgnat: ['100', '64', '1', '2'].join('.'),
+  privateIp: ['192', '168', '42', '7'].join('.'),
+  tsHost: ['box', 'example', 'ts', 'net'].join('.'),
+  localHost: ['box', 'example', 'local'].join('.'),
+  homePath: ['', 'home', 'synthetic', 'notes.txt'].join('/'),
+  winPath: ['C:', 'Users', 'synthetic', 'notes.txt'].join('\\'),
+  sshHost: ['owner', 'host.internal'].join('@'),
+};
 
 function git(root, args, options = {}) {
   // Hooks export parent-repository variables; the fixture must remain an
@@ -201,6 +214,125 @@ test('tree scan flags uppercase and port-suffixed tailnet hostnames', () => {
 });
 
 test('tree scan ignores tailnet lookalikes', () => {
-  assert.deepEqual(scanTailnetFixture(`${tailnetHost('foo', 'tail-scale')}\n`), []);
+  assert.deepEqual(scanTailnetFixture('const host = "box.ats.net";\n'), []);
   assert.deepEqual(scanTailnetFixture('const base_url = process.env.BASE_URL;\n'), []);
+});
+
+function scanFixtureFiles(files) {
+  const root = mkdtempSync(join(tmpdir(), 'aman-private-data-leaks-'));
+  try {
+    git(root, ['init', '--quiet']);
+    git(root, ['config', 'user.email', 'private-data-test@example.invalid']);
+    git(root, ['config', 'user.name', 'Private Data Test']);
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(join(root, rel, '..'), { recursive: true });
+      writeFileSync(join(root, rel), content);
+    }
+    git(root, ['add', '.']);
+    git(root, ['commit', '--quiet', '-m', 'leak fixture']);
+    return scanPrivateData({ rootDirectory: root });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const syntheticLeaks = [
+  ['oak run id', SYNTHETIC.runId],
+  ['session id', SYNTHETIC.sessionId],
+  ['shared or Tailscale concrete IP', SYNTHETIC.cgnat],
+  ['private network concrete IP', SYNTHETIC.privateIp],
+  ['Tailscale tailnet hostname', SYNTHETIC.tsHost],
+  ['local network name', SYNTHETIC.localHost],
+  ['Unix home path', SYNTHETIC.homePath],
+  ['Windows user path', SYNTHETIC.winPath],
+  ['SSH user at host', SYNTHETIC.sshHost],
+];
+
+test('tracked-tree scan flags synthetic L1 to L9 shapes', () => {
+  for (const [expected, value] of syntheticLeaks) {
+    const result = scanFixtureFiles({ 'notes.txt': `synthetic ${value}\n` });
+    assert.deepEqual(result.findings, [{ file: 'notes.txt', reasons: [`file content matches ${expected}`] }], expected);
+  }
+});
+
+test('tracked-tree scan flags the L10 exact hostname list', () => {
+  for (const host of L10_HOSTNAMES) {
+    const result = scanFixtureFiles({ 'notes.txt': `host ${host}\n` });
+    assert.deepEqual(result.findings, [{ file: 'notes.txt', reasons: ['file content matches machine hostname'] }]);
+  }
+  assert.deepEqual(scanFixtureFiles({ 'notes.txt': 'buildbox and DGX\n' }).findings, []);
+});
+
+test('tracked-tree scan excludes .planning historical evidence including L5 for L1 to L10', () => {
+  const result = scanFixtureFiles({
+    '.planning/evidence.md': `${SYNTHETIC.runId} ${SYNTHETIC.homePath} ${SYNTHETIC.tsHost}\n`,
+  });
+  assert.deepEqual(result.findings, []);
+});
+
+test('tracked-tree scan matches only the exact path and exact string in the allowlist', () => {
+  const result = scanFixtureFiles({
+    'scripts/leak-allowlist.txt': `notes.txt\t${SYNTHETIC.homePath}\tsynthetic fixture\n`,
+    'notes.txt': `${SYNTHETIC.homePath}\n`,
+    'other.txt': `${SYNTHETIC.homePath}\n`,
+  });
+  assert.deepEqual(result.findings, [
+    {
+      file: 'other.txt',
+      reasons: ['file content matches Unix home path'],
+    },
+  ]);
+  assert.equal(result.usedLeakAllowlistEntries.size, 1);
+  const otherHome = ['', 'home', 'other', 'notes.txt'].join('/');
+  const mismatch = scanFixtureFiles({
+    'scripts/leak-allowlist.txt': `notes.txt\t${SYNTHETIC.homePath}\tsynthetic fixture\n`,
+    'notes.txt': `${otherHome}\n`,
+  });
+  assert.deepEqual(mismatch.findings, [
+    {
+      file: 'notes.txt',
+      reasons: ['file content matches Unix home path'],
+    },
+  ]);
+  assert.equal(mismatch.usedLeakAllowlistEntries.size, 0);
+});
+
+test('tracked-tree scan catches scanner and test files except the allowlist self-exemption', () => {
+  const result = scanFixtureFiles({
+    'scripts/check-no-private-data.mjs': `const id = '${SYNTHETIC.runId}';\n`,
+    'tests/private-data-scan.test.mjs': `const path = '${SYNTHETIC.homePath}';\n`,
+    'scripts/leak-allowlist.txt': `# ${SYNTHETIC.homePath}\n`,
+  });
+  assert.deepEqual(result.findings, [
+    {
+      file: 'scripts/check-no-private-data.mjs',
+      reasons: ['file content matches oak run id'],
+    },
+    {
+      file: 'tests/private-data-scan.test.mjs',
+      reasons: ['file content matches Unix home path'],
+    },
+  ]);
+});
+
+test('tracked-tree allowlist containment rejects superstrings and near-misses', () => {
+  const tsAllowed = ['example', 'ts', 'net'].join('.');
+  const localAllowed = ['example', 'local'].join('.');
+  const cases = [
+    [SYNTHETIC.privateIp, `${SYNTHETIC.privateIp}0`, 'private network concrete IP', 0],
+    [SYNTHETIC.sessionId, `${SYNTHETIC.sessionId}A`, 'session id', 0],
+    [tsAllowed, `bad${tsAllowed}`, 'Tailscale tailnet hostname', 0],
+    [localAllowed, `bad${localAllowed}`, 'local network name', 0],
+    [SYNTHETIC.privateIp, `${['user'].join('')}@${SYNTHETIC.privateIp}`, 'SSH user at host', 1],
+  ];
+  for (const [allowed, value, reason, expectedUsed] of cases) {
+    const result = scanFixtureFiles({
+      'scripts/leak-allowlist.txt': `notes.txt\t${allowed}\tsynthetic fixture\n`,
+      'notes.txt': `${value}\n`,
+    });
+    assert.equal(result.findings.length, 1, value);
+    assert.equal(result.findings[0].file, 'notes.txt');
+    assert.ok(result.findings[0].reasons.includes(`file content matches ${reason}`), value);
+    assert.equal(result.usedLeakAllowlistEntries.size, expectedUsed, value);
+  }
 });

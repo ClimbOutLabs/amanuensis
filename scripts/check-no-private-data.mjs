@@ -1,25 +1,43 @@
 #!/usr/bin/env node
-// Fails (exit 1) if any file TRACKED by git looks like private material:
-// private keys, database/dump files, high-signal credential strings, a
-// real (non-example/test) .env file with populated values, or the test
-// mailbox credentials file (.env.test-mailbox), which must never be
-// tracked at all.
+// Fails (exit 1) if any file TRACKED by git looks like private material or a
+// leak-class value: private keys, database/dump files, high-signal credential
+// strings, a real (non-example/test) .env file with populated values, the test
+// mailbox credentials file (.env.test-mailbox), or L1 to L10 leak classes
+// (oak run ids, session ids, concrete shared/private IPs, Tailscale hosts,
+// local network names, Unix/Windows home paths, SSH user-at-host strings, and
+// baseline-denylisted machine hostnames).
+//
+// L1 to L10 exemptions come only from scripts/leak-allowlist.txt using exact
+// path, exact string, and rationale entries with full match-span containment.
+// The existing scripts/private-data-allowlist.txt path/glob allowlist remains
+// L11-only. The tracked scan excludes `.planning/**` from L1 to L10 only.
 //
 // Scope is deliberately narrow: the default scans `git ls-files -z`, while
 // `--tree` scans blobs tracked by that commit. Untracked and ignored files are
-// someone's local business, not CI's — the danger this guards against is
+// someone's local business, not CI's; the danger this guards against is
 // committing them, not merely having them on disk.
 //
-// Usage: pnpm run test:private-data --tree <commit-oid>
+// Usage: pnpm run test:private-data [--tree <commit-oid>]
 
 import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  L10_HOSTNAMES,
+  LEAK_ALLOWLIST_REL_PATH,
+  findUnexemptedMatches,
+  parseLeakAllowlist,
+  readLeakAllowlist,
+} from './check-pr-hygiene.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOWLIST_REL_PATH = 'scripts/private-data-allowlist.txt';
+
+// The allowlist file must spell the strings it exempts. Other scanner and test
+// files are scanned by the L1 to L10 backstop; L11 still runs on every file.
+const LEAK_SELF_PATHS = new Set(['scripts/leak-allowlist.txt']);
 
 // Files at or under this size get their content scanned. Above it we still
 // apply filename rules, but skip reading the bytes for speed — a git repo's
@@ -67,7 +85,33 @@ const CREDENTIAL_PATTERNS = [
   { name: 'OpenAI-style secret key (sk-...)', re: /\bsk-[A-Za-z0-9]{20,}/ },
   { name: 'AWS access key ID (AKIA...)', re: /\bAKIA[A-Z0-9]{16}\b/ },
   { name: 'Slack token (xox[baprs]-...)', re: /\bxox[baprs]-[A-Za-z0-9-]{6,}/ },
-  { name: 'Tailscale tailnet hostname', re: /\b[a-z0-9-]+\.tail[0-9a-f]+\.ts\.net\b/i },
+];
+
+// L1 through L10 leak classes. L5 generalizes the former Tailscale hostname
+// rule instead of running beside it; L10 is the exact baseline-denylisted host
+// list, not a generic hostname pattern. L11 remains the credential logic above.
+const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const MACHINE_HOSTNAME_PATTERN = new RegExp(L10_HOSTNAMES.map(escapeRegExp).join('|'), 'i');
+const LEAK_PATTERNS = [
+  { name: 'oak run id', re: /\boak_\d{8}T\d{6}Z_[0-9a-f]{8}\b/ },
+  { name: 'session id', re: /\bses_[0-9A-Za-z]{20,}\b/ },
+  {
+    name: 'shared or Tailscale concrete IP',
+    re: /\b100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}\b(?!\s*\/\d{1,2}\b)/,
+  },
+  {
+    name: 'private network concrete IP',
+    re: /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b(?!\s*\/\d{1,2}\b)/,
+  },
+  { name: 'Tailscale tailnet hostname', re: /\b[a-z0-9-]+\.ts\.net\b/i },
+  { name: 'local network name', re: /\b[a-z0-9-]+\.local\b/i },
+  { name: 'Unix home path', re: /\/(?:home|Users|root)\/[A-Za-z0-9._-]+\// },
+  { name: 'Windows user path', re: /\b[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\/ },
+  {
+    name: 'SSH user at host',
+    re: /\b[A-Za-z0-9._-]+@(?:\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:local|lan|internal|home))\b/i,
+  },
+  { name: 'machine hostname', re: MACHINE_HOSTNAME_PATTERN },
 ];
 
 // (d) .env files. Names ending in one of these are documentation/fixtures by
@@ -373,17 +417,31 @@ function realEnvValueCheck(text) {
 // Scan
 // ---------------------------------------------------------------------------
 
+function readLeakAllowlistForScan({ rootDirectory, treeContents }) {
+  if (treeContents !== undefined) {
+    const content = treeContents.get(LEAK_ALLOWLIST_REL_PATH);
+    if (content === undefined) {
+      return [];
+    }
+    return parseLeakAllowlist(content.toString('utf8'));
+  }
+  return readLeakAllowlist(rootDirectory);
+}
+
 export function scanPrivateData({ rootDirectory = rootDir, treeish } = {}) {
   const resolvedTreeish = resolveTreeish({ rootDirectory, treeish });
   const trackedFiles = listTrackedFiles({ rootDirectory, treeish: resolvedTreeish });
   const treeContents = resolvedTreeish === undefined ? undefined : readTreeContents({ rootDirectory, trackedFiles });
   const allowlist = readAllowlist({ rootDirectory, treeContents });
+  const leakAllowlist = readLeakAllowlistForScan({ rootDirectory, treeContents });
   const usedAllowlistEntries = new Set();
+  const usedLeakAllowlistEntries = new Set();
   const findings = [];
 
   for (const trackedFile of trackedFiles) {
     const { relPath } = trackedFile;
     const reasons = [];
+    const leakReasons = [];
     const basename = path.posix.basename(relPath);
 
     if (PRIVATE_KEY_FILENAME_RE.test(relPath)) {
@@ -439,6 +497,19 @@ export function scanPrivateData({ rootDirectory = rootDir, treeish } = {}) {
         }
       }
 
+      if (!relPath.startsWith('.planning/') && !LEAK_SELF_PATHS.has(relPath)) {
+        const fileAllowlist = leakAllowlist.filter(entry => entry.path === relPath);
+        for (const pattern of LEAK_PATTERNS) {
+          const { matches, coveredEntries } = findUnexemptedMatches(pattern.re, text, fileAllowlist);
+          for (const entry of coveredEntries) {
+            usedLeakAllowlistEntries.add(entry);
+          }
+          if (matches.length > 0) {
+            leakReasons.push(`file content matches ${pattern.name}`);
+          }
+        }
+      }
+
       if (isEnvCandidate && !isEnvAllowedByName) {
         const envResult = realEnvValueCheck(text);
         if (envResult.flagged) {
@@ -455,20 +526,27 @@ export function scanPrivateData({ rootDirectory = rootDir, treeish } = {}) {
       );
     }
 
-    if (reasons.length === 0) {
+    let remainingReasons = reasons;
+    if (reasons.length > 0) {
+      const allowlistEntry = matchAllowlistEntry(relPath, allowlist);
+      if (allowlistEntry) {
+        usedAllowlistEntries.add(allowlistEntry.pattern);
+        remainingReasons = [];
+      }
+    }
+    if (remainingReasons.length === 0 && leakReasons.length === 0) {
       continue;
     }
 
-    const allowlistEntry = matchAllowlistEntry(relPath, allowlist);
-    if (allowlistEntry) {
-      usedAllowlistEntries.add(allowlistEntry.pattern);
-      continue;
-    }
-
-    findings.push({ file: relPath, reasons });
+    findings.push({ file: relPath, reasons: [...remainingReasons, ...leakReasons] });
   }
 
-  return { findings, trackedFileCount: trackedFiles.length, usedAllowlistEntries };
+  return {
+    findings,
+    trackedFileCount: trackedFiles.length,
+    usedAllowlistEntries,
+    usedLeakAllowlistEntries,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +558,12 @@ function reportScan({ rootDirectory, result }) {
     console.log(`Allowlist entries used from ${ALLOWLIST_REL_PATH}:`);
     for (const pattern of result.usedAllowlistEntries) {
       console.log(`  - ${pattern}`);
+    }
+  }
+  if (result.usedLeakAllowlistEntries.size > 0) {
+    console.log(`Allowlist entries used from ${LEAK_ALLOWLIST_REL_PATH}:`);
+    for (const entry of result.usedLeakAllowlistEntries) {
+      console.log(`  - ${entry.path}: ${entry.string} (${entry.rationale})`);
     }
   }
 
@@ -494,10 +578,13 @@ function reportScan({ rootDirectory, result }) {
       }
     }
     console.error(
-      `\nIf any of these are genuine false positives, add the exact path or a glob to ${path.relative(
+      `\nIf any of these are genuine false positives, add one tab-separated line to ${path.relative(
+        rootDirectory,
+        path.join(rootDirectory, LEAK_ALLOWLIST_REL_PATH),
+      )} with exact path, exact matched string, and rationale. The string must match an L1 to L10 rule and must not contain globs or whitespace. For L11 credential rules, use exact paths or globs in ${path.relative(
         rootDirectory,
         path.join(rootDirectory, ALLOWLIST_REL_PATH),
-      )} (one per line, # comments allowed) — otherwise remove the file from git and rotate any exposed credential.`,
+      )}. For L1 to L10 hits, remove or redact the offending private line in the tracked file and re-check; rotate credentials only if a credential or secret was exposed. For L11 credential hits, also remove the file from git and rotate any exposed credential.`,
     );
     return false;
   }
