@@ -50,9 +50,12 @@ Affected documentation owners and resulting updates:
   statement, and test evidence for the out-of-repo harness change.
 - Change records: updated `design.md`, `tasks.md`, `verification.md`, added
   `baseline-dispositions.md`, `phase5-compatibility.mjs`, and this impact
-  record. `docs/ai/runs` was not created and the global `/autonomous` template
-  copies were amended separately with exact locations recorded in
-  `verification.md`.
+  record. `docs/ai/runs` was not created. The two global `/autonomous` template
+  copies were confirmed byte-identical at
+  `$OPENCODE_CONFIG_DIR/commands/autonomous.md` and
+  `<installed-kit-root>/opencode/commands/autonomous.md` and both carry
+  `autonomy_log: .opencode/runs/<slug>/autonomy.md` and the write instruction
+  `Write \`.opencode/runs/<slug>/autonomy.md\` as the work proceeds, with:`.
 
 ## Reconciliation record
 
@@ -89,3 +92,6 @@ Affected documentation owners and resulting updates:
 - Pull-request checks for PR #1192 remain unknown because the session shell
   blocked both the delivery-check wrapper result detail and direct `gh`
   diagnostics.
+- AC8 Phase 5 delivery record disposition remains pending owner-side. The
+  options (i), (ii), and (iii) and the `oak deliver` requirement are recorded,
+  and this change chooses no Phase 5 base option.
