@@ -61,7 +61,7 @@ from a feature branch to a pull request.
 ## P6: External verification records (T7, T8, T9)
 
 - [x] Amend both global autonomous-spec copies at the confirmed locations (`$OPENCODE_CONFIG_DIR/commands/autonomous.md` and `<installed-kit-root>/opencode/commands/autonomous.md`) and record exact amended lines in `verification.md`.
-- [x] Record Phase 5 `.planning/` collision counts and repeatable compatibility check in `verification.md` and `phase5-compatibility.mjs`. Also record candidate revisions `3f6456e3b81e42ddf0c37950db4f645b6a766c22`, evidence-only `b0cf75122452a9de6080fa8c229de9d10e016cca`, and the final closure commit in verification.md.
+- [x] Record Phase 5 `.planning/` collision counts and repeatable compatibility check in `verification.md` and `phase5-compatibility.mjs`. Also record candidate revisions `3f6456e3b81e42ddf0c37950db4f645b6a766c22`, evidence-only `b0cf75122452a9de6080fa8c229de9d10e016cca`, and closure code commit `aaa06bb0e30708ecb088b7013b5db95120e33c8d` in verification.md (evidence-only closure commit reported with the closure).
 - [ ] Record branch-protection evidence for `main`, or record a named pending owner. Claim neither without evidence. (Owner-side pending: see `verification.md`.)
 - [ ] Ensure the Phase 5 delivery record states options (i), (ii), and (iii), the `oak deliver` requirement, and the forbidden direct-to-main variants. (AC8 pending disposition recorded in `verification.md`; Phase 5 delivery record remains pending.)
 

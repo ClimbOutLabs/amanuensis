@@ -11,7 +11,7 @@ text is copied here.
 - Pre-correction reviewed HEAD: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`.
 - Correction tested code commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`.
 - Evidence-only verification commit: `b0cf75122452a9de6080fa8c229de9d10e016cca`.
-- Current closure code and documentation commit: pending verification-only update.
+- Current closure code and documentation commit: `aaa06bb0e30708ecb088b7013b5db95120e33c8d` (the evidence-only update follows on top and is reported with the closure).
 - Owner option A: one pull request with phases P1 to P6 executed in order.
 - Phase 5 candidate: `ac68b05b2949733d3d3abed3f69642da53acbfdd`; merge base with
   `origin/main` is `25a5bd459255414fd9eeec8e9fd6a32528932ead`.

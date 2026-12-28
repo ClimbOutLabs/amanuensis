@@ -4,7 +4,7 @@ Change: `ephemeral-records-off-github`
 Reviewed correction base: `d87cc7e2c5a8bfe598fd4ce814e3fc0800766bdf`
 Tested correction code commit: `3f6456e3b81e42ddf0c37950db4f645b6a766c22`
 Evidence-only verification commit: `b0cf75122452a9de6080fa8c229de9d10e016cca`
-Current closure code and documentation commit: pending verification-only update
+Current closure code and documentation commit: `aaa06bb0e30708ecb088b7013b5db95120e33c8d` (evidence-only update follows on top)
 Delivery base: `fe3d5f8afc66ca8d5b08dc6448d4bf999f170033`
 
 ## Impact assessment
