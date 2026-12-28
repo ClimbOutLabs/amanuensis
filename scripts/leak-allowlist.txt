@@ -395,4 +395,4 @@ tests/eval-tokens/fakeInstance.mjs	fake.local	existing test fixture (L6)
 tests/external-hosts-scan.test.mjs	10.1.2.3	existing test fixture (L4)
 tests/external-hosts-scan.test.mjs	192.168.1.20	existing test fixture (L4)
 tests/slots-live.test.mjs	/home/owner/	existing test fixture (L7)
-mcp/gmail/Dockerfile	/home/gmail	shipped mail container home path
+mcp/gmail/Dockerfile	/home/gmail	shipped mail container home path (canonical reserve, no trailing slash so not matched by L7 today)

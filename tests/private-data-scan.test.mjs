@@ -202,7 +202,7 @@ test('tree scan flags uppercase and port-suffixed tailnet hostnames', () => {
 });
 
 test('tree scan ignores tailnet lookalikes', () => {
-  assert.deepEqual(scanTailnetFixture('const host = "foo.tail-scale.ts.example";\n'), []);
+  assert.deepEqual(scanTailnetFixture('const host = "box.ats.net";\n'), []);
   assert.deepEqual(scanTailnetFixture('const base_url = process.env.BASE_URL;\n'), []);
 });
 

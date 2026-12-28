@@ -10,51 +10,51 @@ from a feature branch to a pull request.
 
 ## P1: Baseline and verification (T0)
 
-- [ ] Run the five baseline grep commands from `design.md`, including the transcript command, and save the outputs. Keep raw outputs local or summarized. Never commit a raw baseline.
-- [ ] Disposition every hit as allowlist-exact, fixture, historical-path, or real-leak-fixed.
-- [ ] Derive the L10 exact hostname denylist from the hits. Gate no bare host words.
-- [ ] Confirm `git ls-files` status for every ephemeral prefix and `.planning/phases/05-*`.
-- [ ] Untrack any tracked ephemeral file with `git rm --cached`, preserving the local copy byte-for-byte.
-- [ ] Confirm the next free DEC number on the delivery lineage and the global autonomous-spec location.
+- [x] Run the five baseline grep commands from `design.md`, including the transcript command, and save the outputs. Keep raw outputs local or summarized. Never commit a raw baseline.
+- [x] Disposition every hit as allowlist-exact, fixture, historical-path, or real-leak-fixed.
+- [x] Derive the L10 exact hostname denylist from the hits. Gate no bare host words.
+- [x] Confirm `git ls-files` status for every ephemeral prefix and `.planning/phases/05-*`.
+- [x] Untrack any tracked ephemeral file with `git rm --cached`, preserving the local copy byte-for-byte.
+- [x] Confirm the next free DEC number on the delivery lineage and the global autonomous-spec location.
 
 ## P2: Path guards (T1, T2, T10)
 
-- [ ] Extend `findRepoRuleProblems` for the four ephemeral prefixes with a local-only message.
-- [ ] Add mirror tests to `tests/repo-rules.test.mjs`. Add no content regexes to the layout guard.
-- [ ] Add the gitignore entries with the single runs `.gitignore` exception. Do not blanket-ignore `.planning/`.
-- [ ] Prove AC2 with `git status` and `git check-ignore -v` evidence on a scratch tree.
+- [x] Extend `findRepoRuleProblems` for the four ephemeral prefixes with a local-only message.
+- [x] Add mirror tests to `tests/repo-rules.test.mjs`. Add no content regexes to the layout guard.
+- [x] Add the gitignore entries with the single runs `.gitignore` exception. Do not blanket-ignore `.planning/`.
+- [x] Prove AC2 with `git status` and `git check-ignore -v` evidence on a scratch tree.
 
 ## P3: Pull-request leak gate (T3)
 
-- [ ] Add L1 to L10 rules to `scripts/check-pr-hygiene.mjs` for body, commit, and added lines.
-- [ ] Add the D1 ANSI-escape and D2 transcript-framing rules in body and commit scopes only. Never added lines.
-- [ ] Consult `scripts/leak-allowlist.txt` in the hygiene scanner. Add that file to its self-exempt set.
-- [ ] Add must-fail and must-pass fixtures to `tests/pr-hygiene.test.mjs` with synthetic shape-identical identifiers as in-memory inputs only. Never embed real discarded-diff text or the real run id from the local autonomy log in any tracked file.
-- [ ] Prove the D1 and D2 scope halves: body fails, added lines pass.
-- [ ] Prove the new `.planning/` added-line failure and the tracked `.planning/` pass have separate halves.
+- [x] Add L1 to L10 rules to `scripts/check-pr-hygiene.mjs` for body, commit, and added lines.
+- [x] Add the D1 ANSI-escape and D2 transcript-framing rules in body and commit scopes only. Never added lines.
+- [x] Consult `scripts/leak-allowlist.txt` in the hygiene scanner. Add that file to its self-exempt set.
+- [x] Add must-fail and must-pass fixtures to `tests/pr-hygiene.test.mjs` with synthetic shape-identical identifiers as in-memory inputs only. Never embed real discarded-diff text or the real run id from the local autonomy log in any tracked file.
+- [x] Prove the D1 and D2 scope halves: body fails, added lines pass.
+- [x] Prove the new `.planning/` added-line failure and the tracked `.planning/` pass have separate halves.
 
 ## P4: Tracked-tree backstop (T4)
 
-- [ ] Create `scripts/leak-allowlist.txt` with tab-separated exact path, string, and rationale entries.
-- [ ] Extend `scripts/check-no-private-data.mjs` with L1 to L10, generalizing the existing Tailscale-host rule. Keep L11 unchanged.
-- [ ] Exclude `.planning/**` from the tracked scan only. Print allowlist entries when used.
-- [ ] Add fixtures to `tests/private-data-scan.test.mjs`.
-- [ ] Enable blocking only after P1 completes. Prove the gate green on the pre-change tree plus the allowlist.
+- [x] Create `scripts/leak-allowlist.txt` with tab-separated exact path, string, and rationale entries.
+- [x] Extend `scripts/check-no-private-data.mjs` with L1 to L10, generalizing the existing Tailscale-host rule. Keep L11 unchanged.
+- [x] Exclude `.planning/**` from the tracked scan only. Print allowlist entries when used.
+- [x] Add fixtures to `tests/private-data-scan.test.mjs`.
+- [x] Enable blocking only after P1 completes. Prove the gate green on the pre-change tree plus the allowlist.
 
 ## P5: Governance and local relocation (T5, T6, T7)
 
-- [ ] Move both phase05 autonomy logs to `.opencode/runs/<slug>/autonomy.md` with hash evidence. Commit neither log.
-- [ ] Update both loop contracts and any future-contract template to the new `autonomy_log` home.
-- [ ] Rewrite GOV-11 in `openspec/DECISIONS.md` and `engineering/WORKFLOW.md` with the boundary and grey rulings.
-- [ ] Add the G1 and G2 evidence guidance and the troubleshooting grey cases to `engineering/WORKFLOW.md` near its existing transcript rules.
-- [ ] Add one new DEC entry at the T0-confirmed number. Renumber nothing.
-- [ ] Update the pull-request template evidence block with the local-only reference rule, the G3 sanitization line, and the G4 reviewer checklist item.
+- [ ] Move both phase05 autonomy logs to `.opencode/runs/<slug>/autonomy.md` with hash evidence. Commit neither log. (Pending: see `verification.md`.)
+- [ ] Update both loop contracts and any future-contract template to the new `autonomy_log` home. (Global template updated; active loop contracts pending: see `verification.md`.)
+- [x] Rewrite GOV-11 in `openspec/DECISIONS.md` and `engineering/WORKFLOW.md` with the boundary and grey rulings.
+- [x] Add the G1 and G2 evidence guidance and the troubleshooting grey cases to `engineering/WORKFLOW.md` near its existing transcript rules.
+- [x] Add one new DEC entry at the T0-confirmed number. Renumber nothing.
+- [x] Update the pull-request template evidence block with the local-only reference rule, the G3 sanitization line, and the G4 reviewer checklist item.
 
 ## P6: External verification records (T7, T8, T9)
 
-- [ ] Amend the global autonomous spec at the T0-confirmed location, or record a named pending owner-side item.
-- [ ] Record branch-protection evidence for `main`, or record a named pending owner. Claim neither without evidence.
-- [ ] Ensure the Phase 5 delivery record states options (i), (ii), and (iii), the `oak deliver` requirement, and the forbidden direct-to-main variants.
+- [x] Amend the global autonomous spec at the T0-confirmed location, or record a named pending owner-side item.
+- [ ] Record branch-protection evidence for `main`, or record a named pending owner. Claim neither without evidence. (Owner-side pending: see `verification.md`.)
+- [ ] Ensure the Phase 5 delivery record states options (i), (ii), and (iii), the `oak deliver` requirement, and the forbidden direct-to-main variants. (Recorded in `verification.md`; Phase 5 delivery record remains pending.)
 
 ## Validation order
 
@@ -71,6 +71,6 @@ from a feature branch to a pull request.
 
 ## Merge gate
 
-- [ ] One spec, one pull request per GOV-13. Split mixed branches before opening it.
-- [ ] Independent review dispositions this Standard change before merge.
-- [ ] Delivery only through `oak deliver` from a feature branch. Never direct to `main`.
+- [ ] One spec, one pull request per GOV-13. Split mixed branches before opening it. (Pending delivery.)
+- [ ] Independent review dispositions this Standard change before merge. (Pending reviewer round.)
+- [ ] Delivery only through `oak deliver` from a feature branch. Never direct to `main`. (Pending delivery.)

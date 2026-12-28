@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEAK_ALLOWLIST_REL_PATH, parseLeakAllowlist, readLeakAllowlist } from './check-pr-hygiene.mjs';
+import { L10_HOSTNAMES, LEAK_ALLOWLIST_REL_PATH, parseLeakAllowlist, readLeakAllowlist } from './check-pr-hygiene.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ALLOWLIST_REL_PATH = 'scripts/private-data-allowlist.txt';
@@ -82,9 +82,8 @@ const CREDENTIAL_PATTERNS = [
 // L1 through L10 leak classes. L5 generalizes the former Tailscale hostname
 // rule instead of running beside it; L10 is the exact baseline-denylisted host
 // list, not a generic hostname pattern. L11 remains the credential logic above.
-const MACHINE_HOSTNAMES = ['buildbox-vcn'];
 const escapeRegExp = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const MACHINE_HOSTNAME_PATTERN = new RegExp(MACHINE_HOSTNAMES.map(escapeRegExp).join('|'), 'i');
+const MACHINE_HOSTNAME_PATTERN = new RegExp(L10_HOSTNAMES.map(escapeRegExp).join('|'), 'i');
 const LEAK_PATTERNS = [
   { name: 'oak run id', re: /\boak_\d{8}T\d{6}Z_[0-9a-f]{8}\b/ },
   { name: 'session id', re: /\bses_[0-9A-Za-z]{20,}\b/ },
