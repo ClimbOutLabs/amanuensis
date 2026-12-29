@@ -97,8 +97,7 @@ export class PersonalizationTurnResourceResolver extends TurnResourceResolver<Tu
     }
     // Every root thread gets its identity, even with no profile yet; the names come from the profile.
     // Sub-agent threads are handled above, so the render here always serves the root thread.
-    const savedIdentityText =
-      this.#speaker === 'persona' ? null : (this.#profile?.assistant_identity?.trim() ?? null);
+    const savedIdentityText = this.#speaker === 'persona' ? null : (this.#profile?.assistant_identity?.trim() ?? null);
     const personalizationCapabilities =
       this.#refreshLearnedProfile === undefined
         ? personalizationCapabilitiesForTurn({
