@@ -333,13 +333,16 @@ describe('token-based pre-flight guard', () => {
   });
 
   it('does not count a saved message twice when it comes back as a copy', async () => {
-    // About 2,000 tokens: under the 4,096-token model once, over it if counted twice.
+    // About 2,000 tokens for the message. Counted once the request is about 3,600 tokens
+    // (static prompt and reply context about 1,600 plus the message), under the 5,120-token
+    // model's 4,608-token budget (context length minus the 512-token safety margin).
+    // Counted twice it would be about 5,600 tokens and clearly over that budget.
     const returnsCopies: AgentCapability = {
       preLLMEphemeralProcessors: [{ processPreLLMEphemeral: messages => messages.map(message => ({ ...message })) }],
     };
     const { thread, create } = makeThread({
       context: [{ role: 'user', content: 'x'.repeat(8_000) }],
-      modelProperties: { contextLength: 4096 },
+      modelProperties: { contextLength: 5120 },
       capabilities: [returnsCopies],
     });
     const events = await drainEvents(thread, new AbortController().signal);

@@ -150,7 +150,7 @@ export function rootIdentityNames(
     assistantIdentity:
       speaker === 'persona'
         ? null
-        : (normalized(profile?.assistant_identity) ?? defaultAssistantIdentity(profile?.assistant_name)),
+        : (normalized(profile?.assistant_identity ?? null) ?? defaultAssistantIdentity(profile?.assistant_name)),
   };
 }
 

@@ -8,12 +8,12 @@
 
 ## Lens verdicts
 
-| Lens | Verdict | Blocking | Should fix | Nit | Pre-existing |
-| --- | --- | --- | --- | --- | --- |
-| Feature | `needs_changes` | 3 | 1 | 0 | 0 |
-| Horizontal | `needs_changes` | 1 | 4 | 2 | 0 |
-| Vertical | `needs_changes` | 2 | 3 | 1 | 0 |
-| UI/UX | `pass_with_observations` | 0 | 4 | 2 | 0 |
+| Lens       | Verdict                  | Blocking | Should fix | Nit | Pre-existing |
+| ---------- | ------------------------ | -------- | ---------- | --- | ------------ |
+| Feature    | `needs_changes`          | 3        | 1          | 0   | 0            |
+| Horizontal | `needs_changes`          | 1        | 4          | 2   | 0            |
+| Vertical   | `needs_changes`          | 2        | 3          | 1   | 0            |
+| UI/UX      | `pass_with_observations` | 0        | 4          | 2   | 0            |
 
 Consolidated verdict for the candidate: `needs_changes`.
 

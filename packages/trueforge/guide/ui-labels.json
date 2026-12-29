@@ -327,6 +327,8 @@
   "+ Add preference": "packages/trueforge-ui/src/components/PersonalizationPanel.tsx",
   "Voice guidance": "packages/trueforge-ui/src/components/PersonalizationPanel.tsx",
   "Identity": "packages/trueforge-ui/src/components/PersonalizationPanel.tsx",
+  "Default identity": "packages/trueforge-ui/src/components/PersonalizationPanel.tsx",
+  "Start from the default": "packages/trueforge-ui/src/components/PersonalizationPanel.tsx",
   "Learned profile": "packages/trueforge-ui/src/containers/SettingsBuilder/MemorySection.tsx",
   "Learn from conversations": "packages/trueforge-ui/src/containers/SettingsBuilder/LearnedProfilePanel.tsx",
   "Clear learned profile": "packages/trueforge-ui/src/containers/SettingsBuilder/LearnedProfilePanel.tsx",
