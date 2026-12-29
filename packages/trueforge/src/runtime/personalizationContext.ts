@@ -6,6 +6,8 @@ export function personalizationContextCapability(input: {
   context: PersonalizationContext | (() => PersonalizationContext | undefined);
   /** The turn's lookup state: the profile is the person's own, so a link or address in it is theirs to use. */
   webSearch: WebSearchTurnState;
+  /** A non-blank saved assistant identity from the default speaker, recorded as person text. */
+  savedIdentityText?: string | null | undefined;
   /** DR-03: re-reads LP visibility before every iteration; the builder then re-renders from the getter. */
   refreshContext?: (() => Promise<void>) | undefined;
 }): AgentCapability {
@@ -14,6 +16,10 @@ export function personalizationContextCapability(input: {
   const initial = read();
   if (initial !== undefined) {
     recordPersonText({ provenance: input.webSearch.provenance, text: initial.injected_context });
+  }
+  const savedIdentity = input.savedIdentityText?.trim();
+  if (savedIdentity) {
+    recordPersonText({ provenance: input.webSearch.provenance, text: savedIdentity });
   }
   return {
     instructionBuilders: [

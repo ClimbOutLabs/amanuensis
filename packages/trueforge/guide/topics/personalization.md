@@ -30,8 +30,10 @@ The page has two tabs. **Your profile** is about you. **Assistant profile** is a
 
 1. Click the **Assistant profile** tab. Type a **Name**, such as Mannie. Aman uses this name everywhere in the app.
 2. In **Voice guidance**, describe how it should sound, such as "Warm, direct, concise".
-3. In **Identity**, describe its role, such as "You are my chief of staff. Keep my week calm and organized."
+3. In **Identity**, write how you want the assistant to act and sound. Leave it empty to use the default identity.
 4. Click **Save personalization**.
+
+Settings shows the default identity (Aman's chief-of-staff identity plus everyday conversation guidance, such as keeping replies short when solving a problem and not ending with a question by default) in a block labelled **Default identity**. **Start from the default** copies it for editing, and clearing the field goes back to the default. A saved identity is kept as written. Your **Voice guidance** and **Identity** shape how Aman sounds and what it is like. Safety, tool policy, approvals and host facts always come first. A personality changes how Aman sounds, not what it may do.
 
 !!! tip
 

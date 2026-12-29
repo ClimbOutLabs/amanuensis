@@ -106,6 +106,28 @@ describe('grounding check on a final answer to a freshness question', () => {
     expect(nudgeAppends).toHaveLength(1);
   });
 
+  it('does not nudge for a pure clock question even when a retrieval tool is attached', async () => {
+    const toolSet = makeSearchToolSet();
+    const requests: LLMCreateParamsStreaming[] = [];
+    const create = jest.fn((request: LLMCreateParamsStreaming) => {
+      requests.push(request);
+      return finalStream('It is 3:00 PM.');
+    });
+    const modelClient: ILLM = { create, createNonStream: jest.fn() };
+    const thread = makeThread({ modelClient, toolSets: [toolSet], userText: 'What time is it right now?' });
+
+    const events: AgentThreadAppendContext[] = [];
+    for await (const event of thread.execute({ signal: new AbortController().signal })) {
+      if (event.type === InternalEventType.AGENT_CONTEXT_APPEND) {
+        events.push(event);
+      }
+    }
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(requests[0]?.messages)).not.toContain(GROUNDING_NUDGE_MESSAGE);
+    expect(events.filter(event => event.grounding_nudge === true)).toHaveLength(0);
+  });
+
   it('does not nudge when a retrieval tool was already called this turn', async () => {
     const toolSet = makeSearchToolSet();
     const requests: LLMCreateParamsStreaming[] = [];

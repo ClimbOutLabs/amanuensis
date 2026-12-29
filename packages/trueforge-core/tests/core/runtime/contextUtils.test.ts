@@ -1,12 +1,15 @@
 import type { ChatCompletionMessageParam } from 'openai/resources/chat';
 import type { ContextMessage } from '../../../src/core/runtime/AgentThread.types';
 import {
+  createHostOperatingRulesPrompt,
+  createSourceDiscoveryContract,
   estimateTokensForContextMessages,
   hasCalledRetrievalTool,
   hasRetrievalTool,
   hostPictureMessage,
   internalSystemMessage,
   internalSystemTag,
+  isClockQuestion,
   isFreshnessQuestion,
   isHostWrappedText,
   isRetrievalToolName,
@@ -37,6 +40,99 @@ describe('isFreshnessQuestion', () => {
       expect(isFreshnessQuestion(text)).toBe(false);
     },
   );
+});
+
+describe('isClockQuestion', () => {
+  it.each([
+    'What time is it right now?',
+    'What time is it?',
+    "What's the time?",
+    'What is the current date and time?',
+    "What is today's date?",
+    "What's the date today?",
+    'What day is it?',
+    'What day is today?',
+    'Tell me the time please',
+    'Do you know what time it is?',
+  ])('flags %p as a pure clock question', text => {
+    expect(isClockQuestion(text)).toBe(true);
+  });
+
+  it.each([
+    'What is the latest version of Node.js right now?',
+    'What time does the pharmacy open?',
+    'What is the weather right now?',
+    'What time did I meet Sam?',
+    'What day was my appointment?',
+    'What is the capital of France?',
+    'What time is it in Tokyo?',
+    "What is today's weather?",
+    'What time is the latest train right now?',
+    "What's the latest on X right now?",
+    'What is the current price of X?',
+    'What day is the dentist appointment?',
+  ])('does not flag %p as a pure clock question', text => {
+    expect(isClockQuestion(text)).toBe(false);
+  });
+});
+
+describe('createHostOperatingRulesPrompt', () => {
+  it('names the clock tool and host clock authority when the tool is offered', () => {
+    const prompt = createHostOperatingRulesPrompt({ clockToolAvailable: true });
+
+    expect(prompt).toContain(
+      "The host's date and time zone for this reply, and the time from get_current_datetime, are authoritative for now: never search the web for the current date or time, and add no links for them.",
+    );
+    expect(prompt).toContain(
+      'Check with the person before anything important or anything that sends, shares, deletes, buys or changes something outside this computer.',
+    );
+    expect(prompt).toContain('Never invent facts: if you did not read it, say so.');
+    expect(prompt).toContain(
+      'Facts about the world the person will act on that can change, such as places, opening hours, prices and public events, must come from a search in this turn, with the links.',
+    );
+    expect(prompt).toContain("The person's own calendar, mail, notes and schedules come from their connected tools.");
+    expect(prompt).toContain('never bring up health details unless they ask about health.');
+  });
+
+  it('keeps host clock authority without naming the withheld clock tool', () => {
+    const prompt = createHostOperatingRulesPrompt({ clockToolAvailable: false });
+
+    expect(prompt).not.toContain('get_current_datetime');
+    expect(prompt).toContain(
+      'Check with the person before anything important or anything that sends, shares, deletes, buys or changes something outside this computer.',
+    );
+    expect(prompt).toContain(
+      "The host's date and time zone for this reply are authoritative for now: never search the web for the current date or time, and add no links for them.",
+    );
+  });
+});
+
+describe('createSourceDiscoveryContract clock facts', () => {
+  it('states the host clock exception with the clock tool when offered and keeps the host-date phrase', () => {
+    const contract = createSourceDiscoveryContract({ shellCanFetch: false, clockToolAvailable: true });
+
+    expect(contract).toContain(
+      "The host's date and time zone for this reply and the time from get_current_datetime are host facts, not current or external facts that need source contents.",
+    );
+    expect(contract).toContain(
+      "Facts read from the person's own connected accounts (calendar, mail, notes, schedules) come from those tools' results and need no web search or link.",
+    );
+    expect(contract).toContain("put the current year from the host's date for this reply into the search query");
+    expect(contract).not.toContain('date given above');
+  });
+
+  it('omits the withheld clock tool from the host-facts sentence in the read-only branch', () => {
+    const contract = createSourceDiscoveryContract({ shellCanFetch: false, clockToolAvailable: false });
+
+    expect(contract).toContain(
+      "The host's date and time zone for this reply are host facts, not current or external facts that need source contents.",
+    );
+    expect(contract).not.toContain('get_current_datetime');
+    expect(contract).toContain(
+      "Facts read from the person's own connected accounts (calendar, mail, notes, schedules) come from those tools' results and need no web search or link.",
+    );
+    expect(contract).toContain("put the current year from the host's date for this reply into the search query");
+  });
 });
 
 describe('isRetrievalToolName / hasRetrievalTool', () => {

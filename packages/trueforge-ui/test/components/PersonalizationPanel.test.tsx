@@ -3,6 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { defaultAssistantIdentity } from '@truefoundry/trueforge-core/core/personas/assistantIdentity';
+
 import { AmanRuntimeRail } from '@/components/AmanRuntimeRail.js';
 import {
   PersonalizationConflictError,
@@ -368,5 +370,199 @@ describe('PersonalizationPanel', () => {
         }),
       ),
     );
+  });
+
+  it('shows the default identity without saving it, with accessible helper and start control', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+
+    expect(identity).toHaveAttribute('placeholder', 'How should the assistant act and sound?');
+    expect(identity).toHaveAttribute('aria-describedby', 'personalization-identity-help');
+    expect(screen.getByText('Leave this empty to use the default identity.')).toBeInTheDocument();
+    expect(screen.getByText('Default identity')).toBeInTheDocument();
+    const output = screen.getByText(defaultAssistantIdentity('Mira'));
+    expect(output).toHaveClass('max-h-40');
+    expect(output).toHaveClass('overflow-y-auto');
+    const start = screen.getByRole('button', { name: 'Start from the default' });
+    expect(start).toHaveAttribute('type', 'button');
+    expect(updateProfile).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({ assistant_identity: null })),
+    );
+  });
+
+  it('copies the default, refreshes it with Name while unedited, and fixes it once edited', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
+    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+    expect(updateProfile).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sage' } });
+    expect(identity).toHaveValue(defaultAssistantIdentity('Sage'));
+
+    fireEvent.change(identity, { target: { value: 'Custom identity.' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mira' } });
+    expect(identity).toHaveValue('Custom identity.');
+  });
+
+  it('disables copying when the default exceeds the field limit', async () => {
+    const longName = 'n'.repeat(1_500);
+    expect(defaultAssistantIdentity(longName).length).toBeGreaterThan(2_000);
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_name: longName, assistant_identity: null }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    await screen.findByLabelText('Identity');
+    expect(screen.getByRole('button', { name: 'Start from the default' })).toBeDisabled();
+    expect(screen.getByText(/2,000-character limit/)).toBeInTheDocument();
+  });
+
+  it('disables copying when cross-tab unsaved edits would exceed the total limit', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    const profileField = await screen.findByLabelText('More about you');
+    await act(async () => {});
+    fireEvent.change(profileField, { target: { value: 'p'.repeat(4_800) } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
+    await screen.findByLabelText('Identity');
+
+    expect(screen.getByRole('button', { name: 'Start from the default' })).toBeDisabled();
+    expect(screen.getByText(/5,500-character total/)).toBeInTheDocument();
+  });
+
+  it('blocks a Name refresh over the field cap with an announced warning and resumes after shortening', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
+    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'n'.repeat(1_500) } });
+    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+    const warning = screen.getByText(
+      'Identity still uses the previous name. Shorten Name to keep the default identity within 2,000 characters.',
+    );
+    expect(warning).toHaveAttribute('role', 'status');
+    expect(identity).toHaveAttribute(
+      'aria-describedby',
+      'personalization-identity-help personalization-identity-warning',
+    );
+
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sage' } });
+    expect(identity).toHaveValue(defaultAssistantIdentity('Sage'));
+    expect(
+      screen.queryByText(
+        'Identity still uses the previous name. Shorten Name to keep the default identity within 2,000 characters.',
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it('blocks a Name refresh over the total cap with an announced warning and resumes after shortening', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
+    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Your profile' }));
+    fireEvent.change(screen.getByLabelText('More about you'), { target: { value: 'p'.repeat(4_600) } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mira' + 'x'.repeat(400) } });
+
+    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+    expect(
+      screen.getByText('Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Your profile' }));
+    fireEvent.change(screen.getByLabelText('More about you'), { target: { value: 'Short profile.' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sage' } });
+
+    expect(screen.getByLabelText('Identity')).toHaveValue(defaultAssistantIdentity('Sage'));
+    expect(
+      screen.queryByText(
+        'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.',
+      ),
+    ).not.toBeInTheDocument();
   });
 });

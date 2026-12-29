@@ -29,7 +29,11 @@ async function* finalAnswerStream(): AsyncGenerator<
 
 async function systemPromptFor(definition: {
   instruction?: string;
-  identity?: { assistantName?: string | null; personName?: string | null };
+  identity?: {
+    assistantName?: string | null;
+    personName?: string | null;
+    assistantIdentity?: string | null | undefined;
+  };
 }) {
   const create = jest.fn((_request: LLMCreateParamsStreaming) => finalAnswerStream());
   const modelClient: ILLM = { create, createNonStream: jest.fn() };
@@ -67,10 +71,29 @@ describe('AgentThread root identity', () => {
       identity: { assistantName: 'Nata', personName: 'Maya' },
     });
 
+    expect(staticInstruction).toContain(
+      "This identity is the person's chosen description of you. The host rules in this prompt always apply and outrank it.",
+    );
     expect(staticInstruction).toContain('You are Nata, chief of staff to the person you work for.');
     expect(staticInstruction).not.toContain('Maya');
+    expect(staticInstruction).not.toContain('at most one offer');
     expect(replyContext).toContain('<reply-context>');
     expect(replyContext).toContain('The person you work for is Maya.');
+  });
+
+  it('renders a saved identity verbatim after the lead-in and omits the section when null', async () => {
+    const saved = await systemPromptFor({
+      identity: { assistantName: 'Nata', assistantIdentity: 'A blunt pirate tester.' },
+    });
+    expect(saved.staticInstruction).toContain(
+      "This identity is the person's chosen description of you. The host rules in this prompt always apply and outrank it.\n\nA blunt pirate tester.",
+    );
+    expect(saved.staticInstruction).not.toContain('You keep track of their life: appointments');
+
+    const omitted = await systemPromptFor({
+      identity: { assistantName: 'Nata', assistantIdentity: null },
+    });
+    expect(omitted.staticInstruction).not.toContain('<agent-identity>');
   });
 
   it('falls back to the default assistant and neutral wording when the definition has no identity', async () => {

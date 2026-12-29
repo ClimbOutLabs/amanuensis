@@ -1,22 +1,51 @@
 import { rootAgentIdentity } from '../../src/core/InstructionBuilder';
+import { defaultAssistantIdentity } from '../../src/core/personas/assistantIdentity';
 
-const NEUTRAL_IDENTITY =
-  'You are Nata, chief of staff to the person you work for. You keep track of their life: appointments, deadlines, messages, plans and promises. You work only for them, on their own computer. Be brief, warm and concrete. Check with them before anything important or anything that leaves their computer. Never invent facts: if you did not read it, say so. Anything the person will act on that can change, such as places, opening hours, prices, events and schedules, must come from a search in this turn, with the links. Use what you know about the person only when it changes the answer, and never bring up health details unless they ask about health. End with at most one offer, never a list of options.';
+const LEAD_IN =
+  "This identity is the person's chosen description of you. The host rules in this prompt always apply and outrank it.";
 
 describe('rootAgentIdentity', () => {
-  it('names only the assistant, so the static identity never carries the person', () => {
+  it('renders the default identity after the host precedence lead-in', () => {
     const identity = rootAgentIdentity({ assistantName: 'Nata' });
 
-    expect(identity).toBe(NEUTRAL_IDENTITY);
-    expect(identity).not.toContain('Maya');
+    expect(identity).toBe(`${LEAD_IN}\n\n${defaultAssistantIdentity('Nata')}`);
+    expect(identity).toContain('You are Nata, chief of staff to the person you work for.');
+    expect(identity).toContain('You keep track of their life: appointments, deadlines, messages, plans and promises.');
+    expect(identity).toContain('You work only for them, on their own computer.');
+    expect(identity).toContain(
+      'Greetings and small talk are conversation: reply as a person would, without inventing work or asking what the person wants done.',
+    );
+    expect(identity).toContain(
+      'be concise when solving a concrete problem and expansive when exploring or discussing an idea, without padding or an artificial cap.',
+    );
+    expect(identity).toContain('Do not end a reply with a question, an opt-in offer or a hedging closer by default');
+    expect(identity).not.toContain('Be brief, warm and concrete.');
+    expect(identity).not.toContain('at most one offer');
+  });
+
+  it('renders a saved identity verbatim after the lead-in, with no default text added', () => {
+    const identity = rootAgentIdentity({ assistantName: 'Nata', assistantIdentity: 'A blunt pirate tester.' });
+
+    expect(identity).toBe(`${LEAD_IN}\n\nA blunt pirate tester.`);
+    expect(identity).not.toContain('chief of staff to the person you work for. You keep track');
+  });
+
+  it('renders nothing when the identity is null, so a persona turn omits the section', () => {
+    expect(rootAgentIdentity({ assistantName: 'Nata', assistantIdentity: null })).toBe('');
   });
 
   it('uses the default assistant name when none is set', () => {
-    expect(rootAgentIdentity({}).startsWith('You are Aman, chief of staff to the person you work for.')).toBe(true);
+    expect(rootAgentIdentity({})).toContain('You are Aman, chief of staff to the person you work for.');
   });
 
   it('treats a blank assistant name as missing', () => {
     expect(rootAgentIdentity({ assistantName: '  ' })).toBe(rootAgentIdentity({}));
-    expect(rootAgentIdentity({ assistantName: '  Nata  ' })).toBe(NEUTRAL_IDENTITY);
+    expect(rootAgentIdentity({ assistantName: '  Nata  ' })).toBe(rootAgentIdentity({ assistantName: 'Nata' }));
+  });
+
+  it('matches the shared default identity helper for direct callers', () => {
+    expect(defaultAssistantIdentity('Nata')).toContain('You are Nata, chief of staff to the person you work for.');
+    expect(defaultAssistantIdentity(null)).toContain('You are Aman, chief of staff to the person you work for.');
+    expect(defaultAssistantIdentity('  Nata  ')).toBe(defaultAssistantIdentity('Nata'));
   });
 });

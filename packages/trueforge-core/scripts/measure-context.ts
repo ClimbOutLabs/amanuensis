@@ -15,11 +15,13 @@
  *   pnpm measure:context
  */
 import { estimateTokensForString } from '../src/core/llm/usage';
+import { defaultAssistantIdentity } from '../src/core/personas/assistantIdentity';
 import {
   ABILITY_BOUNDARIES_PROMPT,
+  CONVERSATION_TOOL_POLICY_PROMPT,
+  createHostOperatingRulesPrompt,
   createSourceDiscoveryContract,
   INTERNAL_SYSTEM_PROMPT,
-  NO_TASK_NO_TOOLS_PROMPT,
   PLAIN_SPEECH_PROMPT,
   UNTRUSTED_TOOL_OUTPUT_PROMPT,
 } from '../src/core/runtime/contextUtils';
@@ -41,11 +43,19 @@ interface Row {
 
 // Static sections measurable without runtime instantiation.
 const rows: Row[] = [
+  { section: 'system: agent-identity', tokens: tokens(defaultAssistantIdentity(undefined)) },
   { section: 'system: internal-messages', tokens: tokens(INTERNAL_SYSTEM_PROMPT) },
   { section: 'system: untrusted-tool-output', tokens: tokens(UNTRUSTED_TOOL_OUTPUT_PROMPT) },
-  { section: 'system: source-discovery', tokens: tokens(createSourceDiscoveryContract({ shellCanFetch: true })) },
+  {
+    section: 'system: source-discovery',
+    tokens: tokens(createSourceDiscoveryContract({ shellCanFetch: true, clockToolAvailable: true })),
+  },
   { section: 'system: ability-boundaries', tokens: tokens(ABILITY_BOUNDARIES_PROMPT) },
-  { section: 'system: no-task-no-tools', tokens: tokens(NO_TASK_NO_TOOLS_PROMPT) },
+  {
+    section: 'system: operating-rules',
+    tokens: tokens(createHostOperatingRulesPrompt({ clockToolAvailable: true })),
+  },
+  { section: 'system: conversation-tool-policy', tokens: tokens(CONVERSATION_TOOL_POLICY_PROMPT) },
   { section: 'system: plain-speech', tokens: tokens(PLAIN_SPEECH_PROMPT) },
   {
     section: 'tool: sandbox exec description',

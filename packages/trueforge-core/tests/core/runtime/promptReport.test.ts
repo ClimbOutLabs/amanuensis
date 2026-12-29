@@ -22,7 +22,10 @@ describe('measurePromptRequest', () => {
     const names = report.sections.map(row => row.name);
     expect(names).toContain('agent-identity');
     expect(names).toContain('agent-capabilities');
+    expect(names).toContain('agent-capabilities/operating-rules');
+    expect(names).toContain('agent-capabilities/conversation-tool-policy');
     expect(names).toContain('agent-capabilities/plain-speech');
+    expect(names).not.toContain('agent-capabilities/no-task-no-tools');
     expect(names).toContain('user-instructions');
     // Non-preloaded tool sets add the deferred dispatchers ahead of the listed tools.
     expect(report.tools.map(row => row.name)).toContain('read_note');

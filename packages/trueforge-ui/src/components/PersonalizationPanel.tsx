@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, type FC, type FormEvent } from 'react';
 
+import { defaultAssistantIdentity } from '@truefoundry/trueforge-core/core/personas/assistantIdentity';
 import { auiSettingsInputClass } from '../atoms/lib/inputClasses.js';
 import { MemoryTabs } from '../atoms/memory/MemoryTabs.js';
 import { Button } from '../atoms/primitives/Button.js';
+
 import { assistantDisplayName } from '../utils/assistantName.js';
 import {
   EMPTY_PERSONALIZATION_PROFILE,
@@ -22,6 +24,27 @@ const PERSONALIZATION_TABS: ReadonlyArray<{ id: PersonalizationTab; label: strin
   { id: 'assistant', label: 'Assistant profile' },
 ];
 
+const IDENTITY_FIELD_LIMIT = 2_000;
+const IDENTITY_TOTAL_LIMIT = 5_500;
+
+function trimmedLength(value: string | null | undefined): number {
+  return value?.trim().length ?? 0;
+}
+
+function userAuthoredTotalExcludingIdentity(draft: PersonalizationProfile): number {
+  return (
+    trimmedLength(draft.assistant_name) +
+    trimmedLength(draft.voice_guidance) +
+    trimmedLength(draft.user_name) +
+    trimmedLength(draft.address_as) +
+    trimmedLength(draft.user_profile) +
+    draft.pinned_preferences
+      .map(preference => preference.trim())
+      .filter(Boolean)
+      .reduce((sum, preference) => sum + preference.length, 0)
+  );
+}
+
 export type PersonalizationPanelProps = {
   /** Optional for standalone use; Settings inherits the host provider. */
   api?: PersonalizationApi;
@@ -35,6 +58,8 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<PersonalizationTab>('yours');
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'success'; message: string } | null>(null);
+  const [copiedDefault, setCopiedDefault] = useState<string | null>(null);
+  const [copyWarning, setCopyWarning] = useState<string | null>(null);
 
   // Pinned preferences are plain strings on the wire, with no id of their own. React needs a key
   // that stays put while a row's text changes, so each row gets one here, assigned by position
@@ -55,6 +80,8 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
 
   useEffect(() => {
     const nextProfile = profile ?? EMPTY_PERSONALIZATION_PROFILE;
+    setCopiedDefault(null);
+    setCopyWarning(null);
     setDraft(nextProfile);
     setPreferenceIds(nextProfile.pinned_preferences.map(() => nextPreferenceId.current++));
     onProfileChangeRef.current?.(profile);
@@ -65,6 +92,48 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
     value: string,
   ) => {
     setDraft(current => ({ ...current, [field]: value.trim() === '' ? null : value }));
+  };
+
+  const defaultIdentity = defaultAssistantIdentity(draft.assistant_name);
+  const defaultExceedsField = defaultIdentity.length > IDENTITY_FIELD_LIMIT;
+  const defaultExceedsTotal = userAuthoredTotalExcludingIdentity(draft) + defaultIdentity.length > IDENTITY_TOTAL_LIMIT;
+  const copyDisabled = defaultExceedsField || defaultExceedsTotal;
+
+  const handleIdentityChange = (value: string) => {
+    if (copiedDefault !== null && value !== copiedDefault) {
+      setCopiedDefault(null);
+      setCopyWarning(null);
+    }
+    updateDraft('assistant_identity', value);
+  };
+
+  const handleAssistantNameChange = (value: string) => {
+    const nextName = value.trim() === '' ? null : value;
+    if (copiedDefault !== null && draft.assistant_identity === copiedDefault) {
+      const nextDefault = defaultAssistantIdentity(nextName);
+      const totalExcluding = userAuthoredTotalExcludingIdentity({ ...draft, assistant_name: nextName });
+      if (nextDefault.length <= IDENTITY_FIELD_LIMIT && totalExcluding + nextDefault.length <= IDENTITY_TOTAL_LIMIT) {
+        setCopiedDefault(nextDefault);
+        setCopyWarning(null);
+        setDraft(current => ({ ...current, assistant_name: nextName, assistant_identity: nextDefault }));
+        return;
+      }
+      setCopyWarning(
+        nextDefault.length > IDENTITY_FIELD_LIMIT
+          ? 'Identity still uses the previous name. Shorten Name to keep the default identity within 2,000 characters.'
+          : 'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.',
+      );
+    }
+    updateDraft('assistant_name', value);
+  };
+
+  const copyDefaultIdentity = () => {
+    if (copyDisabled) {
+      return;
+    }
+    setCopiedDefault(defaultIdentity);
+    setCopyWarning(null);
+    setDraft(current => ({ ...current, assistant_identity: defaultIdentity }));
   };
 
   const save = async (event: FormEvent) => {
@@ -304,7 +373,7 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                       id="personalization-assistant-name"
                       className={auiSettingsInputClass()}
                       value={draft.assistant_name ?? ''}
-                      onChange={event => updateDraft('assistant_name', event.target.value)}
+                      onChange={event => handleAssistantNameChange(event.target.value)}
                       placeholder={assistantDisplayName(null)}
                     />
                   </div>
@@ -336,9 +405,49 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                     id="personalization-identity"
                     className={auiSettingsInputClass('min-h-24 resize-y')}
                     value={draft.assistant_identity ?? ''}
-                    onChange={event => updateDraft('assistant_identity', event.target.value)}
-                    placeholder="How should it understand its role?"
+                    onChange={event => handleIdentityChange(event.target.value)}
+                    placeholder="How should the assistant act and sound?"
+                    aria-describedby={
+                      copyWarning
+                        ? 'personalization-identity-help personalization-identity-warning'
+                        : 'personalization-identity-help'
+                    }
                   />
+                  <p id="personalization-identity-help" className="mt-1 text-sm text-text-secondary">
+                    {defaultExceedsField
+                      ? 'The default identity exceeds the 2,000-character limit, so it cannot be copied.'
+                      : defaultExceedsTotal
+                        ? 'The default identity would exceed the 5,500-character total, so it cannot be copied.'
+                        : 'Leave this empty to use the default identity.'}
+                  </p>
+                  {copyWarning ? (
+                    <p
+                      id="personalization-identity-warning"
+                      role="status"
+                      aria-live="polite"
+                      className="mt-1 text-sm text-failure-bg"
+                    >
+                      {copyWarning}
+                    </p>
+                  ) : null}
+                  <div className="mt-3" role="group" aria-labelledby="personalization-default-identity-label">
+                    <p id="personalization-default-identity-label" className="text-sm font-medium text-text-primary">
+                      Default identity
+                    </p>
+                    <div className="mt-1 block max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-card-bg p-3 text-sm text-text-secondary">
+                      {defaultIdentity}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="small"
+                    className="mt-3"
+                    disabled={copyDisabled}
+                    onClick={copyDefaultIdentity}
+                  >
+                    Start from the default
+                  </Button>
                 </div>
               </section>
             ) : null}

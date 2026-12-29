@@ -268,7 +268,8 @@ describe('PersonaTurnResourceResolver', () => {
 
     const rendered = renderCapabilityInstructions(resolved.extraCapabilities ?? []);
     expect(rendered).toContain('<assistant-name>Testinatrix</assistant-name>');
-    expect(rendered).toContain('<assistant-identity>A pirate software tester.</assistant-identity>');
+    expect(rendered).not.toContain('<assistant-identity>');
+    expect(resolved.definition.identity?.assistantIdentity).toBe('A pirate software tester.');
     expect(rendered).toContain('<voice-guidance>Use pirate language and QA metaphors.</voice-guidance>');
     expect(rendered).toContain('The default assistant is the only active assistant identity');
     expect(rendered).not.toContain('<persona-context>');
