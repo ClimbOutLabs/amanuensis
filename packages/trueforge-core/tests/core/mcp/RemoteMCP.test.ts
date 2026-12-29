@@ -384,3 +384,126 @@ describe('RemoteMCP connect transport failure retry', () => {
     expect(state.callToolCalls).toBe(1);
   });
 });
+
+describe('RemoteMCP close lifecycle', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  /** A promise the test releases by hand, to hold a connect or a call open across a close(). */
+  function makeGate(): { promise: Promise<void>; release: () => void } {
+    let release: () => void = () => undefined;
+    const promise = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  async function waitFor(condition: () => boolean): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (condition()) {
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    throw new Error('waited in vain for the condition');
+  }
+
+  it('closes a connection that lands after close() ran during its connect, and fails the waiting call', async () => {
+    const gate = makeGate();
+    let closes = 0;
+    let callToolCalls = 0;
+    mockConnect.mockImplementation(async () => {
+      await gate.promise;
+      return {
+        transportType: 'streamable-http' as const,
+        sessionId: 'sess-1',
+        listTools: () => Promise.resolve({ tools: [] }),
+        callTool: () => {
+          callToolCalls += 1;
+          return Promise.resolve({ content: [{ type: 'text', text: 'ok' }] });
+        },
+        close: () => {
+          closes += 1;
+          return Promise.resolve();
+        },
+      };
+    });
+    const remote = makeRemote(() => Promise.resolve({ headers: {} }));
+
+    const call = remote.callTool({ name: 'read_thing', arguments: {} });
+    await waitFor(() => mockConnect.mock.calls.length === 1);
+    const closing = remote.close();
+    gate.release();
+    await closing;
+
+    // The connection that landed after close was closed on arrival: never parked, never used.
+    expect(closes).toBe(1);
+    expect(callToolCalls).toBe(0);
+    await expect(call).rejects.toThrow('is closed');
+  });
+
+  it('force-closes the live connection even while a call is still running on it', async () => {
+    const gate = makeGate();
+    let closes = 0;
+    let callStarted = false;
+    mockConnect.mockImplementation(() =>
+      Promise.resolve({
+        transportType: 'streamable-http' as const,
+        sessionId: 'sess-1',
+        listTools: () => Promise.resolve({ tools: [] }),
+        callTool: async () => {
+          callStarted = true;
+          await gate.promise;
+          return { content: [{ type: 'text', text: 'ok' }] };
+        },
+        close: () => {
+          closes += 1;
+          return Promise.resolve();
+        },
+      }),
+    );
+    const remote = makeRemote(() => Promise.resolve({ headers: {} }));
+
+    const call = remote.callTool({ name: 'read_thing', arguments: {} });
+    await waitFor(() => callStarted);
+    await remote.close();
+
+    // The in-flight count was 1 when close ran; the connection was closed anyway,
+    // not parked to wait for a drain that teardown cannot wait for.
+    expect(closes).toBe(1);
+    gate.release();
+    await call;
+  });
+
+  it('close is idempotent, and safe on a source that never connected', async () => {
+    const state = installFakeConnection({ sessionId: 'sess-1' });
+
+    const neverConnected = makeRemote(() => Promise.resolve({ headers: {} }));
+    await neverConnected.close();
+    expect(state.connectCalls).toBe(0);
+    expect(state.closes).toBe(0);
+
+    const connected = makeRemote(() => Promise.resolve({ headers: {} }));
+    await connected.callTool({ name: 'read_thing', arguments: {} });
+    await connected.close();
+    await connected.close();
+    await connected.close();
+    expect(state.connectCalls).toBe(1);
+    expect(state.closes).toBe(1);
+  });
+
+  it('fails connect attempts after close instead of building a new transport', async () => {
+    const state = installFakeConnection({ sessionId: 'sess-1' });
+    const remote = makeRemote(() => Promise.resolve({ headers: {} }));
+
+    await remote.callTool({ name: 'read_thing', arguments: {} });
+    await remote.close();
+    expect(state.connectCalls).toBe(1);
+    expect(state.closes).toBe(1);
+
+    await expect(remote.callTool({ name: 'read_thing', arguments: {} })).rejects.toThrow('is closed');
+    await expect(remote.listTools()).rejects.toThrow('is closed');
+    expect(state.connectCalls).toBe(1);
+  });
+});

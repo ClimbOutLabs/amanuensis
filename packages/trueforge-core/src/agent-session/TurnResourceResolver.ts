@@ -131,6 +131,8 @@ export class TurnResourceResolver<
   TTurnCustom extends object = Record<string, never>,
 > implements ITurnResourceResolver<TTurnCustom> {
   readonly #sources = new Map<string, Promise<ToolSource>>();
+  /** Set once close() has run: a source created after that is closed on creation instead of leaking. */
+  #closed = false;
   /** MCP servers the host reported as first-party when it resolved their connection this turn. */
   readonly #firstPartyServers = new Set<string>();
   /** MCP servers the user designated as their search provider, with the host's list of their search tools and the argument names that are provider plumbing. */
@@ -555,6 +557,7 @@ export class TurnResourceResolver<
    * Idempotent; never throws.
    */
   async close(): Promise<void> {
+    this.#closed = true;
     const sandbox = this.#sandbox;
     this.#sandbox = undefined;
     await sandbox?.close().catch(() => {
@@ -565,9 +568,14 @@ export class TurnResourceResolver<
     await Promise.all(
       sources.map(async pending => {
         const source = await pending.catch(() => undefined);
-        await source?.close?.().catch(() => {
+        // try/catch, not a .catch chain: a close that throws synchronously
+        // (a non-async implementation) throws before any promise exists to
+        // attach .catch to, and one source failing must never skip the rest.
+        try {
+          await source?.close?.();
+        } catch {
           /* no-op */
-        });
+        }
       }),
     );
   }
@@ -824,7 +832,8 @@ export class TurnResourceResolver<
    * connection. Single-flight by id: the promise is stored synchronously (no
    * await between get and set), so overlapping resolveAgentDefinition calls
    * can never double-create. Rejections stay cached: one attempt per turn.
-   * Do not override.
+   * A source created after close() has run is closed on creation (see the
+   * #closed guard below). Do not override.
    */
   protected getOrCreateToolSource(input: { id: string; create: () => Promise<ToolSource> }): Promise<ToolSource> {
     const cached = this.#sources.get(input.id);
@@ -833,6 +842,18 @@ export class TurnResourceResolver<
     }
     const made = input.create();
     this.#sources.set(input.id, made);
+    if (this.#closed) {
+      // close() already took its snapshot of the map, so it will never see
+      // this source. Close it as soon as it exists rather than dropping it.
+      // Creation is not refused instead: the callers are mid-resolution paths
+      // that treat a throw as a resolution failure, while a source that races
+      // teardown only needs to not leak.
+      void made
+        .then(source => source.close?.())
+        .catch(() => {
+          /* no-op */
+        });
+    }
     return made;
   }
 
