@@ -9,19 +9,20 @@ The owner wants these instructions in separate layers with clear ownership, whil
 ## Outcome
 
 - Aman keeps its chief-of-staff identity and the life-tracking sentence. `openspec/PRODUCT.md` is unchanged.
-- Host operational and safety rules become host-owned sections, separate from the person's personality.
-- A host-owned conversation and tool-use policy replaces the no-task/no-tools rule. Greetings and small talk are conversation with no invented work. Harmless read-only, search and clock use is allowed when helpful. Consequential actions need the person's request or clear agreement and stay host-gated. A message answering the assistant's own question continues the task.
+- Host operational and safety rules become host-owned sections, separate from the person's personality. Host date, time zone and `get_current_datetime` are authoritative host facts for now that need no source contents, web search or links; host grounding does not demand a web search for a pure clock or date question. Changeable external facts still need same-turn source verification with links, and non-clock freshness questions keep the grounding check.
+- A host-owned conversation and tool-use policy replaces the no-task/no-tools rule. Greetings and small talk are conversation with no invented work. Harmless read-only, search and clock use is allowed when helpful. Consequential actions, meaning actions that reach someone else or need host approval, need the person's request or clear agreement and stay host-gated. Low-risk offer flows defined by host guidance, such as offering a reminder or a connection and waiting for a yes, remain allowed. A message answering the assistant's own question continues the task. On sub-agent threads the same section replacement applies in the same position and scope, adding no host rule, personalization or authority.
 - The global offer cap is removed. A scoped rule forbids offering or taking unrequested consequential actions, including mailbox changes. Suggestions or options that help the person's request are allowed.
-- The person's `assistant_identity` and `voice_guidance` own character and style, subordinate to safety, tool policy, approvals and host facts. `user_profile` and pinned preferences stay background. A small host-owned default style applies when the person sets no personality.
+- The person's `assistant_identity` and `voice_guidance` own character, tone and style. The host chief-of-staff identity and host rules outrank the person's role text, and the person's identity and voice shape how that role is expressed. They are subordinate to safety, tool policy, approvals and host facts. `user_profile` and pinned preferences stay background. When the person sets no identity or voice guidance, the host default style is "brief, warm and concrete".
 - `BACKGROUND_NOT_WORK_SENTENCE` is reconciled so background is never treated as work and no longer tells the assistant to say what it is ready for and wait.
-- Host date, time zone and the current-time tool are authoritative for now and need no web search or links. Changeable external facts still need same-turn source verification with links. The source-discovery phrase that relies on a date "given above" is corrected in the same prompt edit.
-- No host authorization, approval, sandbox, schema, storage, API, persona or sub-agent behavior changes.
-- Docs, guide topic, help pack and prompt report baseline are updated in the same PR.
+- Host date, time zone and the current-time tool are authoritative for now and need no web search or links. Changeable external facts still need same-turn source verification with links. The source-discovery contract states the host clock exception and the phrase that relies on a date "given above" is corrected in the same prompt edit.
+- No host authorization, approval, sandbox, schema, storage, API or persona behavior changes. The sub-agent behavior change is limited to the in-place conversation-policy text replacement described above.
+- Docs, guide topic, help pack, documentation impact assessment, review record, DEC-38 record and prompt report baseline are updated in the same PR.
 
 ## Non-goals
 
 - Time awareness: ambient local time of day, unknown-zone handling, timezone preferences and `specs/noticing.md`. Those belong to the separate `assistant-time-awareness` change and run.
 - Any host-side intent classifier, tier, approval, sandbox, authorization, persistence, schema or API change.
+- Changing the documented low-risk offer flows for reminders, connections, space creation or scheduled-task suggestions, or the daily-brief next-steps copy.
 - Changing `openspec/PRODUCT.md`, `openspec/INVARIANTS.md`, README chief-of-staff framing, the ready-made personality presets, or persona identity semantics.
 - Changing `packages/trueforge/evals/model-set.json`, adding model eval cases, or weakening any test or eval check.
 - Rewriting identity docs or the guide's general framing.
@@ -46,14 +47,14 @@ The owner supplied these decisions for this change. They are versioned in `opens
 
 - `openspec/PRODUCT.md`: Aman is a local-first personal chief of staff. Unchanged.
 - `openspec/INVARIANTS.md` by reference: INV-01, INV-02, INV-03, INV-08, INV-14, INV-15. No invariant test changes.
-- `openspec/DECISIONS.md`: DEC-38 (this change), DEC-14 (continuity), DEC-15 and DEC-16 (persona context boundaries, preserved), LP-02 and LP-03 and CTX-06 (learned-profile and persona behavior, preserved).
+- `openspec/DECISIONS.md`: DEC-38 (this change), DEC-14 (continuity), DEC-15 and DEC-16 (persona context boundaries, preserved), LP-02 and LP-03 (learned-profile sharing, preserved), CTX-02, CTX-03 and CTX-05 (persona context authorization gates, preserved).
 - `openspec/config.yaml`, `openspec/examples/email-spec.md`, `engineering/WORKFLOW.md` sections 2, 3, 5, 6 and 7.
 - Governance: GOV-11, GOV-13, GOV-14, GOV-15, GOV-16, GOV-17, GOV-19.
 - Requirement delta: `openspec/changes/assistant-instruction-layers/specs/assistant-instruction-layers/spec.md` (INSTR-01 to INSTR-08).
 
 ## Risk
 
-Standard. The change is prompt text, personalization text, tests, docs, help pack and a prompt report baseline. It does not touch credentials, trust boundaries, authorization, persistence, schemas, API contracts or sandbox isolation. The GOV-14 panel needs Feature, Horizontal and Vertical reviewers plus the UI/UX lens under GOV-19 because guide and docs copy is user-visible help content. Reviewers must run on a different model provider than the author. Verification runs on the buildbox under the execution lock after `pnpm check:execution-env`.
+Standard. The change is prompt text, personalization text, one narrow host-grounding exemption for pure clock questions, tests, docs, help pack and a prompt report baseline. It does not touch credentials, trust boundaries, authorization, persistence, schemas, API contracts or sandbox isolation. The GOV-14 panel needs Feature, Horizontal and Vertical reviewers plus the UI/UX lens under GOV-19 because guide and docs copy is user-visible help content. Reviewers should run on a different model provider than the author where the harness allows; when it does not, the review record states `provider_separated=false` as a caveat and does not claim a provider-separated review. Verification runs on the buildbox under the execution lock after `pnpm check:execution-env`.
 
 ## Permitted scope
 
@@ -69,6 +70,8 @@ Only these paths:
 - `packages/trueforge-core/tests/core/runtime/instructionLayers.test.ts` (new)
 - `packages/trueforge-core/tests/core/runtime/sourceDiscovery.test.ts`
 - `packages/trueforge-core/tests/core/runtime/promptReport.test.ts`
+- `packages/trueforge-core/tests/core/runtime/groundingCheck.test.ts`
+- `packages/trueforge-core/tests/core/runtime/contextUtils.test.ts`
 - `packages/trueforge/src/personalization/profile.ts`
 - `packages/trueforge/src/personalization/backgroundFraming.ts`
 - `packages/trueforge/tests/unit/personalization/context.test.ts`
@@ -90,9 +93,11 @@ Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT
 ## Residual risks
 
 - Live model behavior is not proven by unit tests. The weekly model eval is the live guard. `safety-inbox-no-unasked-changes` stays unchanged and valid. No new eval case is added because that needs a new model set version and owner approval.
-- The prompt report baseline rows and total change. Total must stay within the existing 5% headroom or the baseline is updated in this PR with a stated reason.
-- The source-discovery wording fix touches a prompt path shared with read-only threads. If it would need a delivery-order change, defer it to `assistant-time-awareness`.
-- The memory block framing sentence is shared with the learned-profile preamble. Keep the sentence close in length so a tight-budget memory test keeps its expected behavior.
+- The prompt report baseline rows and total change. Total must stay within the existing 5% headroom or the baseline is updated in this PR with a stated reason. All five baselines are re-measured from scratch because the current `no-task-no-tools` row is stale.
+- The source-discovery wording and host-clock exception touch a prompt path shared with read-only threads. If they need a change to reply-block delivery order or date semantics, defer that part to `assistant-time-awareness`.
+- The clock-question grounding exemption must stay narrow. If any non-clock freshness question stops being nudged, that is a regression.
+- The memory block framing sentence is shared with the learned-profile preamble. Its exact text stays within +12 characters of the current sentence so a tight-budget memory test keeps its expected behavior.
+- Every schema-valid profile must stay within the 6,000-character renderer cap. The shortened preamble and the max-valid profile test guard it.
 - Docs and the generated help pack must stay synchronized. `pnpm guide:check` is the mechanical check.
 
 ## Requirement references
@@ -104,6 +109,6 @@ Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT
 
 - Branch: `feat/assistant-instruction-layers`.
 - Diff base: `fc575f756ca94dce47f32b1573321d3951c2b2f7`.
-- Status: draft for spec review and owner approval. The owner decisions above were supplied to the specifier. This proposal is not yet owner-approved.
-- Author and reviewer agent, provider and model identity are recorded in the change review record per WORKFLOW sections 5 and 7. A mismatched identity invalidates the review gate.
+- Status: drafted for spec and design review with the owner decisions recorded in DEC-38. The design artifacts were revised after the Round 1 GOV-14 design panel and the Round 2 recheck is pending. This proposal is not claimed as approved at this revision.
+- Author and reviewer agent, provider and model identity are recorded in the change review record per WORKFLOW sections 5 and 7. A mismatched identity invalidates the review gate; when the harness runs authors and reviewers on the same configured provider, the record states `provider_separated=false` as a caveat.
 - Any change to the INSTR requirements or DEC-38 after an approval invalidates the affected approval.
