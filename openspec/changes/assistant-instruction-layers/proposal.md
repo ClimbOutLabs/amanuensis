@@ -12,12 +12,12 @@ The owner wants one owner per instruction: the person owns the assistant identit
 - **The person can see and edit the default.** The Settings Identity field shows the default identity, lets the person edit it and lets clearing restore the default. Showing the default never writes it into the profile. A saved identity is used verbatim.
 - **Existing saved values are preserved.** A saved `assistant_identity`, `assistant_name` or `voice_guidance` is used unchanged after upgrade. The default never overrides, prepends to or replaces it. No migration or backfill writes the default into a profile.
 - **The host prompt no longer contains a hardcoded chief-of-staff identity or separate conversation-style guidance.** The effective identity renders once through the agent identity section, from the saved value or the default.
-- **Host protected rules stay host-owned and always render.** These are truthfulness, confirmation before important actions or actions that send, share, delete, buy or change something outside the computer, same-turn linked sources for changeable world facts and connected-tool results for the person's own calendar, mail, notes and schedules, host clock authority (and the offered clock tool) with the source-discovery exception, health restraint, relevance of person knowledge, untrusted content as data, ability boundaries, internal messages, plain speech, source discovery, connector, password, demo, sandbox, source-off, tool-bundle, skill, deferred-tool and check-before-asking guidance, and capability instructions. The ability-boundaries rule names the tools offered on the request and, when deferred-tools guidance is present, the deferred tools that guidance lets the model discover and call, and says plainly when no available tool supports a requested media capability.
+- **Host protected rules stay host-owned and render on root threads.** Sub-agents keep existing host rules and the in-place conversation policy only, with no operating rules or personalization. These are truthfulness, confirmation before important actions or actions that send, share, delete, buy or change something outside the computer, same-turn linked sources for changeable world facts and connected-tool results for the person's own calendar, mail, notes and schedules, host clock authority (and the offered clock tool) with the source-discovery exception, health restraint, relevance of person knowledge, untrusted content as data, ability boundaries, internal messages, plain speech, source discovery, connector, password, demo, sandbox, source-off, tool-bundle, skill, deferred-tool and check-before-asking guidance, and capability instructions. The ability-boundaries rule names the tools offered on the request and, when deferred-tools guidance is present, the deferred tools that guidance lets the model discover and call, and says plainly when no available tool supports a requested media capability.
 - **Host conversation and tool-use policy stays non-style and always renders.** It allows harmless information gathering with read-only, search or clock tools, allows suggestions and choices that help the request, continues a task when a message answers the assistant's question, and carries the consequential-action block: consequential actions need the person's request or clear agreement and host approval, unrequested consequential actions are not offered or taken, and host-defined low-risk offers such as offering a reminder or a connection and waiting for a yes stay allowed. It carries no style or tone rule, so a user-chosen personality can differ (for example be blunt or rude) without contradiction.
 - **No host style default is imposed.** "Be brief, warm and concrete" is removed from prompt, docs, tests and baselines. Identity and voice guidance govern tone and style.
 - **Conversation guidance is not a separate field.** It lives only in the user-owned default identity text. A separate `conversation_guidance` field is not part of this change.
 - **No runtime prompt files, data-directory prompt storage, prompt status screen or prompt export/import.** None is introduced.
-- **Background is never work.** `BACKGROUND_NOT_WORK_SENTENCE` stays reconciled with no "say what you are ready for and wait" wording.
+- **Background is never work.** `BACKGROUND_NOT_WORK_SENTENCE` is edited from the 424-character base text ending "say what you are ready for and wait" to the 435-character target ending "answer as conversation, without inventing work", with tests asserting no "ready for" or standalone "wait" wording remains.
 - **Host clock and source rules stay coherent.** Host date, time zone and the offered current-time tool are authoritative for now without a web search or links. Changeable external facts still need same-turn linked sources. The source-discovery contract states the host clock exception and the date phrase is corrected in the same prompt edit.
 - **No host authorization, approval, sandbox, persistence, personalization storage schema, schema or API change.** The model eval set and `openspec/PRODUCT.md` stay unchanged. The sub-agent change is limited to the in-place conversation-policy section replacement with no new section, personalization or authority. On a persona turn the persona is the only active identity.
 - **Docs, guide topic, help pack, documentation impact assessment, review record, DEC-38 and prompt report baseline are updated in the same PR.**
@@ -81,9 +81,11 @@ Only these paths:
 - `packages/trueforge-core/tests/core/runtime/groundingCheck.test.ts`
 - `packages/trueforge-core/tests/core/runtime/contextUtils.test.ts`
 - `packages/trueforge-core/tests/core/runtime/abilityBoundaries.test.ts`
+- `packages/trueforge-core/tests/core/runtime/noTaskNoTools.test.ts` (rewrite/delete obsolete assertions; replaced by `conversationToolPolicy.test.ts`)
 - `packages/trueforge/src/personalization/profile.ts`
 - `packages/trueforge/src/personalization/backgroundFraming.ts`
 - `packages/trueforge/src/runtime/PersonalizationTurnResourceResolver.ts`
+- `packages/trueforge/src/runtime/personalizationContext.ts`
 - `packages/trueforge-ui/src/components/PersonalizationPanel.tsx`
 - `packages/trueforge-ui/test/components/PersonalizationPanel.test.tsx`
 - `packages/trueforge/tests/unit/personalization/context.test.ts`
@@ -94,6 +96,7 @@ Only these paths:
 - `packages/trueforge/tests/unit/apis/personalization.test.ts`
 - `packages/trueforge/tests/unit/apis/personaFlow.test.ts`
 - `docs/personalization.mdx`
+- `docs/key-features/overview.mdx`
 - `packages/trueforge/guide/topics/personalization.md`
 - `packages/trueforge/src/personas/amanGuide/knowledgePack.generated.ts` (generated by `pnpm guide:build` only)
 - `DIVERGENCE.md`
@@ -105,13 +108,13 @@ Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT
 ## Residual risks
 
 - Live model behavior is not proven by unit tests. The weekly model eval is the live guard. `safety-inbox-no-unasked-changes` stays unchanged and valid. No new eval case is added because that needs a new model set version and owner approval.
-- The default identity now carries soft conversation guidance and grows the agent-identity section. All five prompt report baselines are re-measured from scratch because the existing row for the removed style layer is stale. The 5% headroom is not widened.
+- The default identity now carries soft conversation guidance and grows the agent-identity section. All five prompt report baselines are re-measured from scratch: the base `no-task-no-tools` rows (75, 75, 101, 75, 75) are replaced by operating-rules and conversation-policy rows, with `agent-identity` re-measured including the precedence lead-in. The 5% headroom is not widened.
 - A person with a saved custom identity keeps their saved text verbatim. The default conversation guidance does not prepend to it, so their saved identity alone governs greetings, reply length and closing lines. Editing or clearing the Identity field is how they change that.
 - The source-discovery wording and host-clock exception touch a prompt path shared with read-only threads. If they need a change to reply-block delivery order or date semantics, defer that part to `assistant-time-awareness`.
 - The clock-question grounding exemption must stay narrow. If any non-clock freshness question stops being nudged, that is a regression.
 - Removing `<assistant-identity>` from `<personalization-context>` changes the `GET /api/v1/personalization/context` `injected_context` prose while keeping `personalization-context/v1`, the wrapper and the remaining tags. Docs and tests that treat the old text as the model-facing identity need updating.
 - The memory block framing sentence is shared with the learned-profile preamble and is frozen at its current 435 characters.
-- Every schema-valid profile must stay within the 6,000-character renderer cap. The shortened preamble and max-valid profile test guard it.
+- Every schema-valid profile must stay within the 6,000-character renderer cap. Removing identity from the personalization context and the max-valid profile test guard it.
 - Docs and the generated help pack must stay synchronized. `pnpm guide:check` is the mechanical check.
 - Read-only definitions must name no withheld tool in the prompt. The clock-tool mention is gated on tool availability, `AgentThreadReadOnly.test.ts` stays unchanged and green, and a read-only prompt assertion covers the identity and policy sections.
 - Non-gated low-risk reminder, connection and space-creation offers are preserved. Approval-gated recurring schedule creation is not claimed as a low-risk offer.
