@@ -257,4 +257,12 @@ export interface ToolSource {
   ): Promise<CallToolResponse>;
 
   toolCallInfo(params: CallToolRequest['params'], resolveUnderlyingTool?: boolean): Promise<InternalToolCallInfo>;
+
+  /**
+   * Releases any transport this source holds (an SSE stream, a socket), so the
+   * owner can shut it down deterministically instead of dropping it. Sources
+   * that hold nothing omit it. Closing must be safe to call more than once,
+   * and a closed source is not used again: the next turn builds a fresh one.
+   */
+  close?(): Promise<void>;
 }

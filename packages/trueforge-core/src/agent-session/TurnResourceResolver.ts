@@ -131,6 +131,8 @@ export class TurnResourceResolver<
   TTurnCustom extends object = Record<string, never>,
 > implements ITurnResourceResolver<TTurnCustom> {
   readonly #sources = new Map<string, Promise<ToolSource>>();
+  /** Set once close() has run: a source created after that is closed on creation instead of leaking. */
+  #closed = false;
   /** MCP servers the host reported as first-party when it resolved their connection this turn. */
   readonly #firstPartyServers = new Set<string>();
   /** MCP servers the user designated as their search provider, with the host's list of their search tools and the argument names that are provider plumbing. */
@@ -543,21 +545,39 @@ export class TurnResourceResolver<
    * process's connection (local bridge); the sandbox VM keeps running and the
    * next turn reattaches via `existing.sandbox_id`.
    *
-   * Tool sources (MCP connections) are intentionally NOT closed: the run's
-   * AbortSignal already aborts their in-flight calls, and connections are
-   * per-run objects that are simply dropped. If deterministic MCP socket
-   * release is ever needed, add it here — no contract change required.
+   * Tool sources are closed too. Dropping an MCP connection is not enough:
+   * an SSE transport whose stream ends starts a reconnect timer, and a
+   * dropped source is never closed, so that timer reschedules forever and
+   * holds the process open. Sources are per-turn objects, so closing them
+   * here costs the next turn one reconnect, and a stateful server resumes
+   * from the session id the turn snapshot already persists.
    *
    * Subclasses that acquire additional resources MUST override, release
    * their own resources best-effort, and call `await super.close()`.
    * Idempotent; never throws.
    */
   async close(): Promise<void> {
+    this.#closed = true;
     const sandbox = this.#sandbox;
     this.#sandbox = undefined;
     await sandbox?.close().catch(() => {
       /* no-op */
     });
+    const sources = [...this.#sources.values()];
+    this.#sources.clear();
+    await Promise.all(
+      sources.map(async pending => {
+        const source = await pending.catch(() => undefined);
+        // try/catch, not a .catch chain: a close that throws synchronously
+        // (a non-async implementation) throws before any promise exists to
+        // attach .catch to, and one source failing must never skip the rest.
+        try {
+          await source?.close?.();
+        } catch {
+          /* no-op */
+        }
+      }),
+    );
   }
 
   /**
@@ -812,7 +832,8 @@ export class TurnResourceResolver<
    * connection. Single-flight by id: the promise is stored synchronously (no
    * await between get and set), so overlapping resolveAgentDefinition calls
    * can never double-create. Rejections stay cached: one attempt per turn.
-   * Do not override.
+   * A source created after close() has run is closed on creation (see the
+   * #closed guard below). Do not override.
    */
   protected getOrCreateToolSource(input: { id: string; create: () => Promise<ToolSource> }): Promise<ToolSource> {
     const cached = this.#sources.get(input.id);
@@ -821,6 +842,18 @@ export class TurnResourceResolver<
     }
     const made = input.create();
     this.#sources.set(input.id, made);
+    if (this.#closed) {
+      // close() already took its snapshot of the map, so it will never see
+      // this source. Close it as soon as it exists rather than dropping it.
+      // Creation is not refused instead: the callers are mid-resolution paths
+      // that treat a throw as a resolution failure, while a source that races
+      // teardown only needs to not leak.
+      void made
+        .then(source => source.close?.())
+        .catch(() => {
+          /* no-op */
+        });
+    }
     return made;
   }
 

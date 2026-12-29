@@ -96,6 +96,9 @@ export class RemoteMCP implements ToolSource {
   private cachedTools?: AgentToolSchema[] | undefined;
   private inflight = 0;
   private pendingClose: RemoteMcpConnection | undefined;
+  // Terminal once close() runs: a connect still in flight closes what it built on
+  // arrival, and later connect attempts fail instead of creating a new transport.
+  private closed = false;
   // Canonical key of the headers the live connection was established with; undefined while
   // not connected. Lets executeWithSessionRetry detect a rotated secret reference / refreshed
   // OAuth token and force a reconnect instead of silently reusing the stale transport.
@@ -141,6 +144,45 @@ export class RemoteMCP implements ToolSource {
 
   getSessionId(): string | undefined {
     return this.sessionId ?? undefined;
+  }
+
+  /**
+   * Releases the live connection, if any, and shuts this source down for
+   * good. An SSE connection left unclosed keeps its reconnect timer running
+   * after the server goes away, so the owner of a RemoteMCP closes it rather
+   * than dropping it. Close is terminal even under races: a connect still in
+   * flight closes what it built when it lands (and close waits for that to
+   * have happened), the live connection is closed even while a call is still
+   * running on it, and a later connect attempt fails instead of building a
+   * new transport. The session id is kept, but a closed RemoteMCP never
+   * connects again; the next turn builds a fresh one. Idempotent; never
+   * throws.
+   */
+  async close(): Promise<void> {
+    this.closed = true;
+    this.isConnected = false;
+    const connecting = this.connectPromise;
+    if (connecting !== undefined) {
+      // The connect path checks the closed flag when its connection lands and
+      // closes it there; wait for that, so nothing is still on its way in
+      // once close returns.
+      await connecting.catch(() => {
+        /* no-op */
+      });
+    }
+    const parked = this.pendingClose;
+    this.pendingClose = undefined;
+    await parked?.close().catch(() => {
+      /* no-op */
+    });
+    // Force-close the live connection even when a call is still running on
+    // it. Parking it for the drain, the way closeAndClearConnection does for
+    // the session-expiry retry, would leave teardown waiting on that call.
+    const connection = this._connection;
+    this._connection = undefined;
+    await connection?.close().catch(() => {
+      /* no-op */
+    });
   }
 
   // Concurrent callTool/listTools share one transport. Session-expired retry must not close it
@@ -394,6 +436,9 @@ export class RemoteMCP implements ToolSource {
   }
 
   private async connectIfNeeded(headers: Record<string, string>): Promise<MCPServerInitInfo | undefined> {
+    if (this.closed) {
+      throw new Error(`Remote MCP '${this.name}' is closed`);
+    }
     if (this.isConnected) {
       return undefined;
     }
@@ -445,6 +490,15 @@ export class RemoteMCP implements ToolSource {
       } catch (error) {
         await this.closeAndClearConnection();
         throw this.toConnectError(error);
+      }
+      if (this.closed) {
+        // close() ran while this connect was in flight. The connection must
+        // not be parked or used: close it on arrival and fail the connect, so
+        // nothing outlives close.
+        await connection.close().catch(() => {
+          /* no-op */
+        });
+        throw new Error(`Remote MCP '${this.name}' is closed`);
       }
       this._connection = connection;
       this.resolvedTransportType = connection.transportType;

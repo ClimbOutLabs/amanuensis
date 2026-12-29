@@ -302,6 +302,10 @@ export class MailConnectorSource implements ToolSource {
     return this.#inner.toolCallInfo(params, resolveUnderlyingTool);
   }
 
+  async close(): Promise<void> {
+    await this.#inner.close?.();
+  }
+
   async callTool(
     params: CallToolRequest['params'],
     approvalDecision?: ApprovalDecision,
