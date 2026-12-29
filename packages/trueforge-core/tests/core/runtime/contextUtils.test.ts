@@ -187,6 +187,34 @@ describe('lastUserMessageText', () => {
     const context: ContextMessage[] = [{ role: 'user', content: [{ type: 'text', text: 'What time is it?' }] }];
     expect(lastUserMessageText(context)).toBe('What time is it?');
   });
+
+  it('keeps a separator between independent text parts so words do not merge', () => {
+    const context: ContextMessage[] = [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'What is the latest' },
+          { type: 'text', text: 'news about the train?' },
+        ],
+      },
+    ];
+    const text = lastUserMessageText(context);
+    expect(text).toBe('What is the latest\nnews about the train?');
+    expect(isFreshnessQuestion(text ?? '')).toBe(true);
+  });
+
+  it('reads split text parts as one pure clock question', () => {
+    const context: ContextMessage[] = [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'What time' },
+          { type: 'text', text: 'is it right now?' },
+        ],
+      },
+    ];
+    expect(isClockQuestion(lastUserMessageText(context) ?? '')).toBe(true);
+  });
 });
 
 describe('userAuthoredText', () => {

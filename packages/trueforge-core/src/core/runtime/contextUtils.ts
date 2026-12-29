@@ -245,7 +245,10 @@ export function hasRetrievalTool(toolNames: Iterable<string>): boolean {
   return false;
 }
 
-/** Text of a string or text-only multipart user message; undefined when any part is not text. */
+/**
+ * Text of a string or text-only multipart user message; undefined when any part is not text.
+ * Independent text parts are joined with a newline so words from adjacent parts never merge.
+ */
 function textOnlyUserContent(content: LLMUserMessage['content']): string | undefined {
   if (typeof content === 'string') {
     return content;
@@ -260,15 +263,16 @@ function textOnlyUserContent(content: LLMUserMessage['content']): string | undef
     }
     texts.push(part.text);
   }
-  return texts.join('');
+  return texts.join('\n');
 }
 
 /**
  * Text of the latest genuine user message in `context`; skips host-authored
  * internal messages (see {@link isInternalSystemMessage}), which carry the
  * `user` role on the wire but were never typed by the person. A text-only
- * multipart message yields its combined text; mixed content keeps its
- * serialized form, so whole-message matchers treat it as not purely text.
+ * multipart message yields its text parts joined with newlines so boundaries
+ * survive; mixed content keeps its serialized form, so whole-message matchers
+ * treat it as not purely text.
  */
 export function lastUserMessageText(context: readonly ContextMessage[]): string | undefined {
   for (let i = context.length - 1; i >= 0; i -= 1) {

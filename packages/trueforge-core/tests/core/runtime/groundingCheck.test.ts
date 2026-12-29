@@ -140,6 +140,13 @@ describe('grounding check on a final answer to a freshness question', () => {
   const clockExemptions: readonly (readonly [string, LLMUserMessage['content']])[] = [
     ['a whitespace-padded string', '  What time is it right now?  '],
     ['a text-only multipart message', [{ type: 'text', text: 'What time is it right now?' }]],
+    [
+      'a split text-only multipart message',
+      [
+        { type: 'text', text: 'What time' },
+        { type: 'text', text: 'is it right now?' },
+      ],
+    ],
   ];
   it.each(clockExemptions)('does not nudge for a pure clock question in %s', async (_label, userContent) => {
     const toolSet = makeSearchToolSet();
@@ -204,6 +211,35 @@ describe('grounding check on a final answer to a freshness question', () => {
 
     expect(create).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(requests[1]?.messages)).toContain(GROUNDING_NUDGE_MESSAGE);
+  });
+
+  it('nudges when a split text-only multipart message asks about another subject with a freshness word', async () => {
+    const toolSet = makeSearchToolSet();
+    const requests: LLMCreateParamsStreaming[] = [];
+    const create = jest.fn((request: LLMCreateParamsStreaming) => {
+      requests.push(request);
+      return finalStream('The 9:15 train leaves on time.');
+    });
+    const modelClient: ILLM = { create, createNonStream: jest.fn() };
+    const thread = makeThread({
+      modelClient,
+      toolSets: [toolSet],
+      userContent: [
+        { type: 'text', text: 'What is the latest' },
+        { type: 'text', text: 'news about the train?' },
+      ],
+    });
+
+    const events: AgentThreadAppendContext[] = [];
+    for await (const event of thread.execute({ signal: new AbortController().signal })) {
+      if (event.type === InternalEventType.AGENT_CONTEXT_APPEND) {
+        events.push(event);
+      }
+    }
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(requests[1]?.messages)).toContain(GROUNDING_NUDGE_MESSAGE);
+    expect(events.filter(event => event.grounding_nudge === true)).toHaveLength(1);
   });
 
   it('does not nudge when a retrieval tool was already called this turn', async () => {

@@ -406,6 +406,18 @@ describe('PersonalizationPanel', () => {
     expect(start).toHaveAttribute('type', 'button');
     expect(updateProfile).not.toHaveBeenCalled();
 
+    const save = screen.getByRole('button', { name: 'Save personalization' });
+    const clear = screen.getByRole('button', { name: 'Clear all' });
+    const actions = screen.getByRole('group', { name: 'Personalization actions' });
+    expect(actions).toContainElement(save);
+    expect(actions).toContainElement(clear);
+    expect(save.closest('form')).toBe(actions.closest('form'));
+    const fieldsScroller = identity.closest('.overflow-y-auto');
+    expect(fieldsScroller).not.toBeNull();
+    expect(fieldsScroller).toContainElement(start);
+    expect(fieldsScroller).not.toContainElement(save);
+    expect(fieldsScroller).not.toContainElement(clear);
+
     fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
     await waitFor(() =>
       expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({ assistant_identity: null })),
@@ -815,6 +827,63 @@ describe('PersonalizationPanel', () => {
         'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.',
       ),
     ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assistant_name: nextName,
+          assistant_identity: defaultAssistantIdentity(nextName),
+        }),
+      ),
+    );
+  });
+
+  it('keeps copied-default recovery state when Clear all is rejected, then resumes and saves the new name', async () => {
+    const nearLimitProfile: PersonalizationProfile = {
+      assistant_name: 'Mira',
+      assistant_identity: null,
+      voice_guidance: null,
+      user_name: 'u'.repeat(1_500),
+      address_as: 'a'.repeat(1_000),
+      user_profile: 'p'.repeat(2_000),
+      pinned_preferences: [],
+      help_areas: [],
+      learned_profile: null,
+      learning_enabled: false,
+    };
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => profile);
+    const deleteProfile = vi.fn(async () => {
+      throw new Error('Could not clear personalization.');
+    });
+    render(
+      <PersonalizationProvider api={{ getProfile: async () => nearLimitProfile, updateProfile, deleteProfile }}>
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
+    const nextName = 'Mira' + 'x'.repeat(150);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: nextName } });
+    const warning = 'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.';
+    expect(screen.getByText(warning)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    await waitFor(() => expect(deleteProfile).toHaveBeenCalledOnce());
+    expect(await screen.findByText('Could not clear personalization.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue(nextName);
+    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+    expect(screen.getByText(warning)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Your profile' }));
+    fireEvent.change(screen.getByLabelText('More about you'), { target: { value: 'Short profile.' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
+
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Identity')).toHaveValue(defaultAssistantIdentity(nextName));
 
     fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
     await waitFor(() =>
