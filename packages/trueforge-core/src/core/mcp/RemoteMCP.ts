@@ -495,7 +495,7 @@ export class RemoteMCP implements ToolSource {
         // close() ran while this connect was in flight. The connection must
         // not be parked or used: close it on arrival and fail the connect, so
         // nothing outlives close.
-        await connection?.close().catch(() => {
+        await connection.close().catch(() => {
           /* no-op */
         });
         throw new Error(`Remote MCP '${this.name}' is closed`);
