@@ -9,7 +9,7 @@ The owner wants these instructions in separate layers with clear ownership, whil
 ## Outcome
 
 - Aman keeps its chief-of-staff identity and the life-tracking sentence. `openspec/PRODUCT.md` is unchanged.
-- Host operational and safety rules become host-owned sections, separate from the person's personality. Host date, time zone and `get_current_datetime` are authoritative host facts for now that need no source contents, web search or links; host grounding does not demand a web search for a pure clock or date question. Changeable external facts still need same-turn source verification with links, and non-clock freshness questions keep the grounding check.
+- Host operational and safety rules become host-owned sections, separate from the person's personality. Host date, time zone and, when the clock tool is offered, `get_current_datetime` are authoritative host facts for now that need no source contents, web search or links; host grounding does not demand a web search for a pure clock or date question. Changeable external facts still need same-turn source verification with links, and non-clock freshness questions keep the grounding check. Read-only definitions never see the clock tool named in the prompt while keeping host date and time-zone authority.
 - A host-owned conversation and tool-use policy replaces the no-task/no-tools rule. Greetings and small talk are conversation with no invented work. Harmless read-only, search and clock use is allowed when helpful. Consequential actions, meaning actions that reach someone else or need host approval, need the person's request or clear agreement and stay host-gated. Low-risk offer flows defined by host guidance, such as offering a reminder or a connection and waiting for a yes, remain allowed. A message answering the assistant's own question continues the task. On sub-agent threads the same section replacement applies in the same position and scope, adding no host rule, personalization or authority.
 - The global offer cap is removed. A scoped rule forbids offering or taking unrequested consequential actions, including mailbox changes. Suggestions or options that help the person's request are allowed.
 - The person's `assistant_identity` and `voice_guidance` own character, tone and style. The host chief-of-staff identity and host rules outrank the person's role text, and the person's identity and voice shape how that role is expressed. They are subordinate to safety, tool policy, approvals and host facts. `user_profile` and pinned preferences stay background. When the person sets no identity or voice guidance, the host default style is "brief, warm and concrete".
@@ -21,8 +21,8 @@ The owner wants these instructions in separate layers with clear ownership, whil
 ## Non-goals
 
 - Time awareness: ambient local time of day, unknown-zone handling, timezone preferences and `specs/noticing.md`. Those belong to the separate `assistant-time-awareness` change and run.
-- Any host-side intent classifier, tier, approval, sandbox, authorization, persistence, schema or API change.
-- Changing the documented low-risk offer flows for reminders, connections, space creation or scheduled-task suggestions, or the daily-brief next-steps copy.
+- Any host-side conversational-intent or tool-policy classifier, tier, approval, sandbox, authorization, persistence, schema or API change. The only host-side question predicate added is the narrow pure-clock grounding-guard exemption required by INSTR-02; it does not classify intent, choose tools or authorize actions.
+- Changing the documented non-gated low-risk offer flows for reminders, connections or space creation. Recurring `create_schedule` remains host-approval gated and is not claimed as a preserved low-risk offer, and generic daily-brief next-step suggestions stay suggestions.
 - Changing `openspec/PRODUCT.md`, `openspec/INVARIANTS.md`, README chief-of-staff framing, the ready-made personality presets, or persona identity semantics.
 - Changing `packages/trueforge/evals/model-set.json`, adding model eval cases, or weakening any test or eval check.
 - Rewriting identity docs or the guide's general framing.
@@ -54,7 +54,7 @@ The owner supplied these decisions for this change. They are versioned in `opens
 
 ## Risk
 
-Standard. The change is prompt text, personalization text, one narrow host-grounding exemption for pure clock questions, tests, docs, help pack and a prompt report baseline. It does not touch credentials, trust boundaries, authorization, persistence, schemas, API contracts or sandbox isolation. The GOV-14 panel needs Feature, Horizontal and Vertical reviewers plus the UI/UX lens under GOV-19 because guide and docs copy is user-visible help content. Reviewers should run on a different model provider than the author where the harness allows; when it does not, the review record states `provider_separated=false` as a caveat and does not claim a provider-separated review. Verification runs on the buildbox under the execution lock after `pnpm check:execution-env`.
+Standard. The change is prompt text, personalization text, one narrow host-grounding exemption for pure clock questions, tests, docs, help pack and a prompt report baseline. The predicate does not classify conversational intent, choose tools or authorize actions, and prompt gating keeps the read-only path free of withheld tool names. It does not touch credentials, trust boundaries, authorization, persistence, schemas, API contracts or sandbox isolation. The GOV-14 panel needs Feature, Horizontal and Vertical reviewers plus the UI/UX lens under GOV-19 because guide and docs copy is user-visible help content. Reviewers should run on a different model provider than the author where the harness allows; when it does not, the review record states `provider_separated=false` as a caveat and does not claim a provider-separated review. Verification runs on the buildbox under the execution lock after `pnpm check:execution-env`.
 
 ## Permitted scope
 
@@ -99,6 +99,8 @@ Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT
 - The memory block framing sentence is shared with the learned-profile preamble. Its exact text stays within +12 characters of the current sentence so a tight-budget memory test keeps its expected behavior.
 - Every schema-valid profile must stay within the 6,000-character renderer cap. The shortened preamble and the max-valid profile test guard it.
 - Docs and the generated help pack must stay synchronized. `pnpm guide:check` is the mechanical check.
+- Read-only definitions must name no withheld tool in the prompt. The clock-tool mention is gated on tool availability, `AgentThreadReadOnly.test.ts` stays unchanged and green, and a read-only prompt assertion is added.
+- Non-gated low-risk reminder, connection and space-creation offers are preserved. Approval-gated recurring schedule creation is not claimed as a low-risk offer.
 
 ## Requirement references
 
@@ -109,6 +111,6 @@ Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT
 
 - Branch: `feat/assistant-instruction-layers`.
 - Diff base: `fc575f756ca94dce47f32b1573321d3951c2b2f7`.
-- Status: drafted for spec and design review with the owner decisions recorded in DEC-38. The design artifacts were revised after the Round 1 GOV-14 design panel and the Round 2 recheck is pending. This proposal is not claimed as approved at this revision.
+- Status: drafted for spec and design review with the owner decisions recorded in DEC-38. The design artifacts were revised after the Round 1 and Round 2 GOV-14 design panels. The post-implementation panel recheck is Round 3 if the design-revision Round 2 recheck is recorded, and is pending. This proposal is not claimed as approved at this revision.
 - Author and reviewer agent, provider and model identity are recorded in the change review record per WORKFLOW sections 5 and 7. A mismatched identity invalidates the review gate; when the harness runs authors and reviewers on the same configured provider, the record states `provider_separated=false` as a caveat.
 - Any change to the INSTR requirements or DEC-38 after an approval invalidates the affected approval.

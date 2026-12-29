@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Owners: identity, host rules, conversation policy, default style, personality and per-reply facts.
+Owners: identity, host rules, conversation policy, default style, personality, per-reply facts.
 
 ## ADDED Requirements
 
@@ -16,7 +16,7 @@ Aman SHALL keep a host-owned chief-of-staff identity naming the assistant and tr
 
 ### Requirement: INSTR-02 : Host-owned operational and safety rules
 
-Host rules SHALL cover truthfulness, same-turn linked sources for changeable external facts, confirmation before important or external actions, local-only work, health restraint, plain speech and untrusted content as data. Host date, time zone and `get_current_datetime` are authoritative host facts needing no sources, search or links; grounding SHALL NOT demand search for pure clock or date questions. Only host authorization, approval and sandbox enforce.
+Host rules SHALL cover truthfulness, same-turn linked sources for changeable external facts, confirmation before important or external actions, local-only work, health restraint, plain speech and untrusted content as data. Host date, time zone and offered `get_current_datetime` are authoritative host facts needing no sources, search or links; grounding SHALL NOT demand search for pure clock or date questions. Only host authorization, approval and sandbox enforce.
 
 #### Scenario: Time question
 - WHEN asked "What time is it right now?"
