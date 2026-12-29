@@ -543,10 +543,12 @@ export class TurnResourceResolver<
    * process's connection (local bridge); the sandbox VM keeps running and the
    * next turn reattaches via `existing.sandbox_id`.
    *
-   * Tool sources (MCP connections) are intentionally NOT closed: the run's
-   * AbortSignal already aborts their in-flight calls, and connections are
-   * per-run objects that are simply dropped. If deterministic MCP socket
-   * release is ever needed, add it here — no contract change required.
+   * Tool sources are closed too. Dropping an MCP connection is not enough:
+   * an SSE transport whose stream ends starts a reconnect timer, and a
+   * dropped source is never closed, so that timer reschedules forever and
+   * holds the process open. Sources are per-turn objects, so closing them
+   * here costs the next turn one reconnect, and a stateful server resumes
+   * from the session id the turn snapshot already persists.
    *
    * Subclasses that acquire additional resources MUST override, release
    * their own resources best-effort, and call `await super.close()`.
@@ -558,6 +560,16 @@ export class TurnResourceResolver<
     await sandbox?.close().catch(() => {
       /* no-op */
     });
+    const sources = [...this.#sources.values()];
+    this.#sources.clear();
+    await Promise.all(
+      sources.map(async pending => {
+        const source = await pending.catch(() => undefined);
+        await source?.close?.().catch(() => {
+          /* no-op */
+        });
+      }),
+    );
   }
 
   /**

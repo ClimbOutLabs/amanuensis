@@ -101,6 +101,10 @@ export class CalendarConnectorSource implements ToolSource {
     return this.#inner.listTools();
   }
 
+  async close(): Promise<void> {
+    await this.#inner.close?.();
+  }
+
   toolCallInfo(params: CallToolRequest['params'], resolveUnderlyingTool?: boolean): Promise<InternalToolCallInfo> {
     return this.#inner.toolCallInfo(params, resolveUnderlyingTool);
   }

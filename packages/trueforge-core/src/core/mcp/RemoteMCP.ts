@@ -143,6 +143,22 @@ export class RemoteMCP implements ToolSource {
     return this.sessionId ?? undefined;
   }
 
+  /**
+   * Releases the live connection, if any. An SSE connection left unclosed
+   * keeps its reconnect timer running after the server goes away, so the
+   * owner of a RemoteMCP closes it rather than dropping it. The session id
+   * is kept, so a stateful server still resumes on the next connect.
+   */
+  async close(): Promise<void> {
+    this.isConnected = false;
+    const pending = this.pendingClose;
+    this.pendingClose = undefined;
+    await pending?.close().catch(() => {
+      /* no-op */
+    });
+    await this.closeAndClearConnection();
+  }
+
   // Concurrent callTool/listTools share one transport. Session-expired retry must not close it
   // while a sibling is still using it: close() aborts the sibling with "Connection closed",
   // which is not treated as session-expired, so that call is never retried.
