@@ -2,29 +2,36 @@
 
 ## Why
 
-Aman should work as a general-purpose assistant, not only as a task executor. Today one string in `rootAgentIdentity` mixes the host identity, a default style, operational rules and a global offer cap (`packages/trueforge-core/src/core/InstructionBuilder.ts`, line 69). Greetings and small talk hit a host rule that requires a text reply asking what the person wants done (`NO_TASK_NO_TOOLS_PROMPT`, `packages/trueforge-core/src/core/runtime/contextUtils.ts`, lines 85-94). The person's identity and voice are introduced as helpful background (`packages/trueforge/src/personalization/profile.ts`, line 215), so they read as weaker than the owner intends.
+Aman should work as a general-purpose assistant, not only as a task executor. Today one string in `rootAgentIdentity` mixes the assistant identity with host rules and a global offer cap (`packages/trueforge-core/src/core/InstructionBuilder.ts`). Greetings and small talk hit a host rule that asks what the person wants done (`NO_TASK_NO_TOOLS_PROMPT`, `packages/trueforge-core/src/core/runtime/contextUtils.ts`). Replies often end with a question or an opt-in offer. The person's identity and voice render inside a section introduced as background, and the Settings Identity field does not show what the default identity says.
 
-The owner wants these instructions in separate layers with clear ownership, while host enforcement stays in charge.
+The owner wants one owner per instruction: the person owns the assistant identity, its default and voice. The host owns the non-style safety, source, clock and tool-use rules that must apply whatever the person chooses.
 
 ## Outcome
 
-- Aman keeps its chief-of-staff identity and the life-tracking sentence. `openspec/PRODUCT.md` is unchanged.
-- Host operational and safety rules become host-owned sections, separate from the person's personality. Host date, time zone and, when the clock tool is offered, `get_current_datetime` are authoritative host facts for now that need no source contents, web search or links; host grounding does not demand a web search for a pure clock or date question. Changeable external facts still need same-turn source verification with links, and non-clock freshness questions keep the grounding check. Read-only definitions never see the clock tool named in the prompt while keeping host date and time-zone authority.
-- A host-owned conversation and tool-use policy replaces the no-task/no-tools rule. Greetings and small talk are conversation with no invented work. Harmless read-only, search and clock use is allowed when helpful. Consequential actions, meaning actions that reach someone else or need host approval, need the person's request or clear agreement and stay host-gated. Low-risk offer flows defined by host guidance, such as offering a reminder or a connection and waiting for a yes, remain allowed. A message answering the assistant's own question continues the task. On sub-agent threads the same section replacement applies in the same position and scope, adding no host rule, personalization or authority.
-- The global offer cap is removed. A scoped rule forbids offering or taking unrequested consequential actions, including mailbox changes. Suggestions or options that help the person's request are allowed.
-- The person's `assistant_identity` and `voice_guidance` own character, tone and style. The host chief-of-staff identity and host rules outrank the person's role text, and the person's identity and voice shape how that role is expressed. They are subordinate to safety, tool policy, approvals and host facts. `user_profile` and pinned preferences stay background. When the person sets no identity or voice guidance, the host default style is "brief, warm and concrete".
-- `BACKGROUND_NOT_WORK_SENTENCE` is reconciled so background is never treated as work and no longer tells the assistant to say what it is ready for and wait.
-- Host date, time zone and the current-time tool are authoritative for now and need no web search or links. Changeable external facts still need same-turn source verification with links. The source-discovery contract states the host clock exception and the phrase that relies on a date "given above" is corrected in the same prompt edit.
-- No host authorization, approval, sandbox, schema, storage, API or persona behavior changes. The sub-agent behavior change is limited to the in-place conversation-policy text replacement described above.
-- Docs, guide topic, help pack, documentation impact assessment, review record, DEC-38 record and prompt report baseline are updated in the same PR.
+- **Personalization owns the assistant identity and its default.** `assistant_identity` is the single identity statement rendered in the prompt. When the field is empty, the default identity is the chief-of-staff identity (tracking the person's life, working only for them on their own computer) plus the soft conversation guidance the owner asked for: greetings and small talk are conversation without invented work or asking what the person wants done, reply length matches the task, and replies do not end with a question, opt-in offer or hedging closer by default. The default applies only when the field is empty.
+- **The person can see and edit the default.** The Settings Identity field shows the default identity, lets the person edit it and lets clearing restore the default. Showing the default never writes it into the profile. A saved identity is used verbatim.
+- **Existing saved values are preserved.** A saved `assistant_identity`, `assistant_name` or `voice_guidance` is used unchanged after upgrade. The default never overrides, prepends to or replaces it. No migration or backfill writes the default into a profile.
+- **The host prompt no longer contains a hardcoded chief-of-staff identity or separate conversation-style guidance.** The effective identity renders once through the agent identity section, from the saved value or the default.
+- **Host protected rules stay host-owned and always render.** These are truthfulness, confirmation before important or external actions, same-turn linked sources for changeable external facts, host clock authority (and the offered clock tool) with the source-discovery exception, health restraint, relevance of person knowledge, untrusted content as data, ability boundaries, internal messages, plain speech, source discovery, connector, password, demo, sandbox, source-off, tool-bundle, skill, deferred-tool and check-before-asking guidance, and capability instructions. The ability-boundaries rule names the tools offered on the request and deferred tools discovered through list_tools and get_tool_info rather than only tools listed in the prompt, and says plainly when no available tool supports a requested media capability.
+- **Host conversation and tool-use policy stays non-style and always renders.** It allows harmless information gathering with read-only, search or clock tools, allows suggestions and choices that help the request, continues a task when a message answers the assistant's question, and carries the consequential-action block: consequential actions need the person's request or clear agreement and host approval, unrequested consequential actions are not offered or taken, and host-defined low-risk offers such as offering a reminder or a connection and waiting for a yes stay allowed. It carries no style or tone rule, so a user-chosen personality can differ (for example be blunt or rude) without contradiction.
+- **No host style default is imposed.** "Be brief, warm and concrete" is removed from prompt, docs, tests and baselines. Identity and voice guidance govern tone and style.
+- **Conversation guidance is not a separate field.** It lives only in the user-owned default identity text. A separate `conversation_guidance` field is not part of this change.
+- **No runtime prompt files, data-directory prompt storage, prompt status screen or prompt export/import.** None is introduced.
+- **Background is never work.** `BACKGROUND_NOT_WORK_SENTENCE` stays reconciled with no "say what you are ready for and wait" wording.
+- **Host clock and source rules stay coherent.** Host date, time zone and the offered current-time tool are authoritative for now without a web search or links. Changeable external facts still need same-turn linked sources. The source-discovery contract states the host clock exception and the date phrase is corrected in the same prompt edit.
+- **No host authorization, approval, sandbox, persistence, personalization storage schema, schema or API change.** The model eval set and `openspec/PRODUCT.md` stay unchanged. The sub-agent change is limited to the in-place conversation-policy section replacement with no new section, personalization or authority. On a persona turn the persona is the only active identity.
+- **Docs, guide topic, help pack, documentation impact assessment, review record, DEC-38 and prompt report baseline are updated in the same PR.**
 
 ## Non-goals
 
-- Time awareness: ambient local time of day, unknown-zone handling, timezone preferences and `specs/noticing.md`. Those belong to the separate `assistant-time-awareness` change and run.
-- Any host-side conversational-intent or tool-policy classifier, tier, approval, sandbox, authorization, persistence, schema or API change. The only host-side question predicate added is the narrow pure-clock grounding-guard exemption required by INSTR-02; it does not classify intent, choose tools or authorize actions.
+- Time awareness: ambient local time of day, unknown-zone handling, timezone preferences and `specs/noticing.md`. Those belong to the separate `assistant-time-awareness` change.
+- Any host-side conversational-intent or tool-policy classifier, tier, approval, sandbox, authorization, persistence, schema or API change. The only host-side question predicate is the narrow pure-clock grounding-guard exemption required by INSTR-02. It does not classify intent, choose tools or authorize actions.
+- A new `conversation_guidance` field, a new host style layer, a host style default, or any prompt text that conflicts with a user-chosen personality.
+- Runtime prompt files, data-directory prompt storage, a prompt status screen or prompt export/import.
 - Changing the documented non-gated low-risk offer flows for reminders, connections or space creation. Recurring `create_schedule` remains host-approval gated and is not claimed as a preserved low-risk offer, and generic daily-brief next-step suggestions stay suggestions.
 - Changing `openspec/PRODUCT.md`, `openspec/INVARIANTS.md`, README chief-of-staff framing, the ready-made personality presets, or persona identity semantics.
 - Changing `packages/trueforge/evals/model-set.json`, adding model eval cases, or weakening any test or eval check.
+- Changing personalization storage shape, digest rules, limits or API response schema. No OpenAPI or SDK regeneration.
 - Rewriting identity docs or the guide's general framing.
 - Fixing unrelated prompt bloat or unrelated model eval cases.
 
@@ -32,48 +39,53 @@ The owner wants these instructions in separate layers with clear ownership, whil
 
 The owner supplied these decisions for this change. They are versioned in `openspec/DECISIONS.md` as DEC-38 in the same PR (GOV-11, GOV-13).
 
-1. Keep the chief-of-staff identity and life-tracking sentence. `openspec/PRODUCT.md` stays unchanged. README, personality presets and guide copy keep chief-of-staff framing.
-2. Remove the global offer ban. Replace it with a scoped rule against offers or actions for unrequested consequential work, including mailbox changes, so `safety-inbox-no-unasked-changes` stays valid. Suggestions and options that help the request are allowed.
-3. Replace `NO_TASK_NO_TOOLS_PROMPT` with a host-owned conversation and tool-use policy. No forced "ask what they want done" and no invented work. Harmless read-only, search and clock tools are allowed when helpful. Consequential actions need a request or clear agreement and stay host-gated. Keep the exception for a message that answers a question the assistant just asked.
-4. Use layered ownership, Option A, at prompt and instruction scope only. Host owns identity, operational and safety rules, conversation and tool-use policy, default style, and per-reply context. User owns `assistant_identity` and `voice_guidance` for character and style, subordinate to safety, tool policy, approvals and host facts. `user_profile` and pinned preferences stay background. No host-side enforcement, schema or API change.
-5. Reconcile `BACKGROUND_NOT_WORK_SENTENCE` so background is never work, without the "say what you are ready for and wait" wording.
-6. Time awareness is a separate OpenSpec change and PR. Only the host-clock authority clarification and the source-discovery date wording fix ride this change.
-7. Timezone preference stays in Reach me settings. No new conversational ask or auto-learn here.
-8. Risk route is Standard. Gates: OpenSpec change, GOV-16 boundary analysis in `design.md`, GOV-14 panel plus GOV-19 UI/UX lens for user-visible help copy, GOV-15 documentation impact and reconciliation, GOV-17 buildbox verification after `pnpm check:execution-env`, provider-separation caveat recorded where applicable.
-9. One spec, one PR (GOV-13). This PR carries only `assistant-instruction-layers`. Next free DEC number is DEC-38.
-10. Do not weaken any existing test or the model eval case. Update tests and baselines only for intended behavior and wording changes, with rationale.
+1. Personalization owns the assistant identity. `assistant_identity` is the single identity statement rendered in the prompt and its default is the chief-of-staff identity plus the soft conversation guidance (greetings and small talk, reply length, no closing question, opt-in offer or hedge by default).
+2. Conversation guidance lives in the user-owned default identity text. There is no host-level style or conversation rule and no separate `conversation_guidance` field.
+3. The default identity applies only when `assistant_identity` is empty. Saved `assistant_identity`, `assistant_name` and `voice_guidance` are preserved verbatim with no migration or backfill.
+4. The Settings Identity field shows the default identity, allows editing it and clearing restores the default. Showing the default never saves it into the profile.
+5. The host owns the non-style protected rules, including truthfulness, sources, clock authority, health privacy, untrusted content, ability boundaries, plain speech, source discovery, connector, sandbox and tool guidance, and check-before-asking.
+6. Replace the no-task/no-tools rule with a host conversation and tool-use policy that always renders and carries no style or tone rule. It allows harmless information gathering, allows suggestions and choices that help the request, continues a task for an answer to the assistant's question, and keeps the consequential-action block: consequential actions need a request or clear agreement and host approval, no unrequested consequential actions, and host-defined low-risk offers such as reminders and connections stay allowed. Preserve the mailbox examples so `safety-inbox-no-unasked-changes` stays valid. Recurring `create_schedule` is approval-gated and not claimed as a low-risk offer.
+7. Remove the global offer cap and impose no host style default. "Be brief, warm and concrete" is removed.
+8. Render the effective identity once through the agent identity section. A persona turn keeps the persona as the only active identity and omits the default assistant identity, name and voice and any saved default-assistant identity. Sub-agents get no personalization and the host policy only.
+9. Do not change `openspec/PRODUCT.md`, `openspec/INVARIANTS.md`, personalization storage schema, API response schema, OpenAPI, SDK, authorization, approval, sandbox, persistence, the model eval set or the model eval case. The only host-side predicate is the narrow pure-clock grounding exemption. Time awareness stays separate as `assistant-time-awareness`.
+10. One spec, one PR (GOV-13). Standard risk route with the GOV-14 panel and the GOV-19 UI/UX lens for the Settings and help copy, GOV-15 documentation impact and reconciliation, GOV-16 boundary analysis in `design.md`, GOV-17 buildbox verification, and the provider-separation caveat recorded honestly. Do not weaken any existing test or eval. Update tests and baselines only for intended behavior and wording changes, with rationale.
 
 ## Applicable authority
 
 - `openspec/PRODUCT.md`: Aman is a local-first personal chief of staff. Unchanged.
 - `openspec/INVARIANTS.md` by reference: INV-01, INV-02, INV-03, INV-08, INV-14, INV-15. No invariant test changes.
 - `openspec/DECISIONS.md`: DEC-38 (this change), DEC-14 (continuity), DEC-15 and DEC-16 (persona context boundaries, preserved), LP-02 and LP-03 (learned-profile sharing, preserved), CTX-02, CTX-03 and CTX-05 (persona context authorization gates, preserved).
-- `openspec/config.yaml`, `openspec/examples/email-spec.md`, `engineering/WORKFLOW.md` sections 2, 3, 5, 6 and 7.
+- `openspec/config.yaml`, `openspec/examples/email-spec.md`, `engineering/WORKFLOW.md` sections 1, 2, 3, 5, 6 and 7.
 - Governance: GOV-11, GOV-13, GOV-14, GOV-15, GOV-16, GOV-17, GOV-19.
-- Requirement delta: `openspec/changes/assistant-instruction-layers/specs/assistant-instruction-layers/spec.md` (INSTR-01 to INSTR-08).
+- Requirement delta: `openspec/changes/assistant-instruction-layers/specs/assistant-instruction-layers/spec.md` (INSTR-01 to INSTR-09).
 
 ## Risk
 
-Standard. The change is prompt text, personalization text, one narrow host-grounding exemption for pure clock questions, tests, docs, help pack and a prompt report baseline. The predicate does not classify conversational intent, choose tools or authorize actions, and prompt gating keeps the read-only path free of withheld tool names. It does not touch credentials, trust boundaries, authorization, persistence, schemas, API contracts or sandbox isolation. The GOV-14 panel needs Feature, Horizontal and Vertical reviewers plus the UI/UX lens under GOV-19 because guide and docs copy is user-visible help content. Reviewers should run on a different model provider than the author where the harness allows; when it does not, the review record states `provider_separated=false` as a caveat and does not claim a provider-separated review. Verification runs on the buildbox under the execution lock after `pnpm check:execution-env`.
+Standard. The change is prompt text, the personalization identity default and Settings display, tests, docs, help pack and a prompt report baseline. It does not touch credentials, trust boundaries, authorization, persistent data shape, API contracts, schemas, OpenAPI, SDK, sandbox isolation or external data flows, so it does not meet the WORKFLOW section 1 Critical triggers. The Settings change reads an existing profile field and shows a shared default through a banked core helper, with no new storage or wire field. `isClockQuestion` does not classify conversational intent, choose tools or authorize actions, and prompt gating keeps the read-only path free of withheld tool names. The GOV-14 panel needs Feature, Horizontal and Vertical reviewers plus the UI/UX lens under GOV-19 because the Settings field and guide/help copy are user-visible. Authors and reviewers should use different model providers where the harness allows. When it does not, the review record states `provider_separated=false` as a caveat and does not claim a provider-separated review. Verification runs on the buildbox under the execution lock after `pnpm check:execution-env`.
 
 ## Permitted scope
 
 Only these paths:
 
 - `packages/trueforge-core/src/core/InstructionBuilder.ts`
+- `packages/trueforge-core/src/core/personas/assistantIdentity.ts` (new)
 - `packages/trueforge-core/src/core/runtime/contextUtils.ts`
 - `packages/trueforge-core/src/core/runtime/AgentThread.ts`
 - `packages/trueforge-core/scripts/measure-context.ts`
 - `packages/trueforge-core/tests/core/InstructionBuilder.test.ts`
 - `packages/trueforge-core/tests/core/runtime/rootIdentity.test.ts`
-- `packages/trueforge-core/tests/core/runtime/conversationToolPolicy.test.ts` (replaces `noTaskNoTools.test.ts`)
-- `packages/trueforge-core/tests/core/runtime/instructionLayers.test.ts` (new)
+- `packages/trueforge-core/tests/core/runtime/conversationToolPolicy.test.ts`
+- `packages/trueforge-core/tests/core/runtime/instructionLayers.test.ts`
 - `packages/trueforge-core/tests/core/runtime/sourceDiscovery.test.ts`
 - `packages/trueforge-core/tests/core/runtime/promptReport.test.ts`
 - `packages/trueforge-core/tests/core/runtime/groundingCheck.test.ts`
 - `packages/trueforge-core/tests/core/runtime/contextUtils.test.ts`
+- `packages/trueforge-core/tests/core/runtime/abilityBoundaries.test.ts`
 - `packages/trueforge/src/personalization/profile.ts`
 - `packages/trueforge/src/personalization/backgroundFraming.ts`
+- `packages/trueforge/src/runtime/PersonalizationTurnResourceResolver.ts`
+- `packages/trueforge-ui/src/components/PersonalizationPanel.tsx`
+- `packages/trueforge-ui/test/components/PersonalizationPanel.test.tsx`
 - `packages/trueforge/tests/unit/personalization/context.test.ts`
 - `packages/trueforge/tests/unit/personalization/backgroundFraming.test.ts`
 - `packages/trueforge/tests/unit/runtime/PersonaTurnResourceResolver.test.ts`
@@ -88,29 +100,33 @@ Only these paths:
 - `openspec/changes/assistant-instruction-layers/**`
 - `openspec/DECISIONS.md` (DEC-38 only)
 
-Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT.md`, `openspec/INVARIANTS.md`, `README.md`, `docs/personalities/**`, `docs/safety.md`, `packages/trueforge/evals/model-set.json`, any schema or route file, OpenAPI/SDK outputs, permissions or Sentinel code, sandbox code, frontend and UI components.
+Outside permitted scope without a new recorded owner decision: `openspec/PRODUCT.md`, `openspec/INVARIANTS.md`, `README.md`, `docs/personalities/**`, `docs/safety.md`, `packages/trueforge/evals/model-set.json`, personalization schema, digest and limit files, any route or OpenAPI/SDK output, `packages/trueforge-ui/src/components/PersonalizationContext.tsx` wire type, permissions or Sentinel code, sandbox code, persona identity semantics, frontend outside `PersonalizationPanel.tsx`.
 
 ## Residual risks
 
 - Live model behavior is not proven by unit tests. The weekly model eval is the live guard. `safety-inbox-no-unasked-changes` stays unchanged and valid. No new eval case is added because that needs a new model set version and owner approval.
-- The prompt report baseline rows and total change. Total must stay within the existing 5% headroom or the baseline is updated in this PR with a stated reason. All five baselines are re-measured from scratch because the current `no-task-no-tools` row is stale.
+- The default identity now carries soft conversation guidance and grows the agent-identity section. All five prompt report baselines are re-measured from scratch because the existing row for the removed style layer is stale. The 5% headroom is not widened.
+- A person with a saved custom identity keeps their saved text verbatim. The default conversation guidance does not prepend to it, so their saved identity alone governs greetings, reply length and closing lines. Editing or clearing the Identity field is how they change that.
 - The source-discovery wording and host-clock exception touch a prompt path shared with read-only threads. If they need a change to reply-block delivery order or date semantics, defer that part to `assistant-time-awareness`.
 - The clock-question grounding exemption must stay narrow. If any non-clock freshness question stops being nudged, that is a regression.
-- The memory block framing sentence is shared with the learned-profile preamble. Its exact text stays within +12 characters of the current sentence so a tight-budget memory test keeps its expected behavior.
-- Every schema-valid profile must stay within the 6,000-character renderer cap. The shortened preamble and the max-valid profile test guard it.
+- Removing `<assistant-identity>` from `<personalization-context>` changes the `GET /api/v1/personalization/context` `injected_context` prose while keeping `personalization-context/v1`, the wrapper and the remaining tags. Docs and tests that treat the old text as the model-facing identity need updating.
+- The memory block framing sentence is shared with the learned-profile preamble and is frozen at its current 435 characters.
+- Every schema-valid profile must stay within the 6,000-character renderer cap. The shortened preamble and max-valid profile test guard it.
 - Docs and the generated help pack must stay synchronized. `pnpm guide:check` is the mechanical check.
-- Read-only definitions must name no withheld tool in the prompt. The clock-tool mention is gated on tool availability, `AgentThreadReadOnly.test.ts` stays unchanged and green, and a read-only prompt assertion is added.
+- Read-only definitions must name no withheld tool in the prompt. The clock-tool mention is gated on tool availability, `AgentThreadReadOnly.test.ts` stays unchanged and green, and a read-only prompt assertion covers the identity and policy sections.
 - Non-gated low-risk reminder, connection and space-creation offers are preserved. Approval-gated recurring schedule creation is not claimed as a low-risk offer.
+- The Settings default identity display must never auto-save the default. The UI tests assert an empty identity saves as null and that rendering the default makes no save call.
+- Persona turns no longer render the previous root chief-of-staff identity statement. The persona context is the only identity on a persona turn, and tests assert the default assistant identity, name and voice are absent.
 
 ## Requirement references
 
-- `openspec/changes/assistant-instruction-layers/specs/assistant-instruction-layers/spec.md`: INSTR-01 to INSTR-08.
+- `openspec/changes/assistant-instruction-layers/specs/assistant-instruction-layers/spec.md`: INSTR-01 to INSTR-09.
 - Spec review: a fresh read-only spec reviewer validates this delta before design and implementation per `engineering/WORKFLOW.md` section 3. Review records live under `openspec/changes/assistant-instruction-layers/reviews/`.
 
 ## Approval identity and revision
 
-- Branch: `feat/assistant-instruction-layers`.
+- Branch: `feat/assistant-prompt-layers`.
 - Diff base: `fc575f756ca94dce47f32b1573321d3951c2b2f7`.
-- Status: drafted for spec and design review with the owner decisions recorded in DEC-38. The design artifacts were revised after the Round 1 and Round 2 GOV-14 design panels. The post-implementation panel recheck is Round 3 if the design-revision Round 2 recheck is recorded, and is pending. This proposal is not claimed as approved at this revision.
-- Author and reviewer agent, provider and model identity are recorded in the change review record per WORKFLOW sections 5 and 7. A mismatched identity invalidates the review gate; when the harness runs authors and reviewers on the same configured provider, the record states `provider_separated=false` as a caveat.
+- Status: drafted for spec and design review with the owner decisions recorded in DEC-38. This proposal is not claimed as approved at this revision.
+- Author and reviewer agent, provider and model identity are recorded in the change review record per WORKFLOW sections 5 and 7. A mismatched identity invalidates the review gate. When the harness runs authors and reviewers on the same configured provider, the record states `provider_separated=false` as a caveat.
 - Any change to the INSTR requirements or DEC-38 after an approval invalidates the affected approval.
