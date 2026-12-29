@@ -54,6 +54,7 @@ describe('isClockQuestion', () => {
     'What day is today?',
     'Tell me the time please',
     'Do you know what time it is?',
+    '  What time is it right now?  ',
   ])('flags %p as a pure clock question', text => {
     expect(isClockQuestion(text)).toBe(true);
   });
@@ -180,6 +181,11 @@ describe('lastUserMessageText', () => {
 
   it('returns undefined when there is no genuine user message', () => {
     expect(lastUserMessageText([internalSystemMessage('note')])).toBeUndefined();
+  });
+
+  it('extracts the text of a text-only multipart user message', () => {
+    const context: ContextMessage[] = [{ role: 'user', content: [{ type: 'text', text: 'What time is it?' }] }];
+    expect(lastUserMessageText(context)).toBe('What time is it?');
   });
 });
 

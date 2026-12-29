@@ -224,7 +224,7 @@ const CLOCK_QUESTION_PATTERN = new RegExp(
 
 /** See {@link CLOCK_QUESTION_PATTERN}. */
 export function isClockQuestion(text: string): boolean {
-  return CLOCK_QUESTION_PATTERN.test(text);
+  return CLOCK_QUESTION_PATTERN.test(text.trim());
 }
 
 /** A tool counts as retrieval-capable when its name names one of these capabilities. */
@@ -245,10 +245,30 @@ export function hasRetrievalTool(toolNames: Iterable<string>): boolean {
   return false;
 }
 
+/** Text of a string or text-only multipart user message; undefined when any part is not text. */
+function textOnlyUserContent(content: LLMUserMessage['content']): string | undefined {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return undefined;
+  }
+  const texts: string[] = [];
+  for (const part of content) {
+    if (part.type !== 'text' || typeof part.text !== 'string') {
+      return undefined;
+    }
+    texts.push(part.text);
+  }
+  return texts.join('');
+}
+
 /**
  * Text of the latest genuine user message in `context`; skips host-authored
  * internal messages (see {@link isInternalSystemMessage}), which carry the
- * `user` role on the wire but were never typed by the person.
+ * `user` role on the wire but were never typed by the person. A text-only
+ * multipart message yields its combined text; mixed content keeps its
+ * serialized form, so whole-message matchers treat it as not purely text.
  */
 export function lastUserMessageText(context: readonly ContextMessage[]): string | undefined {
   for (let i = context.length - 1; i >= 0; i -= 1) {
@@ -259,7 +279,7 @@ export function lastUserMessageText(context: readonly ContextMessage[]): string 
     if (isInternalSystemMessage(message)) {
       continue;
     }
-    return assistantMessageContentToStringForSubAgent(message.content);
+    return textOnlyUserContent(message.content) ?? assistantMessageContentToStringForSubAgent(message.content);
   }
   return undefined;
 }

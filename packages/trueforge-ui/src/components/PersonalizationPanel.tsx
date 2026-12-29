@@ -26,6 +26,10 @@ const PERSONALIZATION_TABS: ReadonlyArray<{ id: PersonalizationTab; label: strin
 
 const IDENTITY_FIELD_LIMIT = 2_000;
 const IDENTITY_TOTAL_LIMIT = 5_500;
+const IDENTITY_FIELD_WARNING =
+  'Identity still uses the previous name. Shorten Name to keep the default identity within 2,000 characters.';
+const IDENTITY_TOTAL_WARNING =
+  'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.';
 
 function trimmedLength(value: string | null | undefined): number {
   return value?.trim().length ?? 0;
@@ -43,6 +47,30 @@ function userAuthoredTotalExcludingIdentity(draft: PersonalizationProfile): numb
       .filter(Boolean)
       .reduce((sum, preference) => sum + preference.length, 0)
   );
+}
+
+function reconciledCopy(
+  draft: PersonalizationProfile,
+  copiedDefault: string | null,
+): { draft: PersonalizationProfile; copiedDefault: string | null; warning: string | null } {
+  if (copiedDefault === null || draft.assistant_identity !== copiedDefault) {
+    return { draft, copiedDefault: null, warning: null };
+  }
+  const nextDefault = defaultAssistantIdentity(draft.assistant_name);
+  const fieldExceeded = nextDefault.length > IDENTITY_FIELD_LIMIT;
+  const totalExceeded = userAuthoredTotalExcludingIdentity(draft) + nextDefault.length > IDENTITY_TOTAL_LIMIT;
+  if (!fieldExceeded && !totalExceeded) {
+    return {
+      draft: draft.assistant_identity === nextDefault ? draft : { ...draft, assistant_identity: nextDefault },
+      copiedDefault: nextDefault,
+      warning: null,
+    };
+  }
+  return {
+    draft,
+    copiedDefault,
+    warning: fieldExceeded ? IDENTITY_FIELD_WARNING : IDENTITY_TOTAL_WARNING,
+  };
 }
 
 export type PersonalizationPanelProps = {
@@ -87,11 +115,18 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
     onProfileChangeRef.current?.(profile);
   }, [profile]);
 
+  const applyDraft = (nextDraft: PersonalizationProfile) => {
+    const reconciled = reconciledCopy(nextDraft, copiedDefault);
+    setDraft(reconciled.draft);
+    setCopiedDefault(reconciled.copiedDefault);
+    setCopyWarning(reconciled.warning);
+  };
+
   const updateDraft = (
     field: keyof Omit<PersonalizationProfile, 'pinned_preferences' | 'help_areas' | 'learning_enabled'>,
     value: string,
   ) => {
-    setDraft(current => ({ ...current, [field]: value.trim() === '' ? null : value }));
+    applyDraft({ ...draft, [field]: value.trim() === '' ? null : value });
   };
 
   const defaultIdentity = defaultAssistantIdentity(draft.assistant_name);
@@ -104,27 +139,7 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
       setCopiedDefault(null);
       setCopyWarning(null);
     }
-    updateDraft('assistant_identity', value);
-  };
-
-  const handleAssistantNameChange = (value: string) => {
-    const nextName = value.trim() === '' ? null : value;
-    if (copiedDefault !== null && draft.assistant_identity === copiedDefault) {
-      const nextDefault = defaultAssistantIdentity(nextName);
-      const totalExcluding = userAuthoredTotalExcludingIdentity({ ...draft, assistant_name: nextName });
-      if (nextDefault.length <= IDENTITY_FIELD_LIMIT && totalExcluding + nextDefault.length <= IDENTITY_TOTAL_LIMIT) {
-        setCopiedDefault(nextDefault);
-        setCopyWarning(null);
-        setDraft(current => ({ ...current, assistant_name: nextName, assistant_identity: nextDefault }));
-        return;
-      }
-      setCopyWarning(
-        nextDefault.length > IDENTITY_FIELD_LIMIT
-          ? 'Identity still uses the previous name. Shorten Name to keep the default identity within 2,000 characters.'
-          : 'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.',
-      );
-    }
-    updateDraft('assistant_name', value);
+    setDraft({ ...draft, assistant_identity: value.trim() === '' ? null : value });
   };
 
   const copyDefaultIdentity = () => {
@@ -133,7 +148,7 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
     }
     setCopiedDefault(defaultIdentity);
     setCopyWarning(null);
-    setDraft(current => ({ ...current, assistant_identity: defaultIdentity }));
+    setDraft({ ...draft, assistant_identity: defaultIdentity });
   };
 
   const save = async (event: FormEvent) => {
@@ -166,6 +181,8 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
   const clear = async () => {
     setSaving(true);
     setFeedback(null);
+    setCopiedDefault(null);
+    setCopyWarning(null);
     try {
       const kept: PersonalizationProfile = {
         ...EMPTY_PERSONALIZATION_PROFILE,
@@ -304,12 +321,12 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                           value={preference}
                           onChange={event => {
                             const nextValue = event.target.value;
-                            setDraft(current => ({
-                              ...current,
-                              pinned_preferences: current.pinned_preferences.map((item, itemIndex) =>
+                            applyDraft({
+                              ...draft,
+                              pinned_preferences: draft.pinned_preferences.map((item, itemIndex) =>
                                 itemIndex === index ? nextValue : item,
                               ),
-                            }));
+                            });
                           }}
                         />
                         <Button
@@ -318,12 +335,12 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                           className="sm:self-center"
                           aria-label={`Remove pinned preference ${index + 1}`}
                           onClick={() => {
-                            setDraft(current => ({
-                              ...current,
-                              pinned_preferences: current.pinned_preferences.filter(
+                            applyDraft({
+                              ...draft,
+                              pinned_preferences: draft.pinned_preferences.filter(
                                 (_, itemIndex) => itemIndex !== index,
                               ),
-                            }));
+                            });
                             setPreferenceIds(current => current.filter((_, itemIndex) => itemIndex !== index));
                           }}
                         >
@@ -339,7 +356,7 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                     className="mt-3"
                     disabled={draft.pinned_preferences.length >= 12}
                     onClick={() => {
-                      setDraft(current => ({ ...current, pinned_preferences: [...current.pinned_preferences, ''] }));
+                      applyDraft({ ...draft, pinned_preferences: [...draft.pinned_preferences, ''] });
                       setPreferenceIds(current => [...current, nextPreferenceId.current++]);
                     }}
                   >
@@ -373,7 +390,7 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                       id="personalization-assistant-name"
                       className={auiSettingsInputClass()}
                       value={draft.assistant_name ?? ''}
-                      onChange={event => handleAssistantNameChange(event.target.value)}
+                      onChange={event => updateDraft('assistant_name', event.target.value)}
                       placeholder={assistantDisplayName(null)}
                     />
                   </div>
@@ -434,7 +451,12 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                     <p id="personalization-default-identity-label" className="text-sm font-medium text-text-primary">
                       Default identity
                     </p>
-                    <div className="mt-1 block max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-border bg-card-bg p-3 text-sm text-text-secondary">
+                    <div
+                      role="region"
+                      aria-labelledby="personalization-default-identity-label"
+                      tabIndex={0}
+                      className="mt-1 block max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-card-bg p-3 text-sm text-text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring/50"
+                    >
                       {defaultIdentity}
                     </div>
                   </div>

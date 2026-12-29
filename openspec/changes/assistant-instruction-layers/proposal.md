@@ -81,6 +81,7 @@ Only these paths:
 - `packages/trueforge-core/tests/core/runtime/groundingCheck.test.ts`
 - `packages/trueforge-core/tests/core/runtime/contextUtils.test.ts`
 - `packages/trueforge-core/tests/core/runtime/abilityBoundaries.test.ts`
+- `packages/trueforge-core/tests/core/runtime/requestBuildGuard.test.ts` (fixture boundary: the grown static prompt requires a 7,400-character message instead of 8,000 under the 4,096-token context so single counting fits and double counting rejects; the production guard and 512-token safety margin are unchanged)
 - `packages/trueforge-core/tests/core/runtime/noTaskNoTools.test.ts` (rewrite/delete obsolete assertions; replaced by `conversationToolPolicy.test.ts`)
 - `packages/trueforge/src/personalization/profile.ts`
 - `packages/trueforge/src/personalization/backgroundFraming.ts`

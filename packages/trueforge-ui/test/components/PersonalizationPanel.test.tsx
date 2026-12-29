@@ -393,10 +393,15 @@ describe('PersonalizationPanel', () => {
     expect(identity).toHaveAttribute('placeholder', 'How should the assistant act and sound?');
     expect(identity).toHaveAttribute('aria-describedby', 'personalization-identity-help');
     expect(screen.getByText('Leave this empty to use the default identity.')).toBeInTheDocument();
-    expect(screen.getByText('Default identity')).toBeInTheDocument();
-    const output = screen.getByText(defaultAssistantIdentity('Mira'));
-    expect(output).toHaveClass('max-h-40');
-    expect(output).toHaveClass('overflow-y-auto');
+    expect(screen.getByRole('group', { name: 'Default identity' })).toBeInTheDocument();
+    const preview = screen.getByRole('region', { name: 'Default identity' });
+    expect(preview).toHaveTextContent(defaultAssistantIdentity('Mira'));
+    expect(preview).toHaveAttribute('tabindex', '0');
+    expect(preview).toHaveClass('max-h-40');
+    expect(preview).toHaveClass('overflow-y-auto');
+    expect(preview).toHaveClass('whitespace-pre-wrap');
+    expect(preview).toHaveClass('break-words');
+    expect(preview).toHaveClass('focus-visible:ring-2');
     const start = screen.getByRole('button', { name: 'Start from the default' });
     expect(start).toHaveAttribute('type', 'button');
     expect(updateProfile).not.toHaveBeenCalled();
@@ -437,6 +442,112 @@ describe('PersonalizationPanel', () => {
     expect(identity).toHaveValue('Custom identity.');
   });
 
+  it('loads a saved identity and updates the default preview independently of the identity text', async () => {
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: 'Saved identity.' }),
+          updateProfile: async profile => ({ ...profile }),
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    expect(identity).toHaveValue('Saved identity.');
+
+    const preview = screen.getByRole('region', { name: 'Default identity' });
+    expect(preview).toHaveTextContent(defaultAssistantIdentity('Mira'));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Sage' } });
+    expect(preview).toHaveTextContent(defaultAssistantIdentity('Sage'));
+    expect(identity).toHaveValue('Saved identity.');
+  });
+
+  it('replaces an existing identity from the default instead of adding to it', async () => {
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: 'Saved identity.' }),
+          updateProfile: async profile => ({ ...profile }),
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: '  Sage  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
+    expect(identity).toHaveValue(defaultAssistantIdentity('Sage'));
+  });
+
+  it('saves an edited identity verbatim', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({ ...initialProfile, assistant_identity: 'Saved identity.' }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.change(identity, { target: { value: 'A custom identity.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
+
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith(expect.objectContaining({ assistant_identity: 'A custom identity.' })),
+    );
+  });
+
+  it('clears only Identity and saves null, including a whitespace-only value', async () => {
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({
+            ...initialProfile,
+            assistant_identity: 'Saved identity.',
+            learned_profile: '# Learned\n\n- Enjoys woodworking.',
+          }),
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    const identity = await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.change(identity, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
+
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assistant_identity: null,
+          user_profile: 'Values privacy.',
+          learned_profile: '# Learned\n\n- Enjoys woodworking.',
+        }),
+      ),
+    );
+  });
+
   it('disables copying when the default exceeds the field limit', async () => {
     const longName = 'n'.repeat(1_500);
     expect(defaultAssistantIdentity(longName).length).toBeGreaterThan(2_000);
@@ -464,7 +575,18 @@ describe('PersonalizationPanel', () => {
     render(
       <PersonalizationProvider
         api={{
-          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
+          getProfile: async () => ({
+            assistant_name: 'Mira',
+            assistant_identity: null,
+            voice_guidance: null,
+            user_name: null,
+            address_as: null,
+            user_profile: null,
+            pinned_preferences: [],
+            help_areas: [],
+            learned_profile: null,
+            learning_enabled: false,
+          }),
           updateProfile,
           deleteProfile: async () => {},
         }}
@@ -475,12 +597,85 @@ describe('PersonalizationPanel', () => {
 
     const profileField = await screen.findByLabelText('More about you');
     await act(async () => {});
-    fireEvent.change(profileField, { target: { value: 'p'.repeat(4_800) } });
+    fireEvent.change(profileField, { target: { value: 'p'.repeat(2_000) } });
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'u'.repeat(2_000) } });
+    fireEvent.change(screen.getByLabelText('How Mira should address you'), { target: { value: 'a'.repeat(1_000) } });
     fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
     await screen.findByLabelText('Identity');
 
     expect(screen.getByRole('button', { name: 'Start from the default' })).toBeDisabled();
     expect(screen.getByText(/5,500-character total/)).toBeInTheDocument();
+  });
+
+  it('computes copy eligibility from normalized trimmed profile fields', async () => {
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({
+            assistant_name: 'Mira',
+            assistant_identity: null,
+            voice_guidance: null,
+            user_name: null,
+            address_as: null,
+            user_profile: null,
+            pinned_preferences: [],
+            help_areas: [],
+            learned_profile: null,
+            learning_enabled: false,
+          }),
+          updateProfile: async profile => ({ ...profile }),
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    await screen.findByLabelText('More about you');
+    await act(async () => {});
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: ' '.repeat(2_000) + 'u' } });
+    fireEvent.change(screen.getByLabelText('How Mira should address you'), {
+      target: { value: ' '.repeat(2_000) + 'a' },
+    });
+    fireEvent.change(screen.getByLabelText('More about you'), { target: { value: 'p'.repeat(2_000) } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
+    await screen.findByLabelText('Identity');
+
+    expect(screen.getByRole('button', { name: 'Start from the default' })).toBeEnabled();
+    expect(screen.getByText('Leave this empty to use the default identity.')).toBeInTheDocument();
+  });
+
+  it('excludes learned-profile content from the aggregate copy limit', async () => {
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => ({
+            assistant_name: 'Mira',
+            assistant_identity: null,
+            voice_guidance: null,
+            user_name: 'u'.repeat(2_000),
+            address_as: 'a'.repeat(568),
+            user_profile: 'p'.repeat(2_000),
+            pinned_preferences: [],
+            help_areas: [],
+            learned_profile: 'L'.repeat(4_000),
+            learning_enabled: true,
+          }),
+          updateProfile: async profile => ({ ...profile }),
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    await screen.findByLabelText('Identity');
+    await act(async () => {});
+
+    expect(screen.getByRole('button', { name: 'Start from the default' })).toBeEnabled();
+    expect(screen.getByText('Leave this empty to use the default identity.')).toBeInTheDocument();
+    expect(screen.queryByText(/5,500-character total/)).not.toBeInTheDocument();
   });
 
   it('blocks a Name refresh over the field cap with an announced warning and resumes after shortening', async () => {
@@ -524,12 +719,23 @@ describe('PersonalizationPanel', () => {
   });
 
   it('blocks a Name refresh over the total cap with an announced warning and resumes after shortening', async () => {
-    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    const nearLimitProfile: PersonalizationProfile = {
+      assistant_name: 'Mira',
+      assistant_identity: null,
+      voice_guidance: null,
+      user_name: 'u'.repeat(1_500),
+      address_as: 'a'.repeat(1_000),
+      user_profile: 'p'.repeat(2_000),
+      pinned_preferences: [],
+      help_areas: [],
+      learned_profile: null,
+      learning_enabled: false,
+    };
     render(
       <PersonalizationProvider
         api={{
-          getProfile: async () => ({ ...initialProfile, assistant_identity: null }),
-          updateProfile,
+          getProfile: async () => nearLimitProfile,
+          updateProfile: async profile => ({ ...profile }),
           deleteProfile: async () => {},
         }}
       >
@@ -538,17 +744,14 @@ describe('PersonalizationPanel', () => {
     );
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
-    const identity = await screen.findByLabelText('Identity');
+    await screen.findByLabelText('Identity');
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
-    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+    expect(screen.getByLabelText('Identity')).toHaveValue(defaultAssistantIdentity('Mira'));
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Your profile' }));
-    fireEvent.change(screen.getByLabelText('More about you'), { target: { value: 'p'.repeat(4_600) } });
-    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mira' + 'x'.repeat(400) } });
 
-    expect(identity).toHaveValue(defaultAssistantIdentity('Mira'));
+    expect(screen.getByLabelText('Identity')).toHaveValue(defaultAssistantIdentity('Mira'));
     expect(
       screen.getByText('Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.'),
     ).toBeInTheDocument();
@@ -564,5 +767,63 @@ describe('PersonalizationPanel', () => {
         'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.',
       ),
     ).not.toBeInTheDocument();
+  });
+
+  it('refreshes an unedited blocked copy after another profile field is shortened, then saves the new name', async () => {
+    const nearLimitProfile: PersonalizationProfile = {
+      assistant_name: 'Mira',
+      assistant_identity: null,
+      voice_guidance: null,
+      user_name: 'u'.repeat(1_500),
+      address_as: 'a'.repeat(1_000),
+      user_profile: 'p'.repeat(2_000),
+      pinned_preferences: [],
+      help_areas: [],
+      learned_profile: null,
+      learning_enabled: false,
+    };
+    const updateProfile = vi.fn(async (profile: PersonalizationProfile) => ({ ...profile }));
+    render(
+      <PersonalizationProvider
+        api={{
+          getProfile: async () => nearLimitProfile,
+          updateProfile,
+          deleteProfile: async () => {},
+        }}
+      >
+        <PersonalizationPanel />
+      </PersonalizationProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole('tab', { name: 'Assistant profile' }));
+    await screen.findByLabelText('Identity');
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', { name: 'Start from the default' }));
+    const nextName = 'Mira' + 'x'.repeat(150);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: nextName } });
+    expect(
+      screen.getByText('Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Your profile' }));
+    fireEvent.change(screen.getByLabelText('More about you'), { target: { value: 'Short profile.' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Assistant profile' }));
+
+    expect(screen.getByLabelText('Identity')).toHaveValue(defaultAssistantIdentity(nextName));
+    expect(
+      screen.queryByText(
+        'Identity was not updated. Shorten Name or other profile text to stay within 5,500 characters.',
+      ),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save personalization' }));
+    await waitFor(() =>
+      expect(updateProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assistant_name: nextName,
+          assistant_identity: defaultAssistantIdentity(nextName),
+        }),
+      ),
+    );
   });
 });
