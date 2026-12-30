@@ -82,12 +82,19 @@ export type PersonalizationPanelProps = {
 const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfileChange'>> = ({ onProfileChange }) => {
   const assistant = useAssistantDisplayName();
   const { profile, loading, loadError, updateProfile, deleteProfile } = usePersonalization();
-  const [draft, setDraft] = useState<PersonalizationProfile>(profile ?? EMPTY_PERSONALIZATION_PROFILE);
+  const [draftState, setDraftState] = useState<{
+    draft: PersonalizationProfile;
+    copiedDefault: string | null;
+    copyWarning: string | null;
+  }>(() => ({
+    draft: profile ?? EMPTY_PERSONALIZATION_PROFILE,
+    copiedDefault: null,
+    copyWarning: null,
+  }));
+  const { draft, copyWarning } = draftState;
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState<PersonalizationTab>('yours');
   const [feedback, setFeedback] = useState<{ tone: 'error' | 'success'; message: string } | null>(null);
-  const [copiedDefault, setCopiedDefault] = useState<string | null>(null);
-  const [copyWarning, setCopyWarning] = useState<string | null>(null);
 
   // Pinned preferences are plain strings on the wire, with no id of their own. React needs a key
   // that stays put while a row's text changes, so each row gets one here, assigned by position
@@ -108,25 +115,27 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
 
   useEffect(() => {
     const nextProfile = profile ?? EMPTY_PERSONALIZATION_PROFILE;
-    setCopiedDefault(null);
-    setCopyWarning(null);
-    setDraft(nextProfile);
+    setDraftState({ draft: nextProfile, copiedDefault: null, copyWarning: null });
     setPreferenceIds(nextProfile.pinned_preferences.map(() => nextPreferenceId.current++));
     onProfileChangeRef.current?.(profile);
   }, [profile]);
 
-  const applyDraft = (nextDraft: PersonalizationProfile) => {
-    const reconciled = reconciledCopy(nextDraft, copiedDefault);
-    setDraft(reconciled.draft);
-    setCopiedDefault(reconciled.copiedDefault);
-    setCopyWarning(reconciled.warning);
+  const applyDraft = (update: (current: PersonalizationProfile) => PersonalizationProfile) => {
+    setDraftState(current => {
+      const reconciled = reconciledCopy(update(current.draft), current.copiedDefault);
+      return {
+        draft: reconciled.draft,
+        copiedDefault: reconciled.copiedDefault,
+        copyWarning: reconciled.warning,
+      };
+    });
   };
 
   const updateDraft = (
     field: keyof Omit<PersonalizationProfile, 'pinned_preferences' | 'help_areas' | 'learning_enabled'>,
     value: string,
   ) => {
-    applyDraft({ ...draft, [field]: value.trim() === '' ? null : value });
+    applyDraft(current => ({ ...current, [field]: value.trim() === '' ? null : value }));
   };
 
   const defaultIdentity = defaultAssistantIdentity(draft.assistant_name);
@@ -135,20 +144,25 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
   const copyDisabled = defaultExceedsField || defaultExceedsTotal;
 
   const handleIdentityChange = (value: string) => {
-    if (copiedDefault !== null && value !== copiedDefault) {
-      setCopiedDefault(null);
-      setCopyWarning(null);
-    }
-    setDraft({ ...draft, assistant_identity: value.trim() === '' ? null : value });
+    setDraftState(current => {
+      const droppedCopy = current.copiedDefault !== null && value !== current.copiedDefault;
+      return {
+        draft: { ...current.draft, assistant_identity: value.trim() === '' ? null : value },
+        copiedDefault: droppedCopy ? null : current.copiedDefault,
+        copyWarning: droppedCopy ? null : current.copyWarning,
+      };
+    });
   };
 
   const copyDefaultIdentity = () => {
     if (copyDisabled) {
       return;
     }
-    setCopiedDefault(defaultIdentity);
-    setCopyWarning(null);
-    setDraft({ ...draft, assistant_identity: defaultIdentity });
+    setDraftState(current => ({
+      draft: { ...current.draft, assistant_identity: defaultIdentity },
+      copiedDefault: defaultIdentity,
+      copyWarning: null,
+    }));
   };
 
   const save = async (event: FormEvent) => {
@@ -162,7 +176,7 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
         learned_profile:
           draft.learned_profile !== null && draft.learned_profile.trim() !== '' ? draft.learned_profile : null,
       });
-      setDraft(next);
+      setDraftState(current => ({ ...current, draft: next }));
       setFeedback({ tone: 'success', message: 'Personalization saved.' });
     } catch (error) {
       setFeedback({
@@ -188,14 +202,14 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
         learned_profile: profile?.learned_profile ?? null,
         ...(profile?.learning_enabled === undefined ? {} : { learning_enabled: profile.learning_enabled }),
       };
+      let nextDraft: PersonalizationProfile;
       if (kept.help_areas.length > 0 || kept.learned_profile !== null || kept.learning_enabled === true) {
-        setDraft(await updateProfile(kept));
+        nextDraft = await updateProfile(kept);
       } else {
         await deleteProfile();
-        setDraft(EMPTY_PERSONALIZATION_PROFILE);
+        nextDraft = EMPTY_PERSONALIZATION_PROFILE;
       }
-      setCopiedDefault(null);
-      setCopyWarning(null);
+      setDraftState({ draft: nextDraft, copiedDefault: null, copyWarning: null });
       setFeedback({ tone: 'success', message: 'Personalization cleared.' });
     } catch (error) {
       setFeedback({
@@ -322,12 +336,12 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                             value={preference}
                             onChange={event => {
                               const nextValue = event.target.value;
-                              applyDraft({
-                                ...draft,
-                                pinned_preferences: draft.pinned_preferences.map((item, itemIndex) =>
+                              applyDraft(current => ({
+                                ...current,
+                                pinned_preferences: current.pinned_preferences.map((item, itemIndex) =>
                                   itemIndex === index ? nextValue : item,
                                 ),
-                              });
+                              }));
                             }}
                           />
                           <Button
@@ -336,12 +350,12 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                             className="sm:self-center"
                             aria-label={`Remove pinned preference ${index + 1}`}
                             onClick={() => {
-                              applyDraft({
-                                ...draft,
-                                pinned_preferences: draft.pinned_preferences.filter(
+                              applyDraft(current => ({
+                                ...current,
+                                pinned_preferences: current.pinned_preferences.filter(
                                   (_, itemIndex) => itemIndex !== index,
                                 ),
-                              });
+                              }));
                               setPreferenceIds(current => current.filter((_, itemIndex) => itemIndex !== index));
                             }}
                           >
@@ -357,7 +371,10 @@ const PersonalizationPanelContent: FC<Pick<PersonalizationPanelProps, 'onProfile
                       className="mt-3"
                       disabled={draft.pinned_preferences.length >= 12}
                       onClick={() => {
-                        applyDraft({ ...draft, pinned_preferences: [...draft.pinned_preferences, ''] });
+                        applyDraft(current => ({
+                          ...current,
+                          pinned_preferences: [...current.pinned_preferences, ''],
+                        }));
                         setPreferenceIds(current => [...current, nextPreferenceId.current++]);
                       }}
                     >

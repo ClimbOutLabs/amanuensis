@@ -1,4 +1,4 @@
-import { rootAgentIdentity } from '../../src/core/InstructionBuilder';
+import { InstructionBuilder, rootAgentIdentity } from '../../src/core/InstructionBuilder';
 import { defaultAssistantIdentity } from '../../src/core/personas/assistantIdentity';
 
 const LEAD_IN =
@@ -43,9 +43,39 @@ describe('rootAgentIdentity', () => {
     expect(rootAgentIdentity({ assistantName: '  Nata  ' })).toBe(rootAgentIdentity({ assistantName: 'Nata' }));
   });
 
+  it('uses the default identity for a blank saved identity and omits only null', () => {
+    expect(rootAgentIdentity({ assistantName: 'Nata', assistantIdentity: '' })).toBe(
+      rootAgentIdentity({ assistantName: 'Nata' }),
+    );
+    expect(rootAgentIdentity({ assistantName: 'Nata', assistantIdentity: '   ' })).toBe(
+      rootAgentIdentity({ assistantName: 'Nata' }),
+    );
+    expect(rootAgentIdentity({ assistantName: 'Nata', assistantIdentity: 'A blunt pirate tester.' })).toBe(
+      `${LEAD_IN}\n\nA blunt pirate tester.`,
+    );
+  });
+
   it('matches the shared default identity helper for direct callers', () => {
     expect(defaultAssistantIdentity('Nata')).toContain('You are Nata, chief of staff to the person you work for.');
     expect(defaultAssistantIdentity(null)).toContain('You are Aman, chief of staff to the person you work for.');
     expect(defaultAssistantIdentity('  Nata  ')).toBe(defaultAssistantIdentity('Nata'));
+  });
+});
+
+describe('InstructionBuilder CDATA escaping', () => {
+  it('splits any CDATA terminator in escaped content so it stays inside one section', () => {
+    const hostile = 'before ]]> after ]]> done';
+    const builder = new InstructionBuilder('system-prompt').addSection('hostile', hostile, true);
+
+    const rendered = builder.build();
+    expect(rendered).toBe(
+      '<system-prompt>\n<hostile><![CDATA[\nbefore ]]]]><![CDATA[> after ]]]]><![CDATA[> done\n]]></hostile>\n</system-prompt>',
+    );
+    const prefix = '<hostile><![CDATA[\n';
+    const suffix = '\n]]></hostile>';
+    const start = rendered.indexOf(prefix);
+    const body = rendered.slice(start + prefix.length, rendered.indexOf(suffix, start));
+    expect(body.replaceAll(']]]]><![CDATA[>', ']]>')).toBe(hostile);
+    expect(rendered.match(/^]]><\/hostile>$/gm)).toHaveLength(1);
   });
 });

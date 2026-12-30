@@ -9,13 +9,14 @@ import {
 type Baseline = { total: number; rows: Record<string, number> };
 
 /**
- * Measured 2026-12-29 from scratch for the assistant-prompt-layers change. All five setups were
- * re-measured from the base rows: agent-identity now carries the host precedence lead-in plus the
- * default identity (or a saved identity), no-task-no-tools is replaced by operating-rules and
- * conversation-tool-policy, and tool rows were refreshed to the current prompt. Every built-in tool
- * is sent from the first call and bundle guidance is read on demand. The same on every turn, since
- * nothing the message says changes the request; the memory provider's tools are not captured yet,
- * so they are not counted. The 5% headroom was not widened.
+ * Measured 2026-12-29 from scratch for the assistant-prompt-layers change. Rows this PR changed:
+ * no-task-no-tools is removed; operating-rules and conversation-tool-policy are added;
+ * agent-identity now carries the host precedence lead-in plus the default (or saved) identity; and
+ * the enclosing agent-capabilities row reflects those children. Tool rows and current-date were
+ * also refreshed because the October baseline was stale, not because this PR changed them. Every
+ * built-in tool is sent from the first call and bundle guidance is read on demand. The same on
+ * every turn, since nothing the message says changes the request; the memory provider's tools are
+ * not captured yet, so they are not counted. The 5% headroom was not widened.
  */
 const BASELINE: Record<PersonalInstanceName, Baseline> = {
   personal: {
@@ -134,6 +135,10 @@ const BASELINE: Record<PersonalInstanceName, Baseline> = {
     },
   },
 
+  /**
+   * Measured 2026-11-12: the personal setup before email is connected, so the offer to connect it
+   * (its instruction and its two tools) is sent. Its own case, so growth in the offer text is caught.
+   */
   'personal-with-connection-offer': {
     total: 11004,
     rows: {

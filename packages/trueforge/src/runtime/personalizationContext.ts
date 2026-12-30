@@ -10,9 +10,9 @@ export function personalizationContextCapability(input: {
    * Person-authored profile fields recorded as person text. Excludes the model-generated
    * learned profile, whose content must not acquire trusted provenance.
    */
-  personText?: string | null | undefined;
+  personText: string | null;
   /** A non-blank saved assistant identity from the default speaker, recorded as person text. */
-  savedIdentityText?: string | null | undefined;
+  savedIdentityText: string | null;
   /** DR-03: re-reads LP visibility before every iteration; the builder then re-renders from the getter. */
   refreshContext?: (() => Promise<void>) | undefined;
 }): AgentCapability {

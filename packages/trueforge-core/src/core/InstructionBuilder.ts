@@ -54,9 +54,9 @@ import { defaultAssistantIdentity } from './personas/assistantIdentity';
 export interface RootAgentNames {
   assistantName?: string | null | undefined;
   /**
-   * The effective assistant identity text from Personalization. `undefined` uses the default
-   * identity for direct callers, `null` omits the root identity section (a persona turn), and a
-   * string renders verbatim after the host precedence lead-in.
+   * The effective assistant identity text from Personalization. `undefined` or a blank string
+   * uses the default identity for direct callers, `null` omits the root identity section (a
+   * persona turn), and a non-blank string renders verbatim after the host precedence lead-in.
    */
   assistantIdentity?: string | null | undefined;
   /**
@@ -78,7 +78,10 @@ export function rootAgentIdentity({ assistantName, assistantIdentity }: RootAgen
   if (assistantIdentity === null) {
     return '';
   }
-  const effective = assistantIdentity ?? defaultAssistantIdentity(assistantName);
+  const effective =
+    assistantIdentity === undefined || assistantIdentity.trim() === ''
+      ? defaultAssistantIdentity(assistantName)
+      : assistantIdentity;
   return `${IDENTITY_PRECEDENCE_LEAD_IN}\n\n${effective}`;
 }
 
@@ -151,7 +154,10 @@ export class InstructionBuilder {
 
     const body = inner.join('\n\n');
     if (this.escapeContent) {
-      return `<${this.currentTag}><![CDATA[\n${body}\n]]></${this.currentTag}>`;
+      // Split any CDATA terminator so untrusted text cannot close the section, even if a
+      // direct caller bypasses the schema that rejects `]]>`.
+      const cdata = body.replaceAll(']]>', ']]]]><![CDATA[>');
+      return `<${this.currentTag}><![CDATA[\n${cdata}\n]]></${this.currentTag}>`;
     }
     return `<${this.currentTag}>\n${body}\n</${this.currentTag}>`;
   }

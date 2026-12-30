@@ -110,7 +110,12 @@ describe('personalization context', () => {
     const complete: PersonalizationProfile = { ...profile, digest: personalizationDigest(profile) };
     const context = buildPersonalizationContext(complete);
     const builder = InstructionBuilder.createSystemPrompt('root');
-    const capability = personalizationContextCapability({ context, webSearch: createWebSearchTurnState() });
+    const capability = personalizationContextCapability({
+      context,
+      webSearch: createWebSearchTurnState(),
+      personText: null,
+      savedIdentityText: null,
+    });
     capability.instructionBuilders?.[0]?.(builder);
 
     expect(context.profile_revision).toBe(2);
@@ -136,8 +141,24 @@ describe('personalization context', () => {
     const context = buildPersonalizationContext(complete);
 
     const webSearch = createWebSearchTurnState();
-    expect(personalizationCapabilitiesForTurn({ context, isSubAgent: false, webSearch })).toHaveLength(1);
-    expect(personalizationCapabilitiesForTurn({ context, isSubAgent: true, webSearch })).toEqual([]);
+    expect(
+      personalizationCapabilitiesForTurn({
+        context,
+        isSubAgent: false,
+        webSearch,
+        personText: null,
+        savedIdentityText: null,
+      }),
+    ).toHaveLength(1);
+    expect(
+      personalizationCapabilitiesForTurn({
+        context,
+        isSubAgent: true,
+        webSearch,
+        personText: null,
+        savedIdentityText: null,
+      }),
+    ).toEqual([]);
   });
 
   it("counts a site and an address in person-authored profile fields as the person's own to use", async () => {
@@ -261,6 +282,8 @@ describe('personalization context', () => {
     const capability = personalizationContextCapability({
       context: () => buildPersonalizationContext(complete, { includeLearnedProfile: includeLearned }),
       webSearch: createWebSearchTurnState(),
+      personText: null,
+      savedIdentityText: null,
       refreshContext: async () => {
         includeLearned = false;
       },
@@ -488,6 +511,15 @@ describe('root identity from the profile', () => {
       personName: undefined,
       assistantIdentity: defaultAssistantIdentity(undefined),
     });
+  });
+
+  it('falls back to the default identity for blank saved identities and keeps nonblank text verbatim', () => {
+    const fallback = defaultAssistantIdentity(profile.assistant_name);
+    expect(rootIdentityNames({ ...profile, assistant_identity: '' }).assistantIdentity).toBe(fallback);
+    expect(rootIdentityNames({ ...profile, assistant_identity: '   ' }).assistantIdentity).toBe(fallback);
+    expect(rootIdentityNames({ ...profile, assistant_identity: 'A blunt pirate tester.' }).assistantIdentity).toBe(
+      'A blunt pirate tester.',
+    );
   });
 
   it('renders the static identity from the assistant name only, never the person name', () => {

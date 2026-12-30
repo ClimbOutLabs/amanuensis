@@ -17,8 +17,8 @@ export function personalizationCapabilitiesForTurn(input: {
   isSubAgent: boolean;
   webSearch: WebSearchTurnState;
   refreshContext?: (() => Promise<void>) | undefined;
-  personText?: string | null | undefined;
-  savedIdentityText?: string | null | undefined;
+  personText: string | null;
+  savedIdentityText: string | null;
 }): AgentCapability[] {
   const resolved = typeof input.context === 'function' ? input.context() : input.context;
   if (input.isSubAgent || (resolved === undefined && input.refreshContext === undefined)) {

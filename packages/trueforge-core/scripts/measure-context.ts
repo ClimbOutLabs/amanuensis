@@ -14,8 +14,8 @@
  * Usage (from packages/trueforge-core):
  *   pnpm measure:context
  */
+import { rootAgentIdentity } from '../src/core/InstructionBuilder';
 import { estimateTokensForString } from '../src/core/llm/usage';
-import { defaultAssistantIdentity } from '../src/core/personas/assistantIdentity';
 import {
   ABILITY_BOUNDARIES_PROMPT,
   CONVERSATION_TOOL_POLICY_PROMPT,
@@ -43,7 +43,7 @@ interface Row {
 
 // Static sections measurable without runtime instantiation.
 const rows: Row[] = [
-  { section: 'system: agent-identity', tokens: tokens(defaultAssistantIdentity(undefined)) },
+  { section: 'system: agent-identity', tokens: tokens(rootAgentIdentity({})) },
   { section: 'system: internal-messages', tokens: tokens(INTERNAL_SYSTEM_PROMPT) },
   { section: 'system: untrusted-tool-output', tokens: tokens(UNTRUSTED_TOOL_OUTPUT_PROMPT) },
   {
