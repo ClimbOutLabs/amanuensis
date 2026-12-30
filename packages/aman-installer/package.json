@@ -17,6 +17,7 @@
     "launch-check": "node scripts/launch-check.mjs",
     "lint": "eslint src",
     "release": "node src/release/tool.ts",
+    "test:weekly": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=../../scripts/weekly/node-reporter.mjs --test-reporter-destination=\"$RUNNER_TEMP/weekly-tests.json\" \"tests/**/*.test.ts\"",
     "test": "node --test \"tests/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"
   },

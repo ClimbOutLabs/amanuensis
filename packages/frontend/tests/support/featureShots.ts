@@ -55,6 +55,7 @@ function shotRoot(): Promise<string> {
 
 /** What a person needs to read a picture: the test it came from, what the test did and what should show. */
 interface ShotNote {
+  revision?: string;
   test: string;
   did: string;
   expect: string;
@@ -62,22 +63,23 @@ interface ShotNote {
   passed: boolean | null;
 }
 
-let runningTest = '';
-const notesOfRunningTest = new Map<string, ShotNote>();
+const running: { name: string; notes: Map<string, ShotNote> }[] = [];
 
 async function writeNote({ file, note }: { file: string; note: ShotNote }): Promise<void> {
   await writeFile(file, `${JSON.stringify(note, null, 2)}\n`);
 }
 
-// Each test file runs alone, so these hooks see every test of the file that imports this helper.
+// A serial subtest owns its own pictures. Restore the parent when the child ends.
 beforeEach(t => {
-  runningTest = t.name;
-  notesOfRunningTest.clear();
+  running.push({ name: t.name, notes: new Map() });
 });
 afterEach(async t => {
-  // Older Node type definitions do not list `passed`, so it is read with a guard.
+  const current = running.pop();
+  if (current === undefined) {
+    return;
+  }
   const passed = 'passed' in t && typeof t.passed === 'boolean' ? t.passed : null;
-  for (const [file, note] of notesOfRunningTest) {
+  for (const [file, note] of current.notes) {
     await writeNote({ file, note: { ...note, passed } });
   }
 });
@@ -101,9 +103,10 @@ async function shotPath({
   const folder = join(await shotRoot(), featureSetOf(surface));
   await mkdir(folder, { recursive: true });
   const name = `${surface.replace(':', '.')}--${failed ? 'FAILED-' : ''}${step}`;
-  const note: ShotNote = { test: runningTest, did, expect, passed: null };
+  const revision = process.env['GITHUB_SHA'];
+  const note: ShotNote = { test: running.at(-1)?.name ?? '', did, expect, passed: null, ...(revision && { revision }) };
   const noteFile = join(folder, `${name}.json`);
-  notesOfRunningTest.set(noteFile, note);
+  running.at(-1)?.notes.set(noteFile, note);
   await writeNote({ file: noteFile, note });
   return join(folder, `${name}.png`);
 }
