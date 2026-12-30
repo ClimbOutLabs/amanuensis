@@ -1,7 +1,7 @@
 /**
  * The Email connector over the real route: registered at boot as a terminal install does, loaded by the server's own
  * connection lookup, and mounted by the real turn resolver. The sidecar publishes no tool annotations, so its reads
- * must run on the host's own word that they are reads, while a draft still asks and a send needs an approved draft.
+ * must run on the host's own word that they are reads, while a draft still asks and a send asks on its own card.
  */
 import { AgentSpecSchema, TurnResourceResolver } from '@truefoundry/trueforge-core/agent-session';
 import { allowsChatApproval, allowsToolGrant } from '@truefoundry/trueforge-core/core/mcp/approvalGrant';
@@ -110,13 +110,16 @@ describe('the Email connector on the real tool route', () => {
     expect(draft.is_approval_required).toBe(true);
     expect(allowsChatApproval(draft)).toBe(false);
     expect(allowsToolGrant(draft)).toBe(false);
-    // A send with no approved draft shows no card at all: it is refused, and told to save a draft first.
+    // A send with no approved draft asks on its own send card: no draft is needed first.
     const send = await email.toolCallInfo({ name: 'send_email', arguments: message }, true);
-    expect(send.is_approval_required).toBe(false);
-    expect(send.pre_dispatch_failure?.message).toContain('save_draft');
+    expect(send.is_approval_required).toBe(true);
+    expect(send.pre_dispatch_failure).toBeUndefined();
+    expect(send.tier3_card?.email?.action).toBe('send');
+    expect(allowsChatApproval(send)).toBe(false);
+    expect(allowsToolGrant(send)).toBe(false);
   }
 
-  it('reads, lists and searches mail with no card right after boot, a draft asks, and a send with no draft is refused', async () => {
+  it('reads, lists and searches mail with no card right after boot, a draft asks, and a send with no draft asks on its own card', async () => {
     await registerMailConnector({
       url: sidecar.url,
       mcpServerStore: new SqliteMcpServerStore(server.db()),

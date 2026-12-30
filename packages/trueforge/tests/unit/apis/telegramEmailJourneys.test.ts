@@ -248,11 +248,18 @@ describe('an email the person asks for in Telegram', () => {
   );
 
   it(
-    'is not sent, and the bot offers no buttons, when it is asked for with no approved draft',
+    'is not sent until the person taps, and the bot offers the send buttons, when it is asked for with no approved draft',
     async () => {
       await askInTelegram({ tool: 'send_email', turns: 1 });
-      expect((await botMessages()).filter(message => message.inline_buttons !== undefined)).toEqual([]);
+      const send = await approvalMessage();
+      for (const shown of [EMAIL.recipients[0], EMAIL.subject, EMAIL.body, HOME_ACCOUNT]) {
+        expect(send.text).toContain(shown);
+      }
       expect(sent()).toEqual([]);
+
+      await tap({ callback_data: send.approve.callback_data, from: PERSON });
+      await turnsSettled(2);
+      expect(sent()).toEqual([{ name: 'send_email', arguments: { ...EMAIL, account_name: HOME_ACCOUNT } }]);
     },
     TURN_TIMEOUT_MS,
   );
