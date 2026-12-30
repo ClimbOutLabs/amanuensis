@@ -45,6 +45,8 @@ import {
   kindHasSection,
   moveFactToEarlier,
   newMemoryPage,
+  OWN_WORDS_SOURCES,
+  pageFacts,
   PageKindSchema,
   pagePath,
   pageSummary,
@@ -59,6 +61,7 @@ import {
 } from './memoryPages';
 import { commitPageChange } from './memoryPageWriter';
 import { holdsLinkOrAddress, isPersonsOwnStatement, keepFactsFromPerson } from './memorySummarize';
+import { foldName } from './pageSlug';
 import { pageKey } from './pageSortPrompt';
 import {
   cleanLine,
@@ -264,9 +267,45 @@ function saidFact({ text, id, today }: { text: string; id: string; today: string
 }
 
 /** A line asked to be kept that is not in the person's typed words: a current fact, marked as read content. */
-function readFact({ text, id, today }: { text: string; id: string; today: string }) {
-  return statementWith({ text, id, src: 'read_content', since: today });
+function readFact({
+  text,
+  id,
+  today,
+  receipt,
+}: {
+  text: string;
+  id: string;
+  today: string;
+  receipt?: string | undefined;
+}) {
+  return statementWith({ text, id, src: 'read_content', since: today, receipt });
 }
+
+/** Text folded for phrase matching: lower case, accents dropped, and punctuation treated as spacing. */
+function foldedPhrase(text: string): string {
+  return ` ${foldName(text)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()
+    .replace(/\s+/g, ' ')} `;
+}
+
+/** Whether the folded text holds the whole folded phrase, so a name matches only as whole words. */
+function holdsPhrase({ text, phrase }: { text: string; phrase: string }): boolean {
+  const needle = foldedPhrase(phrase);
+  return needle.trim() !== '' && foldedPhrase(text).includes(needle);
+}
+
+/** The sentence the model gets when a fact is not the person's words and nothing read in the chat supports it. */
+const NO_OUTSIDE_EVIDENCE_MESSAGE =
+  'Nothing was saved, because that is not in the words the user typed and nothing read in this chat supports it. Tell the user in one plain line that you did not save it, and ask them to say it in their own words or ask you to read the source first.';
+
+/** The sentence the model gets when the person's message does not say which page a fact belongs to. */
+const NO_ASSIGNMENT_MESSAGE =
+  'Nothing was saved, because the user did not say which person or matter this belongs to. Tell the user in one plain line that you did not save it, and ask them to name the person or matter it belongs to.';
+
+/** The sentence the model gets when the person's message does not say which page an update belongs to. */
+const NO_ASSIGNMENT_UPDATE_MESSAGE =
+  'Nothing was changed, because the user did not say which person or matter this update belongs to. Tell the user in one plain line that you did not change it, and ask them to name the person or matter it belongs to.';
 
 /** Whether a saved line counts as the person's own words, by the page loader's one rule. */
 function isOwnLine(at: FactLocation): boolean {
@@ -359,7 +398,7 @@ export class MemoryPagesToolSet extends LocalToolMCP {
         name: UPDATE_FACT_TOOL_NAME,
         requiresNetwork: false,
         description:
-          "Change a saved fact, when the user says it is no longer true. The old line moves to Earlier and the new one replaces it. A line in the user's own words is replaced only by words they typed; other words are added beside it. Say it is changed only after this succeeds.",
+          "Change a saved fact, when the user says it is no longer true. When their message names the old line itself, that line moves to Earlier and the new one replaces it. Otherwise the new line is added beside the old one, which stays as the earlier observation. A line in the user's own words is replaced only by words they typed; other words are added beside it. Say it is changed only after this succeeds.",
         schema: UpdateFactToolSchema,
         annotations,
         handler: input => this.#run(() => this.#update(input)),
@@ -490,7 +529,13 @@ export class MemoryPagesToolSet extends LocalToolMCP {
           'That page is too long to show. Tell the user in one plain line, and that they can shorten it by hand.',
         );
       }
-      watch.noteBlock({ holdsOutsideText: pageHoldsOutsideText(page) });
+      watch.noteBlock({
+        holdsOutsideText: pageHoldsOutsideText(page),
+        // A line Aman worked out is its own wording, not something read, so it grounds nothing.
+        readTexts: pageFacts(page)
+          .filter(at => !OWN_WORDS_SOURCES.has(at.fact.marker.src) && at.fact.marker.src !== 'inferred')
+          .map(at => at.fact.text),
+      });
       return toolResultResponse({ text: shown });
     } catch (error) {
       return this.#readFailed(error);
@@ -578,6 +623,91 @@ export class MemoryPagesToolSet extends LocalToolMCP {
   #isOwn(text: string): boolean {
     const { watch, personName } = this.#options;
     return isPersonsOwnStatement({ text, personText: watch.personText, personName });
+  }
+
+  /**
+   * The evidence decision remember_fact uses for words that are not the person's own. The words are
+   * supported only by the words themselves having reached the model from a source: a successful verified
+   * read tied to this subject by its receipt, or a read or a shown memory line that holds the exact
+   * words. Nothing else supports them: not a read that merely happened, not words the assistant itself
+   * wrote in a reply or a note it kept, and not a short reply of the person's, which never authorizes
+   * any sentence of a preceding assistant message. Returns the receipt to keep on the saved line when a
+   * verified read supplied the words, and through `subjectReceipt` that same receipt when it also ties
+   * the words to this subject, which is what establishes an assignment on its own. update_fact does not
+   * use this decision: it keeps its stricter rule, the person's own sentence or a receipt tied to the
+   * subject.
+   */
+  #outsideEvidence({ text, subject }: { text: string; subject: string }): {
+    supported: boolean;
+    receipt: string | undefined;
+    subjectReceipt: string | undefined;
+  } {
+    const { watch } = this.#options;
+    const receipt = watch.sourceForUpdate({ text, subject });
+    if (receipt !== undefined) {
+      return { supported: true, receipt, subjectReceipt: receipt };
+    }
+    const read = watch.sourceFromRead({ text });
+    if (read !== undefined) {
+      return { supported: true, receipt: read.receipt, subjectReceipt: undefined };
+    }
+    return { supported: false, receipt: undefined, subjectReceipt: undefined };
+  }
+
+  /**
+   * Whether the words that would assign this statement name two pages at once: the person's message or
+   * the statement itself names this page and also names another page in the same breath. Then the
+   * assignment is unresolved, however the caller chose, and nothing is filed on either page.
+   */
+  async #twoPagesNamed({
+    found,
+    text,
+    kind,
+  }: {
+    found: PageRef;
+    text: string;
+    kind: PageKind | undefined;
+  }): Promise<boolean> {
+    const index = await loadAliasIndex({ vaultDir: this.#options.vaultDir, persist: true });
+    const { watch } = this.#options;
+    for (const evidence of [watch.personText, text]) {
+      const matches = matchAliases({ index, text: evidence }).filter(
+        match => kind === undefined || match.kind === kind,
+      );
+      const namesThis = matches.some(match => match.kind === found.kind && match.slug === found.slug);
+      const namesAnother = matches.some(match => match.kind !== found.kind || match.slug !== found.slug);
+      if (namesThis && namesAnother) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Whether this statement is tied to this page by something stronger than the caller naming the page. The
+   * tie can be the person's message naming the page by its title or a nickname, the statement itself naming
+   * it, or a read receipt whose supported words name the subject. A bare yes names nothing, so it ties
+   * nothing, however many candidates the assistant listed before it.
+   */
+  #assignmentEstablished({
+    found,
+    title,
+    text,
+    receipt,
+  }: {
+    found: PageRef;
+    title: string;
+    text: string;
+    receipt: string | undefined;
+  }): boolean {
+    if (receipt !== undefined) {
+      return true;
+    }
+    const { watch } = this.#options;
+    const names = [found.page.frontMatter.title, ...found.page.frontMatter.aliases, title];
+    return names.some(
+      name => holdsPhrase({ text: watch.personText, phrase: name }) || holdsPhrase({ text, phrase: name }),
+    );
   }
 
   /** One change under the lock, with its history entry and the page lookup. */
@@ -695,6 +825,26 @@ export class MemoryPagesToolSet extends LocalToolMCP {
         if (!own && input.about_writing === true) {
           return { saved: false, message: WRITING_RULE_NOT_OWN_MESSAGE };
         }
+        const evidence: { supported: boolean; receipt: string | undefined; subjectReceipt: string | undefined } = own
+          ? { supported: true, receipt: undefined, subjectReceipt: undefined }
+          : this.#outsideEvidence({ text: text.text, subject: title });
+        if (!evidence.supported) {
+          return { saved: false, message: NO_OUTSIDE_EVIDENCE_MESSAGE };
+        }
+        if (
+          found !== undefined &&
+          !own &&
+          evidence.subjectReceipt === undefined &&
+          (await this.#twoPagesNamed({ found, text: text.text, kind: input.kind }))
+        ) {
+          return { saved: false, message: NO_ASSIGNMENT_MESSAGE };
+        }
+        if (
+          found !== undefined &&
+          !this.#assignmentEstablished({ found, title, text: text.text, receipt: evidence.subjectReceipt })
+        ) {
+          return { saved: false, message: NO_ASSIGNMENT_MESSAGE };
+        }
         const page = found?.page ?? newMemoryPage({ kind, title });
         const saying = currentFactsSaying({ page, text: text.text });
         // The person's own words are a new line even when something read already says the same.
@@ -711,7 +861,9 @@ export class MemoryPagesToolSet extends LocalToolMCP {
         const id = uniqueFactId({ page, newId });
         const withFact = addFact(page, {
           section,
-          fact: own ? saidFact({ text: text.text, id, today }) : readFact({ text: text.text, id, today }),
+          fact: own
+            ? saidFact({ text: text.text, id, today })
+            : readFact({ text: text.text, id, today, receipt: evidence.receipt }),
         });
         await write({ kind, slug, page: withFact });
         if (found === undefined && !own) {
@@ -765,15 +917,29 @@ export class MemoryPagesToolSet extends LocalToolMCP {
             message: 'Nothing was changed. Ask the person for the updated fact in their own words.',
           };
         }
+        // A single-part line of the person's own is protected in a turn that has read outside text, and
+        // that refusal comes before the assignment check, since it is about the line, not the page.
+        const multiPart = /[;]|[.!?]\s/u.test(at.fact.text);
+        if (own && !multiPart) {
+          const refused = this.#ownLineRefusal(at);
+          if (refused !== undefined) {
+            return { saved: false, message: refused };
+          }
+        }
+        if (!this.#assignmentEstablished({ found: ref, title, text: after.text, receipt })) {
+          return { saved: false, message: NO_ASSIGNMENT_UPDATE_MESSAGE };
+        }
         const fact = (page: MemoryPage) => {
           const id = uniqueFactId({ page, newId });
           return own
             ? saidFact({ text: after.text, id, today })
             : statementWith({ text: after.text, id, src: 'read_content', since: today, receipt });
         };
-        // Only the person's own typed words replace a line of their own. Other words are added beside it.
-        const compound = /[;]|[.!?]\s/u.test(at.fact.text);
-        if (!own || compound) {
+        // A prior line is retired only for an explicitly scoped replacement, where the person's message
+        // itself names the old line in its own words. Every other update is additive and dated, so the old
+        // line stays as the earlier observation with its own date and source.
+        const scoped = foldName(watch.personText).includes(foldName(before.text));
+        if (!own || !scoped) {
           if (currentFactsSaying({ page: ref.page, text: after.text }).length > 0) {
             return { saved: false, unchanged: true, message: 'That is already saved. Nothing was changed.' };
           }
