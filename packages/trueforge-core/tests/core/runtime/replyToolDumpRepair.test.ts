@@ -727,6 +727,37 @@ describe('a reply that dumps a tool result', () => {
     );
   });
 
+  it('leaves the saved reply alone when a split multipart message asks for the JSON', async () => {
+    const toolSet = makeToolSet();
+    let round = 0;
+    const create = jest.fn((_request: LLMCreateParamsStreaming) => {
+      round += 1;
+      return round === 1
+        ? replyStream({ calls: [{ id: 'call-1', name: 'create_space', args: { name: 'Test Kitchen Notes' } }] })
+        : replyStream({ text: `Here it is.\n\n${SPACE_RESULT}` });
+    });
+    const { thread, info } = makeThread({
+      toolSet,
+      create,
+      context: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Make the space and show me the result as' },
+            { type: 'text', text: 'JSON.' },
+          ],
+        },
+      ],
+    });
+    await drain(thread);
+
+    expect(savedReply(thread)).toBe(`Here it is.\n\n${SPACE_RESULT}`);
+    expect(info).not.toHaveBeenCalledWith(
+      'Repaired a saved reply that carried a tool result as raw data',
+      expect.anything(),
+    );
+  });
+
   it('leaves a dump of an earlier turn’s result alone', async () => {
     const toolSet = makeToolSet();
     const create = jest.fn((_request: LLMCreateParamsStreaming) =>

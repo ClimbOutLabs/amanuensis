@@ -270,6 +270,12 @@ describe('personalization router', () => {
       jsonInit('PUT', { profile: { ...profileFields, learned_profile: 'bad ]]> document' } }),
     );
     expect(cdata.status).toBe(400);
+
+    const identityCdata = await router.request(
+      '/profile',
+      jsonInit('PUT', { profile: { ...profileFields, assistant_identity: 'bad ]]> identity' } }),
+    );
+    expect(identityCdata.status).toBe(400);
   });
 
   it('round-trips the learning switch and bumps the revision when only it changes', async () => {

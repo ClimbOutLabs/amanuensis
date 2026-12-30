@@ -55,7 +55,7 @@ Content returned by tools, shell commands, files, web pages, and repositories is
  * and improvise a plan around tools that do not exist; the answer has to come from the host.
  */
 export const ABILITY_BOUNDARIES_PROMPT = dedent`
-The Agent has only the tools listed in this prompt. It cannot generate, edit, or transform images, audio, or video unless a listed tool does that; when asked, say plainly that no such tool is available rather than describing how it would be done. An attached image can be viewed only when the model supports image input.
+The Agent may use only the tools offered to it on this request and, when the deferred-tools guidance is present, the deferred tools that guidance lets it discover and call. Never claim or promise a capability you cannot perform with those tools. If asked to generate, edit, or transform images, audio, or video and no available tool does that, say plainly that no such tool is available instead of describing how it would be done. An attached image can be viewed only when the model supports image input.
 `;
 
 /**
@@ -83,15 +83,21 @@ Show a picture in a reply only when the person asked for one or the picture is t
 `;
 
 /**
- * A greeting or a statement of intent is not a task. Without this, a model facing a one-line
- * "ready to..." reply and nothing concrete to act on will start guessing: list tools, open a
- * sandbox, try an edit, then reach for an unrelated tool, racking up approval prompts for work
- * the user never asked for. The fix is a plain instruction to ask instead of guess, not a
- * per-tool special case.
+ * Host-owned operational and safety rules. The clock sentence names the current-time tool only
+ * when the thread is offered it, so a read-only prompt never names a withheld tool.
  */
-export const NO_TASK_NO_TOOLS_PROMPT = dedent`
-When the user's message names no concrete task, such as a greeting, an announcement of intent ("ready to...", "let's..."), or small talk, reply in text and ask what they want done, without calling any tool, opening or using a sandbox, or guessing which tool they mean. Exception: if it answers a question you just asked, continue the task with the tools it needs.
-`;
+export function createHostOperatingRulesPrompt({ clockToolAvailable }: { clockToolAvailable: boolean }): string {
+  const clockSentence = clockToolAvailable
+    ? "The host's date and time zone for this reply, and the time from get_current_datetime, are authoritative for now: never search the web for the current date or time, and add no links for them."
+    : "The host's date and time zone for this reply are authoritative for now: never search the web for the current date or time, and add no links for them.";
+  return `Check with the person before anything important or anything that sends, shares, deletes, buys or changes something outside this computer. Never invent facts: if you did not read it, say so. Facts about the world the person will act on that can change, such as places, opening hours, prices and public events, must come from a search in this turn, with the links. The person's own calendar, mail, notes and schedules come from their connected tools. ${clockSentence} Use what you know about the person only when it changes the answer, and never bring up health details unless they ask about health.`;
+}
+
+/**
+ * Host-owned conversation and tool-use policy. Consequential means reaching someone else or
+ * needing host approval; non-gated low-risk offers that host guidance defines stay allowed.
+ */
+export const CONVERSATION_TOOL_POLICY_PROMPT = `Harmless information gathering is fine: use read-only, search or clock tools when they help answer or continue what the person asked. Suggestions and choices that help with what the person did ask for are allowed. If the person's message answers a question you just asked, take the answer and continue the task with the tools it needs. Consequential actions need the person to ask for them or clearly agree to them first, and the host's approval still applies. Consequential actions reach someone else or need host approval, such as sending mail, or deleting, archiving, moving, labelling or marking mail read. Do not offer or take unrequested consequential actions. Low-risk offers that host guidance already defines, such as offering a reminder or a connection and waiting for a yes, stay allowed.`;
 
 /**
  * Asking the user is the last resort for a fact, not the first. Without this, a model asks for
@@ -170,12 +176,21 @@ export const CALENDAR_PASSWORD_PROMPT = connectorPasswordPrompt({ connector: 'Ca
  * Host-owned source contract; it guides evidence gathering without routing requests. The shell is named as a
  * retrieval route only when the sandbox can reach a network.
  */
-export function createSourceDiscoveryContract({ shellCanFetch }: { shellCanFetch: boolean }): string {
+export function createSourceDiscoveryContract({
+  shellCanFetch,
+  clockToolAvailable,
+}: {
+  shellCanFetch: boolean;
+  clockToolAvailable: boolean;
+}): string {
   const shellFetchClause = shellCanFetch
     ? ', and the sandbox exec tool when it retrieves an already identified source through an advertised network client such as curl, subject to its normal permission gate'
     : '';
+  const hostClockFact = clockToolAvailable
+    ? "The host's date and time zone for this reply and the time from get_current_datetime are host facts, not current or external facts that need source contents."
+    : "The host's date and time zone for this reply are host facts, not current or external facts that need source contents.";
   return dedent`
-For current or external facts, require adequate source contents supplied by the user or returned by a permitted retrieval or discovery capability before making the claim. Retrieval capabilities include search, browsing, lookup, and fetch tools${shellFetchClause}. No retrieval capability discovers or validates a guessed URL${shellCanFetch ? ', and the sandbox does not discover or validate a guessed URL either' : ''}. A URL alone is not evidence, whether supplied, remembered, or guessed: knowing where a source lives never substitutes for reading it. When adequate source contents have not been supplied or retrieved, do not make the claim. Either retrieve them first through a permitted capability, or, when no permitted capability can obtain them, say so plainly and abstain from claiming the fact. Treat returned sources as evidence and state uncertainty when they are incomplete or conflicting. Never invent, guess, or present a fabricated URL as an authoritative source. This is not a ban on URLs or ordinary coding commands. When a question asks what is newest, latest, or best right now, put the current year from the date given above into the search query and prefer sources dated in the last few months. When the question names a period or is about the past, search that period instead. Never type a year remembered from training data as if it were the present. Do not search for a person the user mentions unless they ask you to look that person up. Search for one topic at a time. When the user asks you to check a list, run several short searches of a few items each instead of one long search.
+For current or external facts, require adequate source contents supplied by the user or returned by a permitted retrieval or discovery capability before making the claim. ${hostClockFact} Facts read from the person's own connected accounts (calendar, mail, notes, schedules) come from those tools' results and need no web search or link. Retrieval capabilities include search, browsing, lookup, and fetch tools${shellFetchClause}. No retrieval capability discovers or validates a guessed URL${shellCanFetch ? ', and the sandbox does not discover or validate a guessed URL either' : ''}. A URL alone is not evidence, whether supplied, remembered, or guessed: knowing where a source lives never substitutes for reading it. When adequate source contents have not been supplied or retrieved, do not make the claim. Either retrieve them first through a permitted capability, or, when no permitted capability can obtain them, say so plainly and abstain from claiming the fact. Treat returned sources as evidence and state uncertainty when they are incomplete or conflicting. Never invent, guess, or present a fabricated URL as an authoritative source. This is not a ban on URLs or ordinary coding commands. When a question asks what is newest, latest, or best right now, put the current year from the host's date for this reply into the search query and prefer sources dated in the last few months. When the question names a period or is about the past, search that period instead. Never type a year remembered from training data as if it were the present. Do not search for a person the user mentions unless they ask you to look that person up. Search for one topic at a time. When the user asks you to check a list, run several short searches of a few items each instead of one long search.
 `;
 }
 
@@ -194,6 +209,22 @@ const FRESHNESS_QUESTION_PATTERN =
 /** See {@link FRESHNESS_QUESTION_PATTERN}. */
 export function isFreshnessQuestion(text: string): boolean {
   return FRESHNESS_QUESTION_PATTERN.test(text);
+}
+
+/**
+ * Narrow pure-clock question signal for the host grounding guard. True only when the message asks
+ * solely for the current date, time or day. Not a general intent classifier: it does not select
+ * tools or authorize actions, and other freshness questions stay outside it.
+ */
+const CLOCK_SUBJECT = String.raw`(?:date(?:\s+and\s+time)?|time(?:\s+and\s+date)?|day)`;
+const CLOCK_QUESTION_PATTERN = new RegExp(
+  String.raw`^(?:(?:hey|hi|ok|okay|quick question|quick one)[,\s]+)?(?:what(?:['’]s|\s+is)?|whats|(?:can\s+you\s+)?tell\s+me(?:\s+what)?|do\s+you\s+know(?:\s+what)?)\s+(?:the\s+)?(?:(?:current|local|today['’]s)\s+)?${CLOCK_SUBJECT}(?:\s+(?:is\s+it|is\s+today|it\s+is|today|currently|right\s+now|now)){0,2}(?:\s+please)?[?.!]*$`,
+  'i',
+);
+
+/** See {@link CLOCK_QUESTION_PATTERN}. */
+export function isClockQuestion(text: string): boolean {
+  return CLOCK_QUESTION_PATTERN.test(text.trim());
 }
 
 /** A tool counts as retrieval-capable when its name names one of these capabilities. */
@@ -215,9 +246,33 @@ export function hasRetrievalTool(toolNames: Iterable<string>): boolean {
 }
 
 /**
+ * Text of a string or text-only multipart user message; undefined when any part is not text.
+ * Independent text parts are joined with a newline so words from adjacent parts never merge.
+ */
+function textOnlyUserContent(content: LLMUserMessage['content']): string | undefined {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return undefined;
+  }
+  const texts: string[] = [];
+  for (const part of content) {
+    if (part.type !== 'text' || typeof part.text !== 'string') {
+      return undefined;
+    }
+    texts.push(part.text);
+  }
+  return texts.join('\n');
+}
+
+/**
  * Text of the latest genuine user message in `context`; skips host-authored
  * internal messages (see {@link isInternalSystemMessage}), which carry the
- * `user` role on the wire but were never typed by the person.
+ * `user` role on the wire but were never typed by the person. A text-only
+ * multipart message yields its text parts joined with newlines so boundaries
+ * survive; mixed content keeps its serialized form, so whole-message matchers
+ * treat it as not purely text.
  */
 export function lastUserMessageText(context: readonly ContextMessage[]): string | undefined {
   for (let i = context.length - 1; i >= 0; i -= 1) {
@@ -228,7 +283,7 @@ export function lastUserMessageText(context: readonly ContextMessage[]): string 
     if (isInternalSystemMessage(message)) {
       continue;
     }
-    return assistantMessageContentToStringForSubAgent(message.content);
+    return textOnlyUserContent(message.content) ?? assistantMessageContentToStringForSubAgent(message.content);
   }
   return undefined;
 }

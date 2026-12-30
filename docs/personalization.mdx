@@ -34,9 +34,11 @@ On every main-assistant turn, the server builds one size-limited `<personalizati
 
 When the main assistant answers, the section holds:
 
-- the assistant's name, identity and voice
+- the assistant's name and voice
 - your name and how to address you
 - your profile, pinned preferences and learned profile
+
+The Identity you save is sent separately as the single assistant identity statement. If Identity is empty, the default identity applies: the chief-of-staff identity plus soft conversation guidance. Greetings and small talk are conversation, replies match the task in length, and replies do not end with a question, offer or hedge by default. Settings shows that default and showing it never saves it. A saved identity is used exactly as written, and clearing Identity restores the default. Host rules always apply and outrank Personalization. A personality changes how Aman sounds, not what it may do.
 
 When a [persona](../packages/trueforge/guide/topics/personas.md) answers, the persona is the only assistant identity. The server leaves out the main assistant's name, identity and voice. It keeps your name, how to address you, your profile and pinned preferences. It includes the learned profile only when that persona has your permission to use it on its context card.
 

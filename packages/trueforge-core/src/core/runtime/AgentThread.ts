@@ -217,6 +217,8 @@ import {
   assistantMessageContentToStringForSubAgent,
   CALENDAR_PASSWORD_PROMPT,
   CHECK_BEFORE_ASKING_PROMPT,
+  CONVERSATION_TOOL_POLICY_PROMPT,
+  createHostOperatingRulesPrompt,
   createSourceDiscoveryContract,
   createSourceOffPrompt,
   DEMO_EMAIL_PROMPT,
@@ -239,6 +241,7 @@ import {
   internalSystemTag,
   isApprovalDecisionMessage,
   isClientSideToolResponseMessage,
+  isClockQuestion,
   isFreshnessQuestion,
   isInputUserMessage,
   isInternalSystemMessage,
@@ -247,7 +250,6 @@ import {
   lastUserMessageText,
   makeUnknownToolInfo,
   NO_SANDBOX_PROMPT,
-  NO_TASK_NO_TOOLS_PROMPT,
   noProgressNudgeMessage,
   personMessageIndex,
   pictureCount,
@@ -2238,6 +2240,7 @@ export class AgentThread {
         'source-discovery',
         createSourceDiscoveryContract({
           shellCanFetch: this.sandbox?.hasNetwork() === true,
+          clockToolAvailable: !this.definition.readOnly,
         }),
       );
       builder.addSection('web-images', WEB_IMAGES_PROMPT);
@@ -2259,7 +2262,7 @@ export class AgentThread {
 
   private buildInstruction(userInstruction?: string): string {
     const identity = this.parent ? SUB_AGENT_IDENTITY : rootAgentIdentity(this.definition.identity ?? {});
-    const builder = InstructionBuilder.createSystemPrompt(identity);
+    const builder = InstructionBuilder.createSystemPrompt(identity, { escapeIdentity: !this.parent });
     // A model whose own release postdates its training data will otherwise
     // insist it doesn't exist, because nothing tells it what it is.
     // `definition.modelId` is the upstream, provider-specific identifier
@@ -2297,7 +2300,13 @@ export class AgentThread {
     capabilities.addSection('internal-messages', INTERNAL_SYSTEM_PROMPT);
     capabilities.addSection('untrusted-tool-output', UNTRUSTED_TOOL_OUTPUT_PROMPT);
     capabilities.addSection('ability-boundaries', ABILITY_BOUNDARIES_PROMPT);
-    capabilities.addSection('no-task-no-tools', NO_TASK_NO_TOOLS_PROMPT);
+    if (!this.parent) {
+      capabilities.addSection(
+        'operating-rules',
+        createHostOperatingRulesPrompt({ clockToolAvailable: !this.definition.readOnly }),
+      );
+    }
+    capabilities.addSection('conversation-tool-policy', CONVERSATION_TOOL_POLICY_PROMPT);
     capabilities.addSection('check-before-asking', CHECK_BEFORE_ASKING_PROMPT);
     capabilities.addSection('plain-speech', PLAIN_SPEECH_PROMPT);
     if (this.definition.setUpConnectorNames?.includes(MAIL_CONNECTOR_NAME)) {
@@ -5120,7 +5129,8 @@ export class AgentThread {
         !this.groundingNudgeSentThisTurn &&
         hasRetrievalTool(toolMapping.keys()) &&
         !hasCalledRetrievalTool(this.context) &&
-        isFreshnessQuestion(lastUserMessageText(this.context) ?? '')
+        isFreshnessQuestion(lastUserMessageText(this.context) ?? '') &&
+        !isClockQuestion(lastUserMessageText(this.context) ?? '')
       ) {
         this.groundingNudgeSentThisTurn = true;
         yield* this.appendToContext({

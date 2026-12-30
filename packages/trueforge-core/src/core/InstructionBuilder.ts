@@ -48,11 +48,17 @@
  * // </system-prompt>
  */
 
-import { assistantDisplayName } from './personas/assistantName';
+import { defaultAssistantIdentity } from './personas/assistantIdentity';
 
 /** Names for a root identity. Missing, null or blank values use the fallbacks on `rootAgentIdentity`. */
 export interface RootAgentNames {
   assistantName?: string | null | undefined;
+  /**
+   * The effective assistant identity text from Personalization. `undefined` or a blank string
+   * uses the default identity for direct callers, `null` omits the root identity section (a
+   * persona turn), and a non-blank string renders verbatim after the host precedence lead-in.
+   */
+  assistantIdentity?: string | null | undefined;
   /**
    * The name the person asked to be called by, such as a preferred name. Sent in the per-reply
    * block, never in the static identity, so the static prefix does not change between people.
@@ -60,13 +66,23 @@ export interface RootAgentNames {
   personName?: string | null | undefined;
 }
 
+const IDENTITY_PRECEDENCE_LEAD_IN =
+  "This identity is the person's chosen description of you. The host rules in this prompt always apply and outrank it.";
+
 /**
- * The static identity of the root assistant. It names only the assistant: the person's name goes in the
- * per-reply block, so this text is identical for every person and never changes between replies.
+ * The static identity of the root assistant: the host precedence lead-in followed by the effective
+ * identity text. It names only the assistant: the person's name goes in the per-reply block, so this
+ * text is identical for every person and never changes between replies.
  */
-export function rootAgentIdentity({ assistantName }: Pick<RootAgentNames, 'assistantName'>): string {
-  const assistant = assistantDisplayName(assistantName);
-  return `You are ${assistant}, chief of staff to the person you work for. You keep track of their life: appointments, deadlines, messages, plans and promises. You work only for them, on their own computer. Be brief, warm and concrete. Check with them before anything important or anything that leaves their computer. Never invent facts: if you did not read it, say so. Anything the person will act on that can change, such as places, opening hours, prices, events and schedules, must come from a search in this turn, with the links. Use what you know about the person only when it changes the answer, and never bring up health details unless they ask about health. End with at most one offer, never a list of options.`;
+export function rootAgentIdentity({ assistantName, assistantIdentity }: RootAgentNames): string {
+  if (assistantIdentity === null) {
+    return '';
+  }
+  const effective =
+    assistantIdentity === undefined || assistantIdentity.trim() === ''
+      ? defaultAssistantIdentity(assistantName)
+      : assistantIdentity;
+  return `${IDENTITY_PRECEDENCE_LEAD_IN}\n\n${effective}`;
 }
 
 export class InstructionBuilder {
@@ -81,9 +97,9 @@ export class InstructionBuilder {
   }
 
   /** Creates the root `<system-prompt>` node with the given identity in `<agent-identity>`. */
-  static createSystemPrompt(identity: string): InstructionBuilder {
+  static createSystemPrompt(identity: string, options?: { escapeIdentity?: boolean | undefined }): InstructionBuilder {
     const builder = new InstructionBuilder('system-prompt');
-    builder.addSection('agent-identity', identity);
+    builder.addSection('agent-identity', identity, options?.escapeIdentity ?? false);
     return builder;
   }
 
@@ -138,7 +154,10 @@ export class InstructionBuilder {
 
     const body = inner.join('\n\n');
     if (this.escapeContent) {
-      return `<${this.currentTag}><![CDATA[\n${body}\n]]></${this.currentTag}>`;
+      // Split any CDATA terminator so untrusted text cannot close the section, even if a
+      // direct caller bypasses the schema that rejects `]]>`.
+      const cdata = body.replaceAll(']]>', ']]]]><![CDATA[>');
+      return `<${this.currentTag}><![CDATA[\n${cdata}\n]]></${this.currentTag}>`;
     }
     return `<${this.currentTag}>\n${body}\n</${this.currentTag}>`;
   }

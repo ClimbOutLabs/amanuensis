@@ -4,6 +4,7 @@ import type { WebSearchTurnState } from '@truefoundry/trueforge-core/core/permis
 import type { TurnCustom } from '../db/sessionCustom';
 import {
   buildPersonalizationContext,
+  personalizationPersonText,
   rootIdentityNames,
   type PersonalizationContext,
   type PersonalizationProfile,
@@ -16,6 +17,8 @@ export function personalizationCapabilitiesForTurn(input: {
   isSubAgent: boolean;
   webSearch: WebSearchTurnState;
   refreshContext?: (() => Promise<void>) | undefined;
+  personText: string | null;
+  savedIdentityText: string | null;
 }): AgentCapability[] {
   const resolved = typeof input.context === 'function' ? input.context() : input.context;
   if (input.isSubAgent || (resolved === undefined && input.refreshContext === undefined)) {
@@ -26,6 +29,8 @@ export function personalizationCapabilitiesForTurn(input: {
       context: input.context ?? (() => resolved),
       webSearch: input.webSearch,
       refreshContext: input.refreshContext,
+      personText: input.personText,
+      savedIdentityText: input.savedIdentityText,
     }),
   ];
 }
@@ -95,22 +100,29 @@ export class PersonalizationTurnResourceResolver extends TurnResourceResolver<Tu
     }
     // Every root thread gets its identity, even with no profile yet; the names come from the profile.
     // Sub-agent threads are handled above, so the render here always serves the root thread.
+    const savedIdentityText = this.#speaker === 'persona' ? null : (this.#profile?.assistant_identity?.trim() ?? null);
+    const personText =
+      this.#profile === undefined ? null : personalizationPersonText(this.#profile, { speaker: this.#speaker });
     const personalizationCapabilities =
       this.#refreshLearnedProfile === undefined
         ? personalizationCapabilitiesForTurn({
             context: this.personalizationContext(),
             isSubAgent: false,
             webSearch: this.webSearchTurn,
+            personText,
+            savedIdentityText,
           })
         : personalizationCapabilitiesForTurn({
             context: () => this.personalizationContext(),
             isSubAgent: false,
             webSearch: this.webSearchTurn,
             refreshContext: () => this.refreshLearnedProfileVisibility(),
+            personText,
+            savedIdentityText,
           });
     return {
       ...resolved,
-      definition: { ...resolved.definition, identity: rootIdentityNames(this.#profile) },
+      definition: { ...resolved.definition, identity: rootIdentityNames(this.#profile, this.#speaker) },
       extraCapabilities: [...(resolved.extraCapabilities ?? []), ...personalizationCapabilities],
     };
   }

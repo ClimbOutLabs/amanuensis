@@ -38,7 +38,12 @@ describe('source discovery contract at the model request boundary', () => {
     expect(systemMessage.content).toContain('<source-discovery>');
     // No sandbox in this chat or on the server: the contract must not name an exec tool, and the server-level
     // no-sandbox line says the server has no place to run commands.
-    expect(systemMessage?.content).toContain(createSourceDiscoveryContract({ shellCanFetch: false }).trim());
+    expect(systemMessage?.content).toContain(
+      createSourceDiscoveryContract({ shellCanFetch: false, clockToolAvailable: true }).trim(),
+    );
+    expect(systemMessage?.content).toContain(
+      "The host's date and time zone for this reply and the time from get_current_datetime are host facts, not current or external facts that need source contents.",
+    );
     expect(systemMessage?.content).not.toContain('sandbox exec tool');
     expect(systemMessage?.content).toContain('<no-sandbox>');
     expect(systemMessage?.content).toContain(
@@ -80,7 +85,10 @@ describe('source discovery contract at the model request boundary', () => {
     expect(execDescription).toContain('runs read-only calls concurrently');
     // Searches about what is current carry the present year; dated or historical questions keep
     // their own period.
-    expect(systemMessage?.content).toContain('put the current year from the date given above into the search query');
+    expect(systemMessage?.content).toContain(
+      "put the current year from the host's date for this reply into the search query",
+    );
+    expect(systemMessage?.content).not.toContain('date given above');
     expect(systemMessage?.content).toContain(
       'When the question names a period or is about the past, search that period instead',
     );
@@ -89,6 +97,19 @@ describe('source discovery contract at the model request boundary', () => {
     expect(systemMessage?.content).toContain(
       'run several short searches of a few items each instead of one long search',
     );
-    expect(createSourceDiscoveryContract({ shellCanFetch: true })).toContain('Search for one topic at a time.');
+    expect(createSourceDiscoveryContract({ shellCanFetch: true, clockToolAvailable: true })).toContain(
+      'Search for one topic at a time.',
+    );
+  });
+
+  it('omits the clock tool name from the source contract when the clock tool is not offered', () => {
+    const contract = createSourceDiscoveryContract({ shellCanFetch: false, clockToolAvailable: false });
+
+    expect(contract).toContain(
+      "The host's date and time zone for this reply are host facts, not current or external facts that need source contents.",
+    );
+    expect(contract).not.toContain('get_current_datetime');
+    expect(contract).toContain("put the current year from the host's date for this reply into the search query");
+    expect(contract).not.toContain('date given above');
   });
 });

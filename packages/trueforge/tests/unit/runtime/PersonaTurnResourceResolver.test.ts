@@ -1,6 +1,15 @@
-import { AgentSpecSchema, type AgentSpec } from '@truefoundry/trueforge-core/agent-session';
+import {
+  AgentSpecSchema,
+  type AgentSpec,
+  type ResolvedAgentDefinition,
+} from '@truefoundry/trueforge-core/agent-session';
 import type { AgentCapability, ILLM, ModelMessageEvent } from '@truefoundry/trueforge-core/core';
-import { EventType, InstructionBuilder, ModelMessageEventSchema } from '@truefoundry/trueforge-core/core';
+import {
+  EventType,
+  InstructionBuilder,
+  ModelMessageEventSchema,
+  rootAgentIdentity,
+} from '@truefoundry/trueforge-core/core';
 import { AMAN_GUIDE_NAME } from '@truefoundry/trueforge-core/core/personas/guide';
 import { createLogger } from 'winston';
 import { findUsedKnowledgeHits } from '../../../src/personaKnowledge/knowledgeAttribution';
@@ -155,6 +164,19 @@ function renderCapabilityInstructions(capabilities: readonly AgentCapability[]) 
   return builder.build();
 }
 
+/** Renders the resolved identity section and capability instructions through the shared builders. */
+function renderResolvedPrompt(resolved: ResolvedAgentDefinition): string {
+  const builder = InstructionBuilder.createSystemPrompt(rootAgentIdentity(resolved.definition.identity ?? {}), {
+    escapeIdentity: true,
+  });
+  for (const capability of resolved.extraCapabilities ?? []) {
+    for (const add of capability.instructionBuilders ?? []) {
+      add(builder);
+    }
+  }
+  return builder.build();
+}
+
 describe('PersonaTurnResourceResolver', () => {
   it('runs the root thread on the persona model and its own params, not the chat model', async () => {
     const { resolver } = makeResolver(PERSONA);
@@ -194,15 +216,18 @@ describe('PersonaTurnResourceResolver', () => {
     const { resolver } = makeResolver(PERSONA, PERSONALIZATION);
     const resolved = await resolve(resolver, makeSpec());
 
-    const rendered = renderCapabilityInstructions(resolved.extraCapabilities ?? []);
+    const rendered = renderResolvedPrompt(resolved);
     expect(rendered).toContain('<user-profile>Prefers plain English.</user-profile>');
     expect(rendered).toContain('<pinned-preferences>');
     // LP-03: the Learned Profile reaches a persona only by explicit grant; this snapshot has none.
     expect(rendered).not.toContain('The user values calm explanations.');
     expect(rendered).toContain('<persona-name>Zara</persona-name>');
     expect(rendered).not.toContain('<assistant-name>Testinatrix</assistant-name>');
-    expect(rendered).not.toContain('<assistant-identity>A pirate software tester.</assistant-identity>');
+    expect(rendered).not.toContain('A pirate software tester.');
+    expect(rendered).not.toContain('<assistant-identity>');
+    expect(rendered).not.toContain('<agent-identity>');
     expect(rendered).not.toContain('<voice-guidance>Use pirate language and QA metaphors.</voice-guidance>');
+    expect(resolved.definition.identity?.assistantIdentity).toBeNull();
   });
 
   it('includes the Learned Profile on a persona turn only when granted (LP-03)', async () => {
@@ -228,11 +253,13 @@ describe('PersonaTurnResourceResolver', () => {
     const { resolver } = makeResolver(THIN_PERSONA, PERSONALIZATION);
     const resolved = await resolve(resolver, makeSpec());
 
-    const rendered = renderCapabilityInstructions(resolved.extraCapabilities ?? []);
+    const rendered = renderResolvedPrompt(resolved);
     expect(rendered).not.toContain('<assistant-name>');
     expect(rendered).not.toContain('<assistant-identity>');
     expect(rendered).not.toContain('<voice-guidance>');
     expect(rendered).not.toContain('Testinatrix');
+    expect(rendered).not.toContain('A pirate software tester.');
+    expect(rendered).not.toContain('<agent-identity>');
     // The persona is the only identity claim, framed identity-first, and its
     // section is the final identity frame in the prompt.
     expect(rendered).toContain('You are the configured persona named in <persona-name>');
@@ -266,9 +293,14 @@ describe('PersonaTurnResourceResolver', () => {
     const { resolver } = makeResolver(undefined, PERSONALIZATION);
     const resolved = await resolve(resolver, makeSpec());
 
-    const rendered = renderCapabilityInstructions(resolved.extraCapabilities ?? []);
+    const rendered = renderResolvedPrompt(resolved);
     expect(rendered).toContain('<assistant-name>Testinatrix</assistant-name>');
-    expect(rendered).toContain('<assistant-identity>A pirate software tester.</assistant-identity>');
+    expect(rendered).toContain(
+      "This identity is the person's chosen description of you. The host rules in this prompt always apply and outrank it.\n\nA pirate software tester.",
+    );
+    expect(rendered).toContain('<agent-identity><![CDATA[');
+    expect(rendered).not.toContain('<assistant-identity>');
+    expect(resolved.definition.identity?.assistantIdentity).toBe('A pirate software tester.');
     expect(rendered).toContain('<voice-guidance>Use pirate language and QA metaphors.</voice-guidance>');
     expect(rendered).toContain('The default assistant is the only active assistant identity');
     expect(rendered).not.toContain('<persona-context>');
