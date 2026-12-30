@@ -13,6 +13,7 @@ import {
 } from '../../../server/connectorChecks.js';
 
 import type { CalendarSetupPort } from '../../../server/calendarSetup.js';
+import { parseConnectorReadGrant, type ConnectorReadGrants } from '../../../server/connectorReadGrant.js';
 import { parseToolGrants, type ConnectorToolGrants } from '../../../server/connectorToolGrants.js';
 import type { EmailSetupPort } from '../../../server/emailSetup.js';
 import type { GoogleSetupPort } from '../../../server/googleSetup.js';
@@ -286,6 +287,7 @@ export type HarnessConnectorCatalog = ConnectorCatalogServer<
   ConnectorChecks &
   HomeAssistantCheckPort &
   ConnectorToolGrants &
+  ConnectorReadGrants &
   GoogleSetupPort &
   EmailSetupPort &
   CalendarSetupPort &
@@ -455,6 +457,35 @@ export function createConnectorCatalog(
         route: `tool-grants/${encodeURIComponent(req.toolName)}`,
         method: 'DELETE',
         failureLabel: 'Revoking an always-allowed tool',
+        options: clientOptions,
+      });
+    },
+    getConnectorReadGrant: async req =>
+      parseConnectorReadGrant(
+        await requestMcpServerRoute({
+          name: req.id,
+          route: 'read-grant',
+          method: 'GET',
+          failureLabel: 'Reading the read grant',
+          options: clientOptions,
+        }),
+      ),
+    grantConnectorReads: async req =>
+      parseConnectorReadGrant(
+        await requestMcpServerRoute({
+          name: req.id,
+          route: 'read-grant',
+          method: 'POST',
+          failureLabel: 'Allowing reads without asking',
+          options: clientOptions,
+        }),
+      ),
+    revokeConnectorReadGrant: async req => {
+      await requestMcpServerRoute({
+        name: req.id,
+        route: 'read-grant',
+        method: 'DELETE',
+        failureLabel: 'Revoking the read grant',
         options: clientOptions,
       });
     },

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import ConnectorDetails from '@/containers/SettingsBuilder/ConnectorDetails.js';
+import type { ConnectorReadGrants } from '@/server/connectorReadGrant.js';
 import type { ConnectorToolGrants } from '@/server/connectorToolGrants.js';
 import type { SearchProviderFields } from '@/server/searchProviderTypes.js';
 import { ServerProvider } from '@/server/ServerContext.js';
@@ -345,6 +346,95 @@ describe('ConnectorDetails always-allowed tools', () => {
     renderWithGrants({ listToolGrants: async () => [], revokeToolGrant: async () => {} });
     expect(await screen.findByText('list_issues')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /Always allowed/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('ConnectorDetails connector read grant', () => {
+  function renderWithReadGrant(readGrant: Partial<ConnectorReadGrants>) {
+    const server = createMockAgentUIServer({
+      catalog: createMockCatalog({
+        connectorCatalog: {
+          getConnectorCatalog: async () => [],
+          listConnectors: async () => [],
+          getConnector: async () => connector,
+          getToolsByConnectorId: async () => [{ id: 'tool-1', name: 'list_issues', description: 'Lists issues' }],
+          createConnector: async () => connector,
+          updateConnector: async () => connector,
+          authenticateConnector: async () => ({ authorization_endpoint: '' }),
+          disconnectConnector: async () => connector,
+          ...readGrant,
+        },
+      }),
+    });
+    return render(
+      <ServerProvider server={server}>
+        <ConnectorDetails
+          connector={connector}
+          onBack={() => {}}
+          onConnectorRefreshed={() => {}}
+          onEdit={() => {}}
+          onDisconnect={() => {}}
+        />
+      </ServerProvider>,
+    );
+  }
+
+  it('offers the grant when none exists, and shows the covered tools once given', async () => {
+    const getConnectorReadGrant = vi.fn(async () => ({ tool_names: [], created_at: null }));
+    const grantConnectorReads = vi.fn(async () => ({
+      tool_names: ['list_issues', 'get_issue'],
+      created_at: '2026-12-02T10:00:00.000Z',
+    }));
+    const revokeConnectorReadGrant = vi.fn(async () => {});
+    renderWithReadGrant({ getConnectorReadGrant, grantConnectorReads, revokeConnectorReadGrant });
+
+    const allow = await screen.findByRole('button', { name: 'Allow reads without asking' });
+    expect(getConnectorReadGrant).toHaveBeenCalledWith({ id: connector.id });
+
+    fireEvent.click(allow);
+
+    expect(await screen.findByRole('button', { name: 'Stop allowing reads' })).toBeInTheDocument();
+    expect(grantConnectorReads).toHaveBeenCalledWith({ id: connector.id });
+    expect(screen.getByText('get_issue')).toBeInTheDocument();
+  });
+
+  it('shows an existing grant and revokes it', async () => {
+    const getConnectorReadGrant = vi.fn(async () => ({
+      tool_names: ['list_issues'],
+      created_at: '2026-12-02T10:00:00.000Z',
+    }));
+    const grantConnectorReads = vi.fn(async () => ({ tool_names: [], created_at: null }));
+    const revokeConnectorReadGrant = vi.fn(async () => {});
+    renderWithReadGrant({ getConnectorReadGrant, grantConnectorReads, revokeConnectorReadGrant });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop allowing reads' }));
+
+    expect(await screen.findByRole('button', { name: 'Allow reads without asking' })).toBeInTheDocument();
+    expect(revokeConnectorReadGrant).toHaveBeenCalledWith({ id: connector.id });
+  });
+
+  it('keeps the grant and shows why when revoking fails', async () => {
+    renderWithReadGrant({
+      getConnectorReadGrant: async () => ({
+        tool_names: ['list_issues'],
+        created_at: '2026-12-02T10:00:00.000Z',
+      }),
+      grantConnectorReads: async () => ({ tool_names: [], created_at: null }),
+      revokeConnectorReadGrant: async () => {
+        throw new Error('MCP server not found: Linear');
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop allowing reads' }));
+
+    expect(await screen.findByText('MCP server not found: Linear')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop allowing reads' })).toBeInTheDocument();
+  });
+
+  it('shows no read grant section when the catalog cannot carry it', async () => {
+    renderWithReadGrant({});
+    expect(await screen.findByText('list_issues')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Reads without asking/ })).not.toBeInTheDocument();
   });
 });
 

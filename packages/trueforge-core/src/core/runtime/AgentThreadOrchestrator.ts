@@ -35,7 +35,7 @@ import {
 } from './contextUtils';
 import type { CreateDynamicSubAgentThread } from './CreateDynamicSubAgentThread';
 import { addAgentThreadMetrics, createEmptyAgentThreadMetrics, type AgentThreadMetrics } from './metrics';
-import { WRITE_CAP_STOP_MESSAGE } from './replyActionChecks';
+import { GRANTED_READ_CAP_STOP_MESSAGE, WRITE_CAP_STOP_MESSAGE } from './replyActionChecks';
 
 const MAX_PARALLEL_SUB_AGENTS = 5;
 
@@ -533,8 +533,13 @@ export class AgentThreadOrchestrator {
             isSubAgent: true,
           });
           this.agentThreads.delete(chunk.thread_id);
-          // The write cap ends the whole turn, even when a sub-agent is the thread that hit it.
-          return { shouldStopExecution: currentThread.turnToolCallLedger.stoppedForWriteCap };
+          // The write cap and the granted-read budget end the whole turn, even when a sub-agent is
+          // the thread that hit one of them.
+          return {
+            shouldStopExecution:
+              currentThread.turnToolCallLedger.stoppedForWriteCap ||
+              currentThread.turnToolCallLedger.stoppedForGrantedReadCap,
+          };
         }
         yield chunk;
         return { shouldStopExecution: true };
@@ -703,6 +708,13 @@ export class AgentThreadOrchestrator {
               if (!rootAgentError && mainThread.turnToolCallLedger.stoppedForWriteCap) {
                 rootAgentError = {
                   error: WRITE_CAP_STOP_MESSAGE,
+                  output: undefined,
+                  handoff_cause: 'model_stream_fault',
+                };
+              }
+              if (!rootAgentError && mainThread.turnToolCallLedger.stoppedForGrantedReadCap) {
+                rootAgentError = {
+                  error: GRANTED_READ_CAP_STOP_MESSAGE,
                   output: undefined,
                   handoff_cause: 'model_stream_fault',
                 };

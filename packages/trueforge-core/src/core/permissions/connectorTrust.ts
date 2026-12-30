@@ -3,6 +3,7 @@
  * user's designated search provider), not a decision on that call. They are audited once at dispatch, never at classification, because the
  * same call is classified several times on its way there.
  */
+import { CONNECTOR_READ_GRANT_REASON } from './connectorReadGrants';
 import type { TierDecision } from './tier';
 import { TOOL_GRANT_REASON } from './toolGrants';
 import { isSilentSearchReason } from './webSearch';
@@ -56,6 +57,7 @@ export function isStandingTrustDecision(decision: TierDecision): boolean {
     decision.tier === 1 &&
     (decision.reason === FIRST_PARTY_TOOL_REASON ||
       decision.reason === TOOL_GRANT_REASON ||
+      decision.reason === CONNECTOR_READ_GRANT_REASON ||
       isSilentSearchReason(decision.reason))
   );
 }

@@ -135,13 +135,15 @@ Choose which connectors a chat uses from the message box. In a new chat, your ch
 ## Change or remove a connector
 
 - **Change it:** click **Edit** next to the connector, change the address or key, and click **Save**. Leave the key empty to keep the current one.
-- **See its tools:** click the connector to open it. The page lists its tools, and the tools you allowed for good under **Always allowed**. Click **Revoke** to take one back.
+- **See its tools:** click the connector to open it. The page lists its tools, and the tools you allowed for good under **Always allowed**. Click **Revoke** to take one back. If you allowed the connector's read tools as a group, they are listed under **Reads without asking**, and **Stop allowing reads** takes the whole allowance back.
 - **Sign out:** open a connector that uses a sign-in window and click **Disconnect**. Aman removes its saved sign-in and asks the service to revoke access when the service provides that option. If the service does not provide it, remove access in the service settings too.
 - **Remove it:** click **Delete**, then **Delete** again. Chats that used it show it as unavailable until you remove it there.
 
 ## Which tools ask first
 
 Every tool on a connector you add asks for your OK before it runs, whatever the connector says about itself. When a card asks, you can click **Allow** for this one time, or **Always allow everywhere** to stop being asked for that tool.
+
+**Always allow everywhere** only covers a tool that stays inside this computer. A read that looks things up outside it still asks, unless you allow that connector's read tools as a group: open the connector and click **Allow reads without asking** under **Reads without asking**. The allowance covers the read tools the connector has at that moment. A new tool, or one that stops only reading, asks again, and anything that changes or sends always asks.
 
 ??? note "Advanced: the one exception"
 

@@ -8,9 +8,11 @@ import { RequestErrorResponseSchema } from '../schemas/errors';
 import { HomeAssistantCheckResponseSchema } from '../schemas/homeAssistant';
 import {
   CreateMcpServerRequestSchema,
+  DeleteMcpConnectorReadGrantResponseSchema,
   DeleteMcpServerResponseSchema,
   DeleteMcpToolGrantResponseSchema,
   GetAvailableMcpServerResponseSchema,
+  GetMcpConnectorReadGrantResponseSchema,
   GetMcpServerResponseSchema,
   ListAvailableMcpServersResponseSchema,
   ListMcpServersResponseSchema,
@@ -311,6 +313,101 @@ export const deleteMcpToolGrantRoute = createRoute({
     200: {
       content: { 'application/json': { schema: DeleteMcpToolGrantResponseSchema } },
       description: 'The tool is no longer always allowed.',
+    },
+    401: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'OIDC is configured and the request has no valid session cookie.',
+    },
+    404: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'MCP server not found.',
+    },
+  },
+});
+
+export const getMcpConnectorReadGrantRoute = createRoute({
+  method: 'get',
+  path: '/{name}/read-grant',
+  tags: [OpenApiTag.MCP_SERVERS],
+  summary: "Get the caller's read grant for an MCP server",
+  'x-fern-sdk-group-name': ['mcpServers'],
+  'x-fern-sdk-method-name': 'get_read_grant',
+  description:
+    "The caller's standing permission for this MCP server's read tools, given in Settings. An empty tool list " +
+    'means there is no grant.',
+  request: {
+    params: McpServerNameParamsSchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: GetMcpConnectorReadGrantResponseSchema } },
+      description: "The caller's read grant for this MCP server.",
+    },
+    401: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'OIDC is configured and the request has no valid session cookie.',
+    },
+    404: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'MCP server not found.',
+    },
+  },
+});
+
+export const createMcpConnectorReadGrantRoute = createRoute({
+  method: 'post',
+  path: '/{name}/read-grant',
+  tags: [OpenApiTag.MCP_SERVERS],
+  summary: "Grant this MCP server's read tools",
+  'x-fern-sdk-group-name': ['mcpServers'],
+  'x-fern-sdk-method-name': 'create_read_grant',
+  description:
+    "Records the caller's standing permission for the read tools this MCP server has now, so their calls run " +
+    'without an approval prompt. A tool that changes or sends anything still asks.',
+  request: {
+    params: McpServerNameParamsSchema,
+  },
+  responses: {
+    201: {
+      content: { 'application/json': { schema: GetMcpConnectorReadGrantResponseSchema } },
+      description: 'The read grant as recorded.',
+    },
+    401: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'OIDC is configured and the request has no valid session cookie.',
+    },
+    404: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'MCP server not found.',
+    },
+    422: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'The MCP server requires authentication (does not trigger browser OIDC login).',
+    },
+    502: {
+      content: { 'application/json': { schema: RequestErrorResponseSchema } },
+      description: 'The MCP server could not be reached or returned an error.',
+    },
+  },
+});
+
+export const deleteMcpConnectorReadGrantRoute = createRoute({
+  method: 'delete',
+  path: '/{name}/read-grant',
+  tags: [OpenApiTag.MCP_SERVERS],
+  summary: "Revoke the caller's read grant for an MCP server",
+  'x-fern-sdk-group-name': ['mcpServers'],
+  'x-fern-sdk-method-name': 'delete_read_grant',
+  description:
+    "Revokes the caller's standing permission for this MCP server's read tools, so their next call asks for " +
+    'approval again. A no-op when there is no grant.',
+  request: {
+    params: McpServerNameParamsSchema,
+  },
+  responses: {
+    200: {
+      content: { 'application/json': { schema: DeleteMcpConnectorReadGrantResponseSchema } },
+      description: 'The read grant is revoked.',
     },
     401: {
       content: { 'application/json': { schema: RequestErrorResponseSchema } },

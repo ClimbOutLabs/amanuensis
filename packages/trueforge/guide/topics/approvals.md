@@ -66,6 +66,24 @@ A few things to know about these answers:
 
 From then on, Aman asks before it uses that tool again.
 
+## Let a connector's read tools run without asking
+
+Some connectors only look things up, but the lookup leaves your computer, so Aman asks every time. **Always allow everywhere** cannot cover a lookup like that. If you trust one of those connectors, you can allow its read tools as a group instead.
+
+1. Click **More** in the left bar, click **Settings**, then click **Connectors**.
+2. Click the connector.
+3. Under "Reads without asking", click **Allow reads without asking**.
+
+From then on, the read tools that connector has now run without asking, and each run shows in your activity record. A few things to know:
+
+- Anything that changes or sends still asks. So does a read that would carry one of your private details.
+- One reply can make up to 30 of these reads. A job that adds up a year of records needs more than a handful, so allowed reads do not share the small limit on things a reply can change or send. If a reply uses all 30, it stops and says so.
+- The allowance covers the read tools the connector has when you give it. A new tool asks. So does a tool that stops only reading.
+- Changing how the connector is set up, such as its address or how it signs in, ends the allowance. You can give it again.
+- Aman cannot give itself this allowance, and no card offers it. It is only on this page.
+
+To take it back, open the same page and click **Stop allowing reads**. Aman asks about those reads again right away.
+
 ## Mail cards
 
 Sending mail takes two cards, and you answer each one.

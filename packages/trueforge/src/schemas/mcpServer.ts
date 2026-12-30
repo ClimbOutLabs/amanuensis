@@ -202,6 +202,26 @@ export const ListMcpToolGrantsResponseSchema = z
 
 export const DeleteMcpToolGrantResponseSchema = z.object({}).openapi('DeleteMCPToolGrantResponse');
 
+/** The caller's standing permission for one connector's read tools, given in Settings. */
+export const McpConnectorReadGrantSchema = z
+  .object({
+    tool_names: z
+      .array(z.string())
+      .describe('Read tools the grant covers, as the connector named them when the grant was given.'),
+    created_at: z
+      .string()
+      .nullable()
+      .describe('When the caller gave the grant, as an ISO 8601 UTC instant, or null when there is no grant.'),
+  })
+  .strict()
+  .openapi('MCPConnectorReadGrant');
+
+export const GetMcpConnectorReadGrantResponseSchema = z
+  .object({ data: McpConnectorReadGrantSchema })
+  .openapi('GetMCPConnectorReadGrantResponse');
+
+export const DeleteMcpConnectorReadGrantResponseSchema = z.object({}).openapi('DeleteMCPConnectorReadGrantResponse');
+
 export type RemoteMcpServerManifest = z.infer<typeof RemoteMcpServerManifestSchema>;
 export type TrueFoundryMcpServerManifest = z.infer<typeof TrueFoundryMcpServerManifestSchema>;
 export type McpServerManifest = z.infer<typeof McpServerManifestSchema>;
@@ -212,6 +232,7 @@ export type CreateMcpServerRequest = z.infer<typeof CreateMcpServerRequestSchema
 export type UpdateMcpServerRequest = z.infer<typeof UpdateMcpServerRequestSchema>;
 export type AvailableMcpServer = z.infer<typeof AvailableMcpServerSchema>;
 export type McpToolGrant = z.infer<typeof McpToolGrantSchema>;
+export type McpConnectorReadGrant = z.infer<typeof McpConnectorReadGrantSchema>;
 
 /**
  * Headers for live MCP calls against a configured server.
